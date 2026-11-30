@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "input": "D:\\Workarea\\dsh-bili-one\\test\\.tmp\\media\\BV14anA66Eb9.mp4",
+  "duration": 171.3,
+  "size": "852x480",
+  "cells_total": 8,
+  "cuts_total": 71,
+  "cells": [
+    {
+      "cell": 1,
+      "sheet": 1,
+      "from": 0,
+      "to": 19.8,
+      "frame_at": 9.9,
+      "cuts": 18,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 2,
+      "sheet": 1,
+      "from": 19.8,
+      "to": 49.233,
+      "frame_at": 34.517,
+      "cuts": 7,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 3,
+      "sheet": 1,
+      "from": 49.233,
+      "to": 69.733,
+      "frame_at": 59.483,
+      "cuts": 6,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 4,
+      "sheet": 1,
+      "from": 69.733,
+      "to": 95.267,
+      "frame_at": 82.5,
+      "cuts": 4,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 5,
+      "sheet": 1,
+      "from": 95.267,
+      "to": 107.767,
+      "frame_at": 101.517,
+      "cuts": 1,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 6,
+      "sheet": 1,
+      "from": 107.767,
+      "to": 128.233,
+      "frame_at": 118,
+      "cuts": 7,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 7,
+      "sheet": 1,
+      "from": 128.233,
+      "to": 153.033,
+      "frame_at": 140.633,
+      "cuts": 1,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cell": 8,
+      "sheet": 1,
+      "from": 153.033,
+      "to": 171.3,
+      "frame_at": 162.167,
+      "cuts": 27,
+      "sub": null,
+      "dark": false,
+      "chars": 0,
+      "text": ""
+    }
+  ]
+}

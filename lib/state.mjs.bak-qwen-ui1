@@ -1,0 +1,157 @@
+/**
+ * lib/state.mjs —— 时间窗口 + 运行态 + 去重水位
+ * ============================================================================
+ * 从老实现里抽出来的三样东西，都是纯逻辑，不碰 IO 之外的任何东西：
+ *   1. 谷时窗口：noon 12:00–14:00 / night 18:00–09:00（跨零点），周末全天算谷时
+ *   2. dayKey：本地日期 YYYY-MM-DD
+ *   3. seen：看过的 BV 水位（Markdown 存一份给人看，json 存一份给程序读）
+ * ============================================================================
+ */
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+/** 谷时窗口定义（可被 config.windows 覆盖） */
+export const WINDOWS = {
+  noon: { start: '12:00', end: '14:00' },
+  night: { start: '18:00', end: '09:00' },
+}
+
+export function dayKey(d = new Date()) {
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, '0')
+  const dd = String(d.getDate()).padStart(2, '0')
+  return `${y}-${m}-${dd}`
+}
+
+function toMin(hhmm) {
+  const [h, m] = String(hhmm).split(':').map(Number)
+  return (h || 0) * 60 + (m || 0)
+}
+
+/** 支持跨零点的窗口判断（18:00–09:00） */
+export function inWindow(now, { start, end }) {
+  const cur = now.getHours() * 60 + now.getMinutes()
+  const s = toMin(start)
+  const e = toMin(end)
+  if (s === e) return true
+  if (s < e) return cur >= s && cur < e
+  return cur >= s || cur < e // 跨零点
+}
+
+export function isWeekend(now) {
+  const w = now.getDay()
+  return w === 0 || w === 6
+}
+
+/** 谷时 = 周末全天 或 落在任一窗口 */
+export function inValley(now = new Date(), windows = WINDOWS) {
+  if (isWeekend(now)) return true
+  return inWindow(now, windows.noon) || inWindow(now, windows.night)
+}
+
+/** 原子写：tmp + rename（断电不会留半截文件） */
+export function atomicWriteJson(file, obj, mode = 0o600) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp-${process.pid}`
+  writeFileSync(tmp, JSON.stringify(obj, null, 2), { encoding: 'utf8', mode })
+  renameSync(tmp, file)
+  return file
+}
+
+export function atomicWriteText(file, text, mode = 0o600) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp-${process.pid}`
+  writeFileSync(tmp, text, { encoding: 'utf8', mode })
+  renameSync(tmp, file)
+  return file
+}
+
+export function readJson(file, fallback = null) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return fallback
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 运行态：今日额度、上次跑的时间、上次挑中的 BV
+// ---------------------------------------------------------------------------
+
+export const EMPTY_STATE = {
+  day: '',
+  count: 0, // 今天刷了几轮
+  picked: 0, // 今天挑出几条视频
+  lastRunAt: 0,
+  lastWhy: '',
+  retryAfter: 0, // 失败冷却到什么时候（ms epoch）
+  lastTopBvid: '',
+  lastBvs: [], // 最近挑过的，给 bili_triple 兜底
+  dynDay: '',
+  dynCount: 0,
+  dynAt: 0,
+}
+
+/** 跨天就把计数清零（保留 lastTopBvid / lastBvs） */
+export function bumpDay(state, now = new Date()) {
+  const k = dayKey(now)
+  if (state.day !== k) {
+    state.day = k
+    state.count = 0
+    state.picked = 0
+  }
+  return state
+}
+
+// ---------------------------------------------------------------------------
+// seen：两套存储
+//   seen.json  —— 程序读：{ bvs: { BVxxx: '2026-11-14' }, comments: [...] }
+//   seen.md    —— 人读：两个小节，保持老格式以便主人直接看
+// ---------------------------------------------------------------------------
+
+export const EMPTY_SEEN = { bvs: {}, comments: [] }
+
+export function loadSeen(file) {
+  return readJson(file, { ...EMPTY_SEEN })
+}
+
+/** 记住一个见过的 BV；超过 limit 就按日期裁掉最旧的 */
+export function markSeen(seen, bv, dateStr = dayKey(), limit = 800) {
+  if (!bv) return seen
+  seen.bvs[bv] = dateStr
+  const keys = Object.keys(seen.bvs)
+  if (keys.length > limit) {
+    keys
+      .sort((a, b) => String(seen.bvs[a]).localeCompare(String(seen.bvs[b])))
+      .slice(0, keys.length - limit)
+      .forEach((k) => delete seen.bvs[k])
+  }
+  return seen
+}
+
+export function hasSeen(seen, bv) {
+  return Boolean(seen?.bvs?.[bv])
+}
+
+/** 渲染成给人看的 Markdown（和老格式兼容） */
+export function renderSeenMd(seen) {
+  const lines = ['# 刷B站 · 去重水位', '']
+  lines.push('## 评论记录', '')
+  lines.push('| BV | rpid | root | 时间 | 正文 |')
+  lines.push('| --- | --- | --- | --- | --- |')
+  for (const c of seen.comments ?? []) {
+    lines.push(
+      `| ${c.bv ?? ''} | ${c.rpid ?? ''} | ${c.root ?? ''} | ${c.at ?? ''} | ${String(c.text ?? '').replace(/\|/g, '\\|').slice(0, 60)} |`,
+    )
+  }
+  lines.push('', '## 看过的视频', '')
+  const entries = Object.entries(seen.bvs ?? {}).sort((a, b) => String(b[1]).localeCompare(String(a[1])))
+  for (const [bv, d] of entries) lines.push(`- ${bv} ${d}`)
+  lines.push('')
+  return lines.join('\n')
+}
+
+export function saveSeen(seen, seenJsonFile, seenMdFile) {
+  atomicWriteJson(seenJsonFile, seen)
+  atomicWriteText(seenMdFile, renderSeenMd(seen))
+}

@@ -1,0 +1,116 @@
+/**
+ * box/groups.mjs —— 工具箱的「抽屉标签」
+ * ============================================================================
+ * 这个文件只干一件事：说清楚每个 op 属于哪一栏、一句话是干什么的。
+ *
+ * 想加新能力？两个地方，二选一：
+ *   · 能力跟现有 op 同一栏   → 只在 OP_INFO 里加一行，别的都不用动
+ *   · 能力自成一栏           → GROUPS 里加一栏 + OP_INFO 里指向它
+ *
+ * 没写进 OP_INFO 的 op 不会丢 —— registry 会把它收进「其它」栏并打一条日志，
+ * 工具箱必须做到「加了看不见的东西比加了坏的更糟」这件事不成立。
+ *
+ * 2026-11-17 第二批：从 18 格扩到 38 格。新开两栏：
+ *   【榜】B站给你的现成答案（热榜、热词、分区排行、推荐流）
+ *   【信】别人对你做的事（未读、私信、回复、@和赞）
+ * 这两栏跟【看】的区别是：看的对象不是某个 BV 号，而是「整个站」或「你自己」。
+ * ============================================================================
+ */
+
+/** 抽屉顺序 = 这里的顺序。toolbox 说明里就按这个排。 */
+export const GROUPS = [
+  { key: 'read',  title: '看',   hint: '围绕一个视频/一个人，不写任何东西' },
+  { key: 'rank',  title: '榜',   hint: '站级榜单和推荐流，不用给 BV 号' },
+  { key: 'feed',  title: '信',   hint: '别人对你做的事：未读、私信、回复、@' },
+  { key: 'write', title: '发',   hint: '会真的发出去，有闸' },
+  { key: 'mind',  title: '记',   hint: '留下痕迹：手账 / 记忆 / 人格' },
+  { key: 'run',   title: '跑',   hint: '让调度器动起来' },
+  { key: 'sys',   title: '账号', hint: '登录、状态、设置' },
+]
+
+/**
+ * op → [抽屉, 一句话, 关键参数提示]
+ * 第三项会出现在门面 description 里，帮模型判断「这个 op 我该给什么」。
+ */
+export const OP_INFO = {
+  // ── 看 ────────────────────────────────────────────────────────────────
+  debrief:       ['read',  '一条龙看懂一条视频', 'bvid（概要+字幕+弹幕热区+热评一次拿全）'],
+  search:        ['read',  '搜视频',        'keyword / order / limit'],
+  subtitle:      ['read',  '取字幕',        'bvid / page'],
+  comments:      ['read',  '读评论区',      'bvid / sort / limit'],
+  thread:        ['read',  '看楼中楼',      'bvid / rpid（不给就取热评第一条当根）'],
+  danmaku:       ['read',  '读弹幕',        'bvid / num'],
+  watch:         ['read',  '抽帧看画面',    'bvid / frames / detail'],
+  cover:         ['read',  '看封面',        'bvid（返回落盘的缩略图路径）'],
+  frames:        ['read',  '故事板抽帧',    'bvid / num / at（B站自带雪碧图裁帧，比 watch 快）'],
+  zones:         ['read',  '看分区',        '（无参数）'],
+  uservideos:    ['read',  '看某人投过什么', 'uid / page / order'],
+  favlists:      ['read',  '看我的收藏夹',  'uid'],
+  favcontent:    ['read',  '看收藏夹里有什么', 'media_id / page'],
+  history:       ['read',  '看观看历史', 'num / direction / max / viewAt'],
+  source:        ['read',  '拉一条源材料原样详情', 'source_kind=bvid/dynamic/comment / id（comment 另带 bvid）'],
+  crawl:         ['read',  '按关键词批量抓', 'keyword / max_videos / with_subtitles'],
+
+  // ── 榜 ────────────────────────────────────────────────────────────────
+  hot:           ['rank',  '热门视频',      'page'],
+  recommend:     ['rank',  '首页推荐流',    'size（按你自己的画像推的）'],
+  buzzwords:     ['rank',  '热门搜索词',    'page'],
+  weekly:        ['rank',  '每周必看',      'week（0=最新）'],
+  rank:          ['rank',  '分区排行',      'category / day'],
+
+  // ── 信 ────────────────────────────────────────────────────────────────
+  inbox:         ['feed',  '未读消息总数',  '（无参数）'],
+  dms:           ['feed',  '私信会话列表',  '（无参数）'],
+  dmlog:         ['feed',  '某个会话的最近私信', 'uid / limit'],
+  replies:       ['feed',  '谁回复了我',    '（无参数）'],
+  atme:          ['feed',  '@ 我的和赞我的', '（无参数）'],
+
+  // ── 发 ────────────────────────────────────────────────────────────────
+  reply:         ['write', '发评论',        'bvid / text（受自动评论闸限制，force 可当场放行）'],
+  del:           ['write', '撤回自己的评论', 'bvid / rpid（只能删自己的）'],
+  triple:        ['write', '三连',          'bvid / mode'],
+  favorite:      ['write', '收藏到收藏夹',  'bvid / folder（不给就用默认收藏夹）'],
+  send_message:  ['write', '发私信',        'uid / text'],
+  send_dynamic:  ['write', '发动态',        'text / images'],
+  check:         ['write', '写前核实',      'kind=comment|dynamic / bvid / text（发之前先查一遍有没有发过）'],
+
+  // ── 记 ────────────────────────────────────────────────────────────────
+  note:          ['mind',  '看片手账',      'action=write|list / text（每天最多 2 篇）'],
+  journal:       ['mind',  '手账读写（同源表）', 'read默认 / write / list（每天最多 2 篇）'],
+  memory:        ['mind',  '长期记忆',      'action=list|set|delete / id / text'],
+  persona:       ['mind',  '人格札记',      'action=read|revise|delete|rebuild / date'],
+  import:        ['mind',  '把视频收进候选池', 'bvid / why（进 candidates，不进收藏夹）'],
+  candidates:    ['mind',  '候选池（被动沉淀+主动收）', 'action=list|consume|stats / limit / bvid'],
+
+  // ── 跑 ────────────────────────────────────────────────────────────────
+  scan:          ['run',   '立刻刷一轮',    '（无参数）'],
+  quota:         ['run',   '看还能写几次',  '（无参数，返回剩余额度与下次可写倒计时）'],
+  notify:        ['run',   '推一句话出去',  'text / channel / level（通道在设置页选）'],
+
+  // ── 账号 ──────────────────────────────────────────────────────────────
+  whoami:        ['sys',   '看登录的是谁',  '（无参数）'],
+  status:        ['sys',   '看当前状态',    '（无参数）'],
+  login_start:   ['sys',   '开始扫码登录',  '（无参数，出二维码）'],
+  login_poll:    ['sys',   '轮询扫码结果',  'key'],
+  setup:         ['sys',   '装 Python 环境', '（无参数）'],
+  config:        ['sys',   '读写设置',      'patch'],
+}
+
+/** 兜底栏：没登记过的 op 落这儿。 */
+export const FALLBACK_GROUP = { key: 'misc', title: '其它', hint: '还没归类的新能力' }
+
+export function groupOf(op) {
+  const info = OP_INFO[op]
+  if (!info) return FALLBACK_GROUP.key
+  return info[0]
+}
+
+export function briefOf(op) {
+  const info = OP_INFO[op]
+  return info ? info[1] : ''
+}
+
+export function needsOf(op) {
+  const info = OP_INFO[op]
+  return info ? info[2] : ''
+}

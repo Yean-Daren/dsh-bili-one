@@ -1,0 +1,285 @@
+/**
+ * lib/config.mjs —— 设置：一份真源 + 一层归一化
+ * ============================================================================
+ * 老实现最痛的地方：同时维护「apply 收到的 config 对象」「config.json」
+ * 「DSH 设置页」三份真值，于是长出 loadCfg / clampPatch / 配置探针 / 迁移老配置
+ * 一堆补丁。这里只留一条规矩：
+ *
+ *   framework settings 是唯一真源；config.json 只是它的快照缓存。
+ *   读：settings → fallback config.json → defaults
+ *   写：settings.update() 成功就不写文件；失败才落 config.json 兜底
+ *
+ * 字段全部 volatile：DSH 的 settings.update() 只认 volatile。
+ * ============================================================================
+ */
+import { readJson, atomicWriteJson } from './state.mjs'
+
+/** 默认值：所有字段的唯一定义处 */
+export const DEFAULTS = {
+  enabled: true,
+
+  // --- 刷站 ---
+  perDay: 5, // 每天最多刷几轮
+  perScan: 1, // 每轮挑几条
+  gapMin: 180, // 两轮之间至少隔几分钟
+  autoMode: 'valley', // manual / valley / always
+  noon: true, // 中午窗口 12:00–14:00
+  night: true, // 夜间窗口 18:00–09:00
+  minViews: 0,
+  candMinViews: 10000,
+  minAgeDays: 0,
+
+  // --- 互动闸 ---
+  autoComment: false, // 刷到后自动评论并 @ 主人
+  mentionName: '', // 评论里 @ 谁
+  commentPerRound: 1,
+  tripleMode: 'off', // off / like / coin / fav / like_fav / triple
+  tripleCoin: 1,
+
+  // --- 私信 ---
+  dmMode: 'off', // off / only / both
+  dmUid: 0,
+
+  // --- 随叫随到 ---
+  watchOn: false,
+  watchDm: true,
+  watchAt: true,
+  watchInterval: 120,
+
+  // --- 发动态 ---
+  dynamicOn: false,
+  dynamicPerDay: 3,
+  dynamicGapMin: 10,
+
+  // --- @ 我和回复 ---
+  inboxOn: true,
+  inboxOnceOnly: true,
+  inboxMaxRemind: 2,
+  inboxPerDay: 5,
+
+  // --- 记忆 / 日记 ---
+  memoryOn: true,
+  memoryRefreshMin: 10,
+  diaryOn: true,
+  // 记性层（手账 / 记忆 / 人格札记）。关掉只是不再新增，已有的照样能读。
+  humanityOn: true,
+  diaryPrivateOn: true,
+  shareOn: false,
+  shareTimes: '07:00,11:00,13:00,15:00,17:00,19:00,21:00,23:00',
+  shareGroups: [],
+
+  // --- 报告 ---
+  reportLevel: 'full', // full / brief / off
+
+  // --- 子代理 ---
+  subProvider: '',
+  subModel: '',
+  ownerName: '你',
+
+  // --- 运行时 ---
+  pythonPath: '', // 空 = 用本包 .venv
+  ytdlpPath: '', // 空 = 自动找（~/.dsh/bin/yt-dlp.exe → PATH）
+  watchFrames: 8, // 看片分镜抽几帧（越少越便宜，8 帧 ≈ 1 张图）
+  watchDetail: 'low', // low / med / high —— 每格附多少字的文字索引
+  dataDir: '', // 空 = ~/.dsh/bili-one
+
+  /* ── 看片预算（从 dsh-bili-humanism 吸收，2026-11-17） ──────────────────
+     那边有 21 项设置，去掉与这里同义的、去掉 legacy 别名，能落地的是这 5 项。 */
+  maxMediaSeconds: 0, // 0 = 不限；>0 时超过这个时长的片子只看前 N 秒
+  maxReadTokens: 600000, // 单条片子最多读多少字（humanism 同名同默认值）
+
+  /* 写回开关：默认全关。关着时对应动作只能由本人当场喊、带 force 才发。 */
+  enableFavoriteWrites: false,
+  enableLikeWrites: false,
+  enableCoinWrites: false,
+
+  // 通知通道（吸收自 dsh-bili-whale 的 notify，2026-11-17）
+  notifyType: 'off',
+  notifyUrl: '',
+  notifyCmd: '',
+}
+
+/**
+ * 造 schema。为什么是函数不是常量：
+ * schemastery 在桌面版 profile 里是 optional peer（autoInstallPeers:false ⇒ 永远不装），
+ * 裸 import 会让整条插件不激活。所以由 index.js 从宿主要到 z，再传进来造。
+ * z 拿不到时 Config 是 undefined —— 插件照常跑，只是设置页降级。
+ */
+export function makeConfig(Schemastery) {
+  return Schemastery.object({
+  enabled: Schemastery.boolean().default(DEFAULTS.enabled).description('启用这个插件').extra('volatile', true),
+
+  perDay: Schemastery.natural().default(DEFAULTS.perDay).description('每天最多刷几轮').extra('volatile', true),
+  perScan: Schemastery.natural().default(DEFAULTS.perScan).description('每轮挑几条').extra('volatile', true),
+  gapMin: Schemastery.natural().default(DEFAULTS.gapMin).description('两轮之间至少隔几分钟').extra('volatile', true),
+  autoMode: Schemastery.union(['manual', 'valley', 'always'])
+    .default(DEFAULTS.autoMode)
+    .description('manual 只手动 / valley 只在谷时 / always 全天')
+    .extra('volatile', true),
+  noon: Schemastery.boolean().default(DEFAULTS.noon).description('中午窗口 12:00–14:00').extra('volatile', true),
+  night: Schemastery.boolean().default(DEFAULTS.night).description('夜间窗口 18:00–09:00').extra('volatile', true),
+  minViews: Schemastery.natural().default(DEFAULTS.minViews).description('播放量门槛').extra('volatile', true),
+  candMinViews: Schemastery.natural().default(DEFAULTS.candMinViews).description('候选池被动沉淀的播放门槛').extra('volatile', true),
+  minAgeDays: Schemastery.natural().default(DEFAULTS.minAgeDays).description('至少发布几天').extra('volatile', true),
+
+  autoComment: Schemastery.boolean().default(DEFAULTS.autoComment).description('刷到后自动评论并 @ 主人').extra('volatile', true),
+  mentionName: Schemastery.string().default(DEFAULTS.mentionName).description('评论里 @ 谁').extra('volatile', true),
+  commentPerRound: Schemastery.natural().default(DEFAULTS.commentPerRound).description('每轮评论几条').extra('volatile', true),
+  tripleMode: Schemastery.union(['off', 'like', 'coin', 'fav', 'like_fav', 'triple'])
+    .default(DEFAULTS.tripleMode)
+    .description('三连模式').extra('volatile', true),
+  tripleCoin: Schemastery.natural().default(DEFAULTS.tripleCoin).description('投币枚数 1–2').extra('volatile', true),
+
+  dmMode: Schemastery.union(['off', 'only', 'both'])
+    .default(DEFAULTS.dmMode)
+    .description('私信投递：off 不发 / only 只私信 / both 评论+私信').extra('volatile', true),
+  dmUid: Schemastery.natural().default(DEFAULTS.dmUid).description('私信发给谁').extra('volatile', true),
+
+  watchOn: Schemastery.boolean().default(DEFAULTS.watchOn).description('有人找我就马上说').extra('volatile', true),
+  watchDm: Schemastery.boolean().default(DEFAULTS.watchDm).description('看私信').extra('volatile', true),
+  watchAt: Schemastery.boolean().default(DEFAULTS.watchAt).description('看 @ 和回复').extra('volatile', true),
+  watchInterval: Schemastery.natural().default(DEFAULTS.watchInterval).description('巡查间隔（秒，60–1800）').extra('volatile', true),
+
+  dynamicOn: Schemastery.boolean().default(DEFAULTS.dynamicOn).description('允许发公开动态').extra('volatile', true),
+  dynamicPerDay: Schemastery.natural().default(DEFAULTS.dynamicPerDay).description('每天几条动态（1–10）').extra('volatile', true),
+  dynamicGapMin: Schemastery.natural().default(DEFAULTS.dynamicGapMin).description('两条动态隔几分钟（1–720）').extra('volatile', true),
+
+  inboxOn: Schemastery.boolean().default(DEFAULTS.inboxOn).description('看 @ 和回复').extra('volatile', true),
+  inboxOnceOnly: Schemastery.boolean().default(DEFAULTS.inboxOnceOnly).description('同一人只提醒一次').extra('volatile', true),
+  inboxMaxRemind: Schemastery.natural().default(DEFAULTS.inboxMaxRemind).description('同一人最多提醒几次').extra('volatile', true),
+  inboxPerDay: Schemastery.natural().default(DEFAULTS.inboxPerDay).description('每天看几次').extra('volatile', true),
+
+  memoryOn: Schemastery.boolean().default(DEFAULTS.memoryOn).description('记 B站 记忆（兴趣画像 + 检索）').extra('volatile', true),
+  memoryRefreshMin: Schemastery.natural().default(DEFAULTS.memoryRefreshMin).description('记忆刷新的分钟间隔').extra('volatile', true),
+  diaryOn: Schemastery.boolean().default(DEFAULTS.diaryOn).description('写公开日记').extra('volatile', true),
+  humanityOn: Schemastery.boolean().default(DEFAULTS.humanityOn).description('记性层：手账 / 记忆 / 人格札记（关掉只是不再新增）').extra('volatile', true),
+  diaryPrivateOn: Schemastery.boolean().default(DEFAULTS.diaryPrivateOn).description('写私密日记').extra('volatile', true),
+  shareOn: Schemastery.boolean().default(DEFAULTS.shareOn).description('定时分享（需要记忆里有素材）').extra('volatile', true),
+  shareTimes: Schemastery.string().default(DEFAULTS.shareTimes).description('定时分享的时间点，逗号分隔').extra('volatile', true),
+  shareGroups: Schemastery.array(Schemastery.natural()).default(DEFAULTS.shareGroups).description('定时分享发给哪些群').extra('volatile', true),
+
+  reportLevel: Schemastery.union(['full', 'brief', 'off'])
+    .default(DEFAULTS.reportLevel)
+    .description('报告详细程度').extra('volatile', true),
+
+  subProvider: Schemastery.string().default(DEFAULTS.subProvider).description('刷站子代理的 provider（空 = 跟随当前）').extra('volatile', true),
+  subModel: Schemastery.string().default(DEFAULTS.subModel).description('刷站子代理的模型（空 = 跟随当前）').extra('volatile', true),
+  ownerName: Schemastery.string().default(DEFAULTS.ownerName).description('称呼主人什么').extra('volatile', true),
+
+  pythonPath: Schemastery.string().default(DEFAULTS.pythonPath).description('Python 路径（空 = 用包内 .venv）').extra('volatile', true),
+  ytdlpPath: Schemastery.string().default(DEFAULTS.ytdlpPath).description('yt-dlp 路径（空 = 自动找 ~/.dsh/bin 或 PATH）').extra('volatile', true),
+  watchFrames: Schemastery.number().default(DEFAULTS.watchFrames).description('看片分镜抽几帧（8 帧 ≈ 1 张图）').extra('volatile', true),
+  watchDetail: Schemastery.string().default(DEFAULTS.watchDetail).description('分镜文字索引密度：low / med / high').extra('volatile', true),
+  dataDir: Schemastery.string().default(DEFAULTS.dataDir).description('数据目录（空 = ~/.dsh/bili-one）').extra('volatile', true),
+
+  maxMediaSeconds: Schemastery.natural().default(DEFAULTS.maxMediaSeconds).description('看片时长上限（秒，0 = 不限）').extra('volatile', true),
+  maxReadTokens: Schemastery.natural().default(DEFAULTS.maxReadTokens).description('单条片子最多读多少字').extra('volatile', true),
+  enableFavoriteWrites: Schemastery.boolean().default(DEFAULTS.enableFavoriteWrites).description('允许自动收藏（关着时只能手动带 force）').extra('volatile', true),
+  enableLikeWrites: Schemastery.boolean().default(DEFAULTS.enableLikeWrites).description('允许自动点赞').extra('volatile', true),
+  enableCoinWrites: Schemastery.boolean().default(DEFAULTS.enableCoinWrites).description('允许自动投币（会真花硬币）').extra('volatile', true),
+
+  notifyType: Schemastery.union([
+    Schemastery.const('off'),
+    Schemastery.const('stdout'),
+    Schemastery.const('file'),
+    Schemastery.const('webhook'),
+    Schemastery.const('command'),
+  ]).default(DEFAULTS.notifyType).description('通知往哪送：off 不发 / stdout 写日志 / file 落 notify.log / webhook 发 URL / command 跑命令').extra('volatile', true),
+  notifyUrl: Schemastery.string().default(DEFAULTS.notifyUrl).description('webhook 地址').extra('volatile', true),
+  notifyCmd: Schemastery.string().default(DEFAULTS.notifyCmd).description('本地命令，正文会从 stdin 进去；写 {text} 就原地替换').extra('volatile', true),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// 钳制：把越界的值拉回来（老 clampPatch 的等价物，但集中一处、只在读时做）
+// ---------------------------------------------------------------------------
+function clampInt(v, lo, hi, dflt) {
+  const n = Math.trunc(Number(v))
+  if (!Number.isFinite(n)) return dflt
+  return Math.min(hi, Math.max(lo, n))
+}
+
+export function normalize(raw = {}) {
+  const c = { ...DEFAULTS }
+  for (const k of Object.keys(DEFAULTS)) {
+    const v = raw[k]
+    if (v === undefined || v === null || v === '') continue
+    // ⚠️ 宿主传进来的 config 里，没填的字段是**空对象 {}**（Schemastery 的空默认值）。
+    //    它既不是 undefined 也不是 ''，一路穿下来会把 boolean 开关全部变成 truthy ——
+    //    自动评论、发动态这些安全闸就是这么失效的。所以按默认值的类型严格验货。
+    const def = DEFAULTS[k]
+    if (Array.isArray(def) ? !Array.isArray(v) : typeof v !== typeof def) continue
+    c[k] = v
+  }
+  c.perDay = clampInt(c.perDay, 0, 50, DEFAULTS.perDay)
+  c.perScan = clampInt(c.perScan, 1, 10, DEFAULTS.perScan)
+  c.gapMin = clampInt(c.gapMin, 5, 720, DEFAULTS.gapMin)
+  c.minViews = clampInt(c.minViews, 0, 10_000_000, 0)
+  c.candMinViews = clampInt(c.candMinViews, 0, 10_000_000, 10000)
+  c.minAgeDays = clampInt(c.minAgeDays, 0, 3650, 0)
+  c.commentPerRound = clampInt(c.commentPerRound, 0, 20, DEFAULTS.commentPerRound)
+  c.tripleCoin = clampInt(c.tripleCoin, 1, 2, 1)
+  c.dmUid = clampInt(c.dmUid, 0, Number.MAX_SAFE_INTEGER, 0)
+  c.watchInterval = clampInt(c.watchInterval, 60, 1800, DEFAULTS.watchInterval)
+  c.dynamicPerDay = clampInt(c.dynamicPerDay, 1, 10, DEFAULTS.dynamicPerDay)
+  c.dynamicGapMin = clampInt(c.dynamicGapMin, 1, 720, DEFAULTS.dynamicGapMin)
+  c.inboxMaxRemind = clampInt(c.inboxMaxRemind, 1, 20, DEFAULTS.inboxMaxRemind)
+  c.inboxPerDay = clampInt(c.inboxPerDay, 0, 50, DEFAULTS.inboxPerDay)
+  c.memoryRefreshMin = clampInt(c.memoryRefreshMin, 1, 60, DEFAULTS.memoryRefreshMin)
+  if (!Array.isArray(c.shareGroups)) {
+    c.shareGroups = String(c.shareGroups || '')
+      .split(/[,\s]+/)
+      .map((s) => Number(s))
+      .filter((n) => Number.isFinite(n) && n > 0)
+  }
+  c.autoMode = ['manual', 'valley', 'always'].includes(c.autoMode) ? c.autoMode : 'valley'
+  c.dmMode = ['off', 'only', 'both'].includes(c.dmMode) ? c.dmMode : 'off'
+  c.reportLevel = ['full', 'brief', 'off'].includes(c.reportLevel) ? c.reportLevel : 'full'
+  if (!['off', 'like', 'coin', 'fav', 'like_fav', 'triple'].includes(c.tripleMode)) c.tripleMode = 'off'
+  return c
+}
+
+/**
+ * 读配置：settings（真源）→ config.json（快照）→ DEFAULTS
+ * @param {object} settings  DSH 的 ctx.settings 包装（可能为 undefined）
+ * @param {string} configFile
+ */
+export function loadConfig(settings, configFile) {
+  const snapshot = readJson(configFile, {}) || {}
+  const fromSettings = settings?.get?.() ?? {}
+  return normalize({ ...snapshot, ...fromSettings })
+}
+
+/**
+ * 写配置：先试 settings.update，失败才落文件兜底。
+ * @returns {{ ok: boolean, persistedTo: 'settings'|'file', error?: string }}
+ */
+export async function saveConfig(settings, configFile, patch) {
+  const clean = normalize(patch) === undefined ? patch : patch // 只存 patch，不存全量
+  try {
+    if (settings?.update) {
+      await settings.update(clean)
+      // 顺手把快照也刷一遍，方便排查时直接看文件
+      try {
+        atomicWriteJson(configFile, loadConfig(settings, configFile))
+      } catch {
+        /* 快照写失败不影响真源 */
+      }
+      return { ok: true, persistedTo: 'settings' }
+    }
+  } catch (e) {
+    const err = e?.message ?? String(e)
+    try {
+      atomicWriteJson(configFile, { ...(readJson(configFile, {}) || {}), ...clean, _本地优先: Object.keys(clean) })
+    } catch {
+      /* ignore */
+    }
+    return { ok: false, persistedTo: 'file', error: err }
+  }
+  try {
+    atomicWriteJson(configFile, { ...(readJson(configFile, {}) || {}), ...clean, _本地优先: Object.keys(clean) })
+    return { ok: true, persistedTo: 'file' }
+  } catch (e) {
+    return { ok: false, persistedTo: 'file', error: e?.message ?? String(e) }
+  }
+}

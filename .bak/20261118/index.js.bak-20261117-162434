@@ -1,0 +1,1227 @@
+/**
+ * @yean/dsh-bili-one —— 一条鱼，管全部 B站
+ * ============================================================================
+ * 三份老实现合并成一个包：
+ *   · dsh-bili-subagent（14 个 bili_* 工具 + Python MCP + 谷时刷站）
+ *   · dsh-bili-whale（36 个设置项 + 生物钟随机窗 + 双日记 + 写闸门）
+ *   · surfcore 的 bili-*（只读 API / 兴趣画像 / 定时分享）
+ *
+ * 合并原则只有四条 —— 四个「唯一」：
+ *   ① 唯一凭证：<数据目录>/bili_credential.json（MCP 也认这一个路径）
+ *   ② 唯一调度器：一个 60s interval，按任务表跑（不再有 8 个 setTimeout 抢跑）
+ *   ③ 唯一设置页：一个 /api/bili-one 前缀 + 一个 settings.section
+ *   ④ 唯一产出：日记 / 记忆 / 报告都落在同一棵数据目录下
+ *
+ * 老实现踩过的坑照抄在这里（都是花时间换来的）：
+ *   · schemastery / dsh-tools 是 optional peer，**不能裸 import**，否则整条插件不激活
+ *   · 每个 Config 字段都要 `.extra('volatile', true)`，否则 settings.update 抛错
+ *   · 工具返回值必须过 `safe()`：宿主只吃无损 JSON，函数/类实例会炸
+ *   · MCP 的 mcp_server.py 必须**拷到数据目录**，因为凭证文件是按脚本所在目录找的
+ *   · 写接口必须有指纹幂等 + 间隙 + 预算，否则同一条评论会发两遍
+ * ============================================================================
+ */
+import { loadHostDeps } from './lib/hostdeps.mjs'
+
+// ⭐ 这两个是 optional peer：桌面版 profile 是 autoInstallPeers:false ⇒ 永远不装。
+//   裸 import 会让整条插件不激活 —— 所以从宿主那棵树里取（拿不到有本地等价实现）。
+const HOSTDEPS_FAIL = []
+let hostDeps
+try {
+  hostDeps = await loadHostDeps()
+} catch (e) {
+  // 顶层 await 抛错 = 整个模块加载失败，插件连 apply 都进不去，报错也没有上下文。
+  // 这里降级成"没有宿主依赖"，让插件照常激活（工具注册会退化成最小实现）。
+  HOSTDEPS_FAIL.push(e?.stack ?? String(e))
+  hostDeps = { z: undefined, defineTool: undefined, notes: [`loadHostDeps 失败：${e?.message ?? e}`] }
+}
+
+import { spawn } from 'node:child_process'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  copyFileSync,
+  readFileSync,
+  writeFileSync,
+  rmSync,
+} from 'node:fs'
+import { join, dirname, resolve as resolvePath } from 'node:path'
+import { homedir } from 'node:os'
+import { fileURLToPath } from 'node:url'
+
+import { DEFAULTS, makeConfig, loadConfig, saveConfig, normalize } from './lib/config.mjs'
+import { createPaths, ensureDirs } from './lib/paths.mjs'
+import { dayKey, inValley, inWindow, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
+import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
+import { createApi, createReader } from './lib/wbi.mjs'
+import { createTrafficGuard, explainCode, TrafficError } from './lib/traffic.mjs'
+import { createBili } from './lib/bili.mjs'
+import { McpClient } from './lib/mcp.mjs'
+import { createHumanity } from './lib/humanity.mjs'
+import { watch as watchVideo, findYtDlp, findStoryboard } from './lib/watch.mjs'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
+const DSH_HOME = process.env.DSH_HOME || join(homedir(), '.dsh')
+
+export const name = 'bili-one'
+// ⭐ inject 写成数组、一次给全。老插件的作者注释记着：写成多行/两个键会被覆盖，
+//   缺了 sessionController 就四个定时器全部静默 return（很难查）。
+export const inject = ['webServer', 'tools', 'settings', 'subagents', 'agents', 'llm']
+
+/**
+ * Config：z 拿不到时是 undefined —— 插件照常跑，只是设置页降级。
+ * 另外两个条件（DSH 硬要求）：loader entry 的 id 必须等于命名空间名（`bili-one`）+ 本模块导出 Config。
+ */
+export const Config = hostDeps.z ? makeConfig(hostDeps.z) : undefined
+
+/** 激活期的异常没人看得见 —— 落到固定文件，重启后能直接读栈 */
+function recordActivateError(where, e) {
+  try {
+    const dir = join(DSH_HOME, 'bili-one')
+    mkdirSync(dir, { recursive: true })
+    appendFileSync(
+      join(dir, 'activate-error.log'),
+      `\n=== ${new Date().toISOString()} ${where} ===\n${e?.stack ?? String(e)}\n`,
+      'utf8',
+    )
+  } catch {
+    /* 连日志都写不进去就只能在控制台 */
+  }
+  try {
+    console.error(`[bili-one] ${where} 失败：`, e)
+  } catch {}
+}
+
+export function apply(ctx, config = {}) {
+  try {
+    return applyInner(ctx, config)
+  } catch (e) {
+    recordActivateError('apply', e)
+    throw e
+  }
+}
+
+function applyInner(ctx, config) {
+  const log = (m) => {
+    try {
+      const stamp = new Date().toLocaleString('zh-CN', { hour12: false })
+      appendFileSync(join(P('log')), `[${stamp}] ${m}\n`, 'utf8')
+    } catch {
+      /* 日志写不进去不该影响业务 */
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 0. 路径 / 配置 / 底层件
+  // -------------------------------------------------------------------------
+
+  /** 配置快照。每次工具调用前 refresh 一次，改设置立刻生效。 */
+  let cfg = normalize({ ...(config ?? {}) })
+
+  function P(what) {
+    const dir = cfg?.dataDir || join(DSH_HOME, 'bili-one')
+    const paths = createPaths(dir)
+    return what ? paths[what] ?? join(dir, what) : paths
+  }
+
+  function refreshCfg() {
+    try {
+      const fromSettings = ctx.settings?.get?.() ?? {}
+      cfg = normalize({ ...(config ?? {}), ...fromSettings })
+    } catch {
+      /* 设置层不可用就用上一份 */
+    }
+    return cfg
+  }
+
+  const paths = createPaths(cfg.dataDir || join(DSH_HOME, 'bili-one'))
+  ensureDirs(paths)
+  refreshCfg()
+
+  /** 凭证：读一次，改动时重建 api/traffic */
+  function readCred() {
+    try {
+      if (!existsSync(paths.credential)) return null
+      const j = JSON.parse(readFileSync(paths.credential, 'utf8'))
+      return j?.sessdata ? j : null
+    } catch {
+      return null
+    }
+  }
+
+  const api = createApi({
+    cacheFile: join(dirname(paths.credential), 'api-cache.json'),
+    banFile: join(dirname(paths.credential), 'api-ban.json'),
+    log,
+  })
+  const reader = createReader(api)
+  const traffic = createTrafficGuard({
+    file: join(dirname(paths.credential), 'traffic-state.json'),
+    now: () => Date.now(),
+  })
+
+  function syncTrafficAccount() {
+    const cred = readCred()
+    if (cred?.sessdata) traffic.bindAccount(cred.sessdata)
+    return cred
+  }
+  syncTrafficAccount()
+
+  // MCP：mcp_server.py 必须躺在数据目录里（凭证按脚本目录找），所以它由 setup 拷过去
+  const mcp = new McpClient({ pythonPath: pickPython(), homeDir: dirname(paths.credential) })
+  const bili = createBili({ pythonPath: pickPython(), homeDir: dirname(paths.credential), credFile: paths.credential })
+
+  function pickPython() {
+    if (cfg.pythonPath) return cfg.pythonPath
+    const venv = join(dirname(paths.credential), '.venv')
+    const win = join(venv, 'Scripts', 'python.exe')
+    const nix = join(venv, 'bin', 'python3')
+    if (existsSync(win)) return win
+    if (existsSync(nix)) return nix
+    return process.platform === 'win32' ? 'python' : 'python3'
+  }
+
+  /** MCP 就绪 = mcp_server.py 拷到了数据目录 + python 能跑起来 */
+  async function mcpReady() {
+    if (!existsSync(join(dirname(paths.credential), 'mcp_server.py'))) {
+      return { ok: false, why: '还没装：先跑 bili_setup（会把 mcp_server.py 铺到数据目录并建 venv）' }
+    }
+    try {
+      await mcp.ensure()
+      return { ok: true }
+    } catch (e) {
+      return { ok: false, why: e?.message ?? String(e) }
+    }
+  }
+
+  /** 调 MCP 统一入口：写操作前面挂闸门 */
+  async function call(name, args = {}, { write = false, kind = 'write' } = {}) {
+    const ready = await mcpReady()
+    if (!ready.ok) throw new Error(ready.why)
+    if (write) {
+      const id = traffic.beforeWrite({
+        url: `mcp://${name}`,
+        body: args,
+        kind,
+      })
+      try {
+        const r = await mcp.call(name, args)
+        traffic.markSent(id)
+        return r
+      } catch (e) {
+        // 搞不清是"没发出去"还是"发出去了但响应丢了" —— 一律按不确定处理，不许自动重发
+        traffic.markUncertain(id)
+        throw e
+      }
+    }
+    return mcp.call(name, args)
+  }
+
+  // -------------------------------------------------------------------------
+  // 1. 工具
+  // -------------------------------------------------------------------------
+
+  const tool = (spec) =>
+    ctx.tools.register(
+      hostDeps.defineTool({
+        ...spec,
+        output: {
+          schema: { type: 'object', properties: {}, additionalProperties: true },
+          render: (_a, v) => [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }],
+        },
+        async execute(args, exec) {
+          try {
+            return safe(await spec.execute(args ?? {}, exec))
+          } catch (e) {
+            if (e instanceof TrafficError) return { ok: false, blocked: true, why: e.message }
+            return { ok: false, why: e?.message ?? String(e) }
+          }
+        },
+      }),
+    )
+
+  /** 宿主只吃无损 JSON：函数 / 类实例 / 循环引用一律炸（2026-10-14 真撞过） */
+  function safe(v) {
+    if (v === undefined || v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return v
+    try {
+      return JSON.parse(JSON.stringify(v))
+    } catch {
+      return String(v)
+    }
+  }
+
+  let pendingLogin = null // { key, at, png }
+
+  // ── 记性层（从 dsh-bili-humanism 吸收：账本 / 手账 / 人格札记）─────────────────
+  // humanism 那 20 个工具里，真正带得走的是这套「按日限量的记录」而不是工具名：
+  // 每日最多 2 篇手账、记忆带 revision、人格每天最多新增一句。全在 SQLite 里。
+  let humanity = null
+  function H() {
+    if (!humanity) {
+      humanity = createHumanity({
+        dir: join(dirname(paths.credential), 'ledger'),
+        enabled: cfg.humanityOn !== false,
+        log,
+      })
+    }
+    return humanity
+  }
+
+  tool({
+    name: 'bili_note',
+    description:
+      '看片手账：记下今天真看了什么、想到什么。\n'
+      + '**每天最多 2 篇**（按上海时区算）—— 这是硬闸，不是建议：凑数的手账会把这个人的记录变成废纸。\n'
+      + '不值得记就别记，空一天完全正常。不给 action 就是读最近的。',
+    parameters: {
+      action: { type: 'string', description: 'write=写一篇 / list=读（默认）' },
+      bvid: { type: 'string', description: '写的时候带上 BV 号，方便以后对上' },
+      title: { type: 'string', description: '视频标题' },
+      text: { type: 'string', description: '正文：看到了什么、哪里有意思（4000 字内）' },
+      thoughts: { type: 'string', description: '可选：自己的一句想法' },
+      limit: { type: 'number', description: '读的时候取几篇（默认 10）' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const h = H()
+      if ((args.action || 'list') === 'list') return h.notes(args.limit)
+      if (!args.text) return { ok: false, why: 'text 是空的：手账得写点什么' }
+      return h.note({
+        bvid: args.bvid,
+        title: args.title,
+        text: args.text,
+        thoughts: args.thoughts,
+      })
+    },
+  })
+
+  tool({
+    name: 'bili_memory',
+    description:
+      '长期记忆的读写（key → 一句话）。改同一条会留 revision 历史，不会把旧的抹掉。\n'
+      + 'action: list 列全部 / set 写 / delete 删。只存会长期有效的东西，别存一次性状态。',
+    parameters: {
+      action: { type: 'string', description: 'list / set / delete（默认 list）' },
+      id: { type: 'string', description: '记忆的键，中文也行' },
+      text: { type: 'string', description: 'set 时的内容（2000 字内）' },
+    },
+    async execute(args) {
+      const h = H()
+      const action = args.action || 'list'
+      if (action === 'list') return h.memory('list')
+      return h.memory(action, args.id, { text: args.text })
+    },
+  })
+
+  tool({
+    name: 'bili_persona',
+    description:
+      '观影人格札记：从手账里沉淀出「这个人在意什么」，每天最多新增一句。\n'
+      + 'action: read 读（默认）/ revise 改某天那句 / delete 删某天 / rebuild 全量重建。\n'
+      + '⚠️ 改和删都要 date；revise 还要 journalId。',
+    parameters: {
+      action: { type: 'string', description: 'read / revise / delete / rebuild' },
+      date: { type: 'string', description: 'YYYY-MM-DD' },
+      journalId: { type: 'string', description: 'revise 时的来源手账 id' },
+      sentence: { type: 'string', description: 'revise 时的新句子（一句，别写成段落）' },
+      offset: { type: 'number', description: 'read 的分页起点' },
+      limit: { type: 'number', description: 'read 取几条（默认 7，最多 30）' },
+    },
+    async execute(args) {
+      refreshCfg()
+      return H().persona(args.action || 'read', args)
+    },
+  })
+
+  tool({
+    name: 'bili_whoami',
+    description: '看 B站 那边登录的是谁（凭证是否有效、昵称、mid）。第一次用要先扫码登录（bili_login_start）。',
+    parameters: {},
+    async execute() {
+      const cred = syncTrafficAccount()
+      if (!cred) {
+        return { ok: false, loggedIn: false, why: '还没登录', hint: '先调 bili_login_start 拿二维码，扫完用 bili_login_poll 收凭证' }
+      }
+      const r = await reader.user(cred.dedeuserid, cred)
+      if (!r.ok) {
+        return { ok: false, loggedIn: false, why: r.why, hint: r.why.includes('-101') || r.why.includes('失效') ? 'SESSDATA 过期了，重新扫码' : undefined }
+      }
+      return { ok: true, loggedIn: true, mid: r.data.mid, name: r.data.name, level: r.data.level }
+    },
+  })
+
+  tool({
+    name: 'bili_search',
+    description:
+      '搜 B站 视频（可排序）。返回标题 / BV号 / 播放量 / UP / 时长。\n'
+      + '⚠️ 刷一轮时：先搜，再**读字幕原文**再判断，别看摘要下结论。',
+    parameters: {
+      keyword: { type: 'string', description: '搜索关键词' },
+      num: { type: 'number', description: '返回几条（默认 10，最大 50）' },
+      order: { type: 'string', description: 'totalrank=综合 / click=播放 / pubdate=最新 / dm=弹幕' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const num = Math.min(50, Math.max(1, Number(args.num) || 10))
+      const ready = await mcpReady()
+      if (!ready.ok) return { ok: false, why: ready.why }
+      const raw = await call('bili_search', {
+        keyword: String(args.keyword ?? ''),
+        num,
+        order: String(args.order || 'totalrank'),
+      })
+      // 门槛在工具层滤掉，子代理根本看不到 —— 比在提示词里嘱咐可靠
+      const minViews = cfg.minViews | 0
+      const minAgeDays = cfg.minAgeDays | 0
+      if (!minViews && !minAgeDays) return raw
+      const obj = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (!obj || !Array.isArray(obj.videos)) return raw
+      const now = Date.now() / 1000
+      const kept = obj.videos.filter(
+        (v) =>
+          (!minViews || Number(v.play || 0) >= minViews) &&
+          (!minAgeDays || Number(v.pubdate || 0) <= now - minAgeDays * 86400),
+      )
+      return { ...obj, videos: kept.slice(0, num), count: Math.min(kept.length, num), filtered: `门槛：播放≥${minViews}、发布≥${minAgeDays}天` }
+    },
+  })
+
+  tool({
+    name: 'bili_subtitle',
+    description: '取一个视频的字幕（AI 字幕）全文。**判断内容就靠它** —— 没有字幕的，直接跳过这条。',
+    parameters: { bvid: { type: 'string', description: 'BV号' } },
+    async execute(args) {
+      const ready = await mcpReady()
+      if (!ready.ok) return { ok: false, why: ready.why }
+      return call('bili_subtitle', { bvid: String(args.bvid ?? '') })
+    },
+  })
+
+  tool({
+    name: 'bili_watch',
+    description:
+      '看一个视频的**画面**：自己下视频、扫切点、拼成一张分镜大图，返回图路径。\n'
+      + '字幕是「它说了什么」，这个是「它长什么样」—— 只看字幕会漏掉所有演示、界面、演示图。\n'
+      + '⚠️ 拿到 sheet 路径之后，**必须用 read_image 打开它**再下结论，别看路径瞎猜。\n'
+      + '第一次跑会下载（一条几分钟的视频约 2–6MB），之后再问同一条会直接复用缓存。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      frames: { type: 'number', description: '抽几帧（默认按设置，8 帧 ≈ 1 张图，最省）' },
+      strategy: { type: 'string', description: 'compact（默认）/ skim / standard / full —— 越往后格子越大、越贵' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const bvid = String(args.bvid ?? '').trim()
+      if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return { ok: false, why: `不是 BV 号：${bvid || '(空)'}` }
+
+      // 零件自检先做一遍，缺什么就直说，别等 yt-dlp 报一串英文
+      const sb = findStoryboard()
+      if (!sb) {
+        return {
+          ok: false,
+          why: '没找到 dsh-video-storyboard（看画面要靠它出分镜图）',
+          hint: 'profiles/*/node_modules 里都没有；装了之后这条路才通',
+        }
+      }
+      const yt = findYtDlp(cfg.ytdlpPath)
+      const mediaDir = P('media') || join(dirname(paths.credential), 'media')
+
+      const r = await watchVideo(bvid, {
+        dir: mediaDir,
+        ytdlpPath: cfg.ytdlpPath || undefined,
+        frames: Math.max(1, Math.min(48, Number(args.frames) || cfg.watchFrames || 8)),
+        strategy: String(args.strategy || 'compact'),
+        detail: cfg.watchDetail || 'low',
+        log,
+      })
+      if (!r.ok) return r
+      return {
+        ok: true,
+        bvid,
+        sheet: r.sheet,
+        sheetList: r.sheetList ?? [r.sheet],
+        video: r.video,
+        fromCache: r.fromCache,
+        frames: r.frames,
+        sheets: r.sheets,
+        cutCount: r.cuts,
+        ytdlp: yt.source,
+        note: '图在 sheet 里；**用 read_image 打开它**，按格子编号对照字幕理解它到底演示了什么',
+      }
+    },
+  })
+
+  tool({
+    name: 'bili_comments',
+    description: '取一个视频的热门评论（含点赞/回复数）。刷一轮时顺手翻一眼，看值不值得占用使用者一次注意力。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      num: { type: 'number', description: '取几条（默认 30）' },
+    },
+    async execute(args) {
+      const ready = await mcpReady()
+      if (!ready.ok) return { ok: false, why: ready.why }
+      return call('bili_comments', { bvid: String(args.bvid ?? ''), num: Math.min(50, Number(args.num) || 30) })
+    },
+  })
+
+  tool({
+    name: 'bili_reply',
+    description:
+      '在视频下发一条评论，或回复某条评论（楼中楼）。短、干净、像人说的话。\n'
+      + '⚠️ 回复别人的评论时正文里**不要手打 @** —— B站会自己加「回复 @某某」。\n'
+      + '🔴 自己发新评论（不带 rpid）：正文末尾**必须亲手带上「@要 @ 谁」** —— 新评论不会自动加 @。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      text: { type: 'string', description: '评论正文（短、干净、纯文本）' },
+      rpid: { type: 'number', description: '要回复的评论 id（0/不填 = 发新评论）' },
+      root: { type: 'number', description: '楼中楼才填：楼层根评论 id' },
+      force: { type: 'boolean', description: '本人当场让你发的，传 true 越过"自动评论关着"的闸' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const isNew = !Number(args.rpid)
+      if (isNew && !cfg.autoComment && !args.force) {
+        return {
+          ok: false,
+          blocked: true,
+          why: '自动评论是关着的（设置里「刷到后自动评论」没开）',
+          hint: '本人当场让你发的话，带 force:true；要长期开就去设置页打开',
+        }
+      }
+      const p = { bvid: String(args.bvid ?? ''), text: String(args.text ?? '') }
+      if (!isNew) {
+        p.rpid = Number(args.rpid)
+        if (Number(args.root)) p.root = Number(args.root)
+      }
+      return call('bili_reply', p, { write: true })
+    },
+  })
+
+  tool({
+    name: 'bili_triple',
+    description:
+      '给一个视频点赞 / 投币 / 收藏 / 一键三连。\n'
+      + '不传 bvid 就是「最近一次刷站里最值得的那条」。投币会**花账号里的硬币**，点过的会跳过。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号；不填 = 本轮最值得的那条' },
+      mode: { type: 'string', description: 'like / coin / fav / like_fav / triple；不填 = 按设置' },
+      coinNum: { type: 'number', description: '投币枚数 1 或 2' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const mode = String(args.mode || cfg.tripleMode || 'off')
+      if (mode === 'off') {
+        return { ok: false, blocked: true, why: '三连模式是 off（设置页里选一个再调）' }
+      }
+      const state = readJson(paths.state, {}) || {}
+      const bvid = String(args.bvid || state.lastTopBvid || '').trim()
+      if (!bvid) return { ok: false, why: '没有可点的视频：传 bvid，或先跑一轮刷站' }
+      if ((state.lastTripledBvs || []).includes(bvid) && mode !== 'like') {
+        return { ok: true, skipped: true, why: '这条已经点过了，不重复点' }
+      }
+      const r = await call('bili_triple', { bvid, mode, coinNum: Number(args.coinNum) || cfg.tripleCoin || 1 }, { write: true })
+      try {
+        state.lastTripledBvs = [...new Set([...(state.lastTripledBvs || []), bvid])].slice(-200)
+        atomicWriteJson(paths.state, state)
+      } catch {
+        /* 记账失败不影响已经点出去的三连 */
+      }
+      return r
+    },
+  })
+
+  tool({
+    name: 'bili_send_message',
+    description:
+      '给某人发 B 站私信。用于「只私信 / 评论+私信」模式。\n'
+      + '⚠️ 私信是写给「人」看的：干净的人话，别出现设置名/内部术语；实测 500 字符就顶。',
+    parameters: {
+      text: { type: 'string', description: '私信正文（干净人话，500 字内）' },
+      uid: { type: 'number', description: '发给谁（不填用设置里的 dmUid）' },
+      force: { type: 'boolean', description: '本人当场让你发的，传 true 越过投递方式的闸' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const uid = Number(args.uid) || Number(cfg.dmUid) || 0
+      if (!uid && !args.force) {
+        return { ok: false, blocked: true, why: '没配私信 UID（设置页「私信发给谁」空着），也不传 uid' }
+      }
+      if (cfg.dmMode === 'off' && !args.force) {
+        return { ok: false, blocked: true, why: '投递方式是 off', hint: '本人当场让你发就带 force:true' }
+      }
+      return call('bili_send_message', { uid, text: String(args.text ?? '') }, { write: true, kind: 'dm' })
+    },
+  })
+
+  tool({
+    name: 'bili_send_dynamic',
+    description:
+      '在自己的 B站 主页发一条公开动态（所有人都刷得到，不只是粉丝）。\n'
+      + '拿真刷到的东西 + 自己的看法写：具体、有 BV 号、像人说的话，别写成公告。\n'
+      + '🔴 安全闸：设置里「允许发公开动态」开着才能发；本人当场让你发才传 force。',
+    parameters: {
+      text: { type: 'string', description: '动态正文（人话；可带 BV 号、[doge] 这类表情）' },
+      images: { type: 'string', description: '可选：配图，本地路径或 http(s)，多个用换行/逗号分隔，最多 9 张' },
+      topicId: { type: 'number', description: '可选：话题 id' },
+      force: { type: 'boolean', description: '本人当场让你发，传 true 越过开关' },
+    },
+    async execute(args) {
+      refreshCfg()
+      if (!cfg.dynamicOn && !args.force) {
+        return { ok: false, blocked: true, why: '「允许发公开动态」是关着的', hint: '本人当场让你发就带 force:true' }
+      }
+      // 日额度 + 间隔：这两道 force 也绕不过
+      const state = readJson(paths.state, {}) || {}
+      const today = dayKey()
+      const d = state.dynDay === today ? state : { ...state, dynDay: today, dynCount: 0 }
+      if ((d.dynCount | 0) >= (cfg.dynamicPerDay | 0)) {
+        return { ok: false, blocked: true, why: `今天的动态额度用完了（${cfg.dynamicPerDay} 条）` }
+      }
+      const gapMs = (cfg.dynamicGapMin | 0) * 60_000
+      if (d.dynAt && Date.now() - d.dynAt < gapMs) {
+        return { ok: false, blocked: true, why: `离上一条还不到 ${cfg.dynamicGapMin} 分钟` }
+      }
+      const r = await call(
+        'bili_send_dynamic',
+        {
+          text: String(args.text ?? ''),
+          images: args.images ? String(args.images) : undefined,
+          topicId: Number(args.topicId) || undefined,
+        },
+        { write: true },
+      )
+      d.dynCount = (d.dynCount | 0) + 1
+      d.dynAt = Date.now()
+      atomicWriteJson(paths.state, d)
+      return r
+    },
+  })
+
+  tool({
+    name: 'bili_status',
+    description: '看今天的状态：跑了没跑、挑了几条、额度剩多少、报告在哪、登录过没有、下次窗口什么时候开。纯本地，不联网。',
+    parameters: {},
+    async execute() {
+      refreshCfg()
+      const state = readJson(paths.state, {}) || {}
+      const cred = readCred()
+      const now = new Date()
+      return {
+        ok: true,
+        enabled: cfg.enabled,
+        autoMode: cfg.autoMode,
+        today: dayKey(),
+        ranToday: state.count | 0,
+        perDay: cfg.perDay,
+        lastRunAt: state.lastRunAt ? new Date(state.lastRunAt).toLocaleString('zh-CN', { hour12: false }) : '还没跑过',
+        lastWhy: state.lastWhy || '',
+        lastTop: state.lastTopBvid || '',
+        inValleyNow: inValley(now, cfg),
+        windows: { noon: cfg.noon ? '12:00–14:00' : '关', night: cfg.night ? '18:00–09:00' : '关' },
+        nextRunHint: inValley(now, cfg) ? '现在正处在谷时窗口内' : '现在不在窗口内，等下一个窗口',
+        loggedIn: Boolean(cred),
+        mcp: existsSync(join(dirname(paths.credential), 'mcp_server.py')) ? '已铺好' : '没铺（跑 bili_setup）',
+        traffic: traffic.status(),
+        dataDir: cfg.dataDir || join(DSH_HOME, 'bili-one'),
+      }
+    },
+  })
+
+  tool({
+    name: 'bili_login_start',
+    description:
+      '开始 B站 扫码登录：出二维码（画成 PNG 存在数据目录里，返回路径）和一个 key。\n'
+      + '拿到 PNG 后用 present 把它推给本人（手机 B站 → 我的 → 扫一扫），再用 bili_login_poll 轮询。\n'
+      + '⚠️ 二维码大约 180 秒有效，出码要马上递过去；手机上确认时选「记住我」。',
+    parameters: {},
+    async execute() {
+      const { key, url } = await loginStart()
+      const png = join(dirname(paths.credential), 'qrcode_login.png')
+      let saved = null
+      try {
+        saved = await renderQrPng(png, url)
+      } catch (e) {
+        log(`画二维码失败（不影响扫码，URL 照样能用）：${e?.message ?? e}`)
+      }
+      pendingLogin = { key, at: Date.now(), png: saved, url }
+      return {
+        ok: true,
+        key,
+        png: saved || undefined,
+        url,
+        expiresIn: 180,
+        hint: saved ? '把 png 用 present 推给本人扫；然后每隔几秒调 bili_login_poll' : '画码失败，直接把 url 给本人（用别的工具生成二维码）',
+      }
+    },
+  })
+
+  tool({
+    name: 'bili_login_poll',
+    description: '查扫码结果：waiting 还没扫 / scanned 扫了待确认 / ok 成功 / expired 过期。成功时会自动把凭证写到数据目录的 bili_credential.json。',
+    parameters: { key: { type: 'string', description: 'bili_login_start 给的那个 key' } },
+    async execute(args) {
+      const key = String(args.key || pendingLogin?.key || '')
+      if (!key) return { ok: false, why: '没有 key：先调 bili_login_start' }
+      const r = await loginPoll(key)
+      if (r.state === 'ok') {
+        saveCredential(paths.credential, r.credential)
+        syncTrafficAccount()
+        pendingLogin = null
+        const me = await reader.user(r.credential.dedeuserid, r.credential)
+        return { ok: true, state: 'ok', loggedIn: true, mid: r.credential.dedeuserid, name: me.ok ? me.data.name : undefined }
+      }
+      return { ok: true, state: r.state, code: r.code, message: r.message, hint: r.state === 'expired' ? '过期了，重新调 bili_login_start 出新的码' : undefined }
+    },
+  })
+
+  tool({
+    name: 'bili_setup',
+    description:
+      '把 Python MCP 铺好：拷 mcp_server.py 到数据目录、建 .venv、装依赖。\n'
+      + '第一次用之前跑一次。⚠️ 会跑几分钟，进度看数据目录里的 install.log。',
+    parameters: { force: { type: 'boolean', description: '强制重装（venv 会重建）' } },
+    async execute(args) {
+      refreshCfg()
+      return setupPython({ force: Boolean(args.force) })
+    },
+  })
+
+  tool({
+    name: 'bili_config',
+    description:
+      '读 / 改「刷B站」的设置。不给 patch 就是读；给了就改（只认已知字段）。\n'
+      + '例：{"perDay":5,"autoMode":"valley","noon":true,"night":true,"autoComment":false}\n'
+      + '私信投递：{"dmMode":"only","dmUid":12345678}（off / only / both）',
+    parameters: { patch: { type: 'object', description: '要改的字段（可省）', additionalProperties: true } },
+    async execute(args) {
+      refreshCfg()
+      if (!args.patch || typeof args.patch !== 'object') {
+        return { ok: true, config: cfg, defaults: DEFAULTS }
+      }
+      const unknown = Object.keys(args.patch).filter((k) => !(k in DEFAULTS))
+      const r = await saveConfig(ctx.settings, join(dirname(paths.credential), 'config.json'), args.patch)
+      refreshCfg()
+      return { ok: r.ok, persistedTo: r.persistedTo, config: cfg, ...(unknown.length ? { ignored: unknown } : {}), ...(r.error ? { error: r.error } : {}) }
+    },
+  })
+
+  tool({
+    name: 'bili_scan',
+    description:
+      '派一个子代理去刷 B 站：按你想看的方向搜视频、读字幕原文、把值得的挑出来，看完把内容汇报给你。\n'
+      + '说「帮我刷下 XX 方向」就能触发；只想看**某一条**（@ 你的、私信转给你的）就传 bvid —— 那样只看这一条。',
+    parameters: {
+      direction: { type: 'string', description: '想刷什么方向 / 主题 / 关键词' },
+      bvid: { type: 'string', description: '可选。给了 BV号就是「定点看这一条」' },
+    },
+    async execute(args, exec) {
+      refreshCfg()
+      const parent = ctx.agents?.currentInitiator?.()
+      if (!parent) return { ok: false, error: '没拿到发起刷 B 站的会话（要在对话里用）' }
+      const bvid = String(args.bvid ?? '').trim()
+      const prompt = bvid ? buildWatchPrompt(bvid) : buildScanPrompt(String(args.direction ?? ''), cfg.perScan)
+      return runSubagent(parent, prompt, { direction: args.direction, bvid, signal: exec?.signal })
+    },
+  })
+
+  // -------------------------------------------------------------------------
+  // 2. 子代理（刷站 / 定点看一条）
+  // -------------------------------------------------------------------------
+
+  const SCAN_PROMPT = (direction, n) =>
+    `你去 B 站帮我转一圈，看看有什么值得看的。\n\n`
+    + `这次想看的：${direction || '随便，你挑'}\n\n`
+    + `按这个来：\n`
+    + `先搜（**默认优先看近 7 天的**，按播放或最新都行），标题没意思的跳过；\n`
+    + `⚠️ 「近 7 天」只是偏好不是硬门槛：方向里点名了某条/某个时间的，就按点名的来。\n`
+    + `有点意思的看简介，判断值不值得点进去；觉得值得，就把字幕读一遍，弄清到底讲了什么——没字幕的跳过；\n`
+    + `看到演示、界面、操作画面这类「嘴上说不清」的东西，用 bili_watch 拿一张分镜图，然后**用 read_image 打开它**再看。\n`
+    + `字幕是它说了什么，分镜是它长什么样；只看字幕会漏掉一半。\n`
+    + `顺手翻评论区，看大家真实怎么说。\n\n`
+    + `最后挑最值得的，最多 ${n} 条。每条说清：标题、BV号、讲了什么、为什么值得、评论区反响。\n`
+    + `每条再单独标一行「**档位：值得看 / 可以看 / 不值当**」（三选一，别写别的词）。\n`
+    + `⚠️ 每条第一行单独写「### BV号」，方便我统计。\n`
+    + `写完把报告交给我，不用替我发评论、也不用发私信——那些我自己来。`
+
+  const WATCH_PROMPT = (bvid) =>
+    `去看这一条视频：${bvid}\n\n`
+    + `用 bili_subtitle 读它的字幕原文（没有字幕就只看简介和评论，别硬编）。\n`
+    + `看完告诉我：讲了什么、值不值得看、你自己怎么看。三句就够，别念提示词。`
+
+  function buildWatchPrompt(bvid) {
+    return WATCH_PROMPT(bvid)
+  }
+  function buildScanPrompt(direction, n) {
+    return SCAN_PROMPT(direction, n)
+  }
+
+  /**
+   * 取宿主服务：先按属性名，再走 Cordis 的 ctx.get / ctx.reflect.get。
+   * 有些组合里服务挂的是别名，光看 `ctx.subagents` 会误判成"宿主不支持"。
+   */
+  function svc(name) {
+    try {
+      const direct = ctx[name]
+      if (direct !== undefined && direct !== null) return direct
+      const viaGet = typeof ctx.get === 'function' ? ctx.get(name) : undefined
+      if (viaGet !== undefined && viaGet !== null) return viaGet
+      const viaReflect = typeof ctx.reflect?.get === 'function' ? ctx.reflect.get(name) : undefined
+      return viaReflect ?? undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * 起一个子代理跑一轮。老实现有两条路：ctx.subagents.startActivation，
+   * 或者「新建会话 + 递提示词 + 从它日志里捞回复」（要手工 zstd 解，脆）。
+   * 这里只走前者；拿不到就明确报错，别假装成功。
+   */
+  async function runSubagent(parent, prompt, meta = {}) {
+    const sub = svc('subagents')
+    try {
+      if (typeof sub?.startActivation !== 'function') {
+        return {
+          ok: false,
+          error: `拿不到子代理服务（subagents=${typeof sub}，原型方法 ${sub ? Object.getOwnPropertyNames(Object.getPrototypeOf(sub)).join(',') : '无'}）`,
+          hint: '换成 bili_search + bili_subtitle 手动刷也行',
+        }
+      }
+
+      // provider 是个**名字**，不是对象。宿主那边由 subagent/provider-added 事件给出；
+      // 用户没指定时取注册表里第一个，取不到就交给宿主自己挑。
+      let provider = cfg.subProvider || undefined
+      if (!provider) {
+        try {
+          const list = typeof sub.list === 'function' ? sub.list() : []
+          const first = Array.isArray(list) ? list[0] : null
+          provider = typeof first === 'string' ? first : (first?.name ?? first?.id ?? undefined)
+        } catch {
+          /* 拿不到就让宿主决定 */
+        }
+      }
+
+      // ⚠️ 真实签名（dsh-subagent/lib/index.js:3040）：
+      //    { delivery, provider, label, request: { prompt, parent }, signal }
+      //    parent 必须是**活的 agent 对象本体**（内部会 ctx.get('agents').get(parent.id) === parent 校验），
+      //    传 id 或把 prompt 直接摊在顶层都会报 "reading 'parent'"。
+      //    signal 也不能省：内部直接调 spec.signal.throwIfAborted()，undefined 会报 "reading 'throwIfAborted'"。
+      //    返回 { childId, messageId } —— 只是启动，不等结果；报告由子代理自己 send_message 回来。
+      const started = await sub.startActivation({
+        delivery: 'parent',
+        provider,
+        label: String(meta.label || (meta.bvid ? `看一条 ${meta.bvid}` : '刷一轮 B站')).slice(0, 60),
+        request: {
+          prompt,
+          parent,
+          ...(cfg.subModel ? { model: cfg.subModel } : {}),
+        },
+        signal: meta.signal ?? new AbortController().signal,
+      })
+
+      bumpRunState(meta)
+      return {
+        ok: true,
+        started: true,
+        childId: started?.childId,
+        messageId: started?.messageId,
+        note: '子代理已派出去了，它看完会自己把报告送回来（不用再问一遍）',
+      }
+    } catch (e) {
+      log(`子代理失败：${e?.message ?? e}`)
+      return { ok: false, error: e?.message ?? String(e) }
+    }
+  }
+
+  /** 记一次「跑过一轮」（没有正文时只记次数与原因，报告等子代理回报） */
+  function bumpRunState(meta = {}) {
+    try {
+      const st = readJson(paths.state, {}) || {}
+      const today = dayKey()
+      st.count = (st.day === today ? st.count | 0 : 0) + 1
+      st.day = today
+      st.lastRunAt = Date.now()
+      st.lastWhy = meta.bvid ? `定点看 ${meta.bvid}` : `刷「${meta.direction || '随便'}」`
+      delete st.retryAfter
+      atomicWriteJson(paths.state, st)
+    } catch {
+      /* 记账失败不影响已经派出去的活 */
+    }
+  }
+
+  /** 刷完之后的收尾：抽 BV 号记账、写报告文件、三连（如果开了） */
+  async function afterScan(text, meta = {}) {
+    const bvs = [...new Set(String(text).match(/BV[0-9A-Za-z]{10}/g) ?? [])]
+    const state = readJson(paths.state, {}) || {}
+    state.lastBvs = bvs.slice(0, 20)
+    if (bvs.length) state.lastTopBvid = bvs[0]
+    state.lastRunAt = Date.now()
+    state.count = (state.day === dayKey() ? state.count | 0 : 0) + 1
+    state.day = dayKey()
+    state.lastWhy = meta.bvid ? `定点看 ${meta.bvid}` : `刷「${meta.direction || '随便'}」`
+    atomicWriteJson(paths.state, state)
+
+    try {
+      mkdirSync(paths.out, { recursive: true })
+      atomicWriteText(join(paths.out, `${dayKey()}.md`), `# ${dayKey()} 刷站报告\n\n${text}\n`)
+    } catch {
+      /* 报告写不进去不影响返回 */
+    }
+    return bvs
+  }
+
+  // -------------------------------------------------------------------------
+  // 3. 调度器：一个 interval，一张任务表
+  // -------------------------------------------------------------------------
+
+  let tickTimer = null
+  let lastTickAt = 0
+  let busy = false
+
+  async function tick() {
+    if (busy) return
+    refreshCfg()
+    if (!cfg.enabled) return
+    const now = new Date()
+    // 只有三种模式：manual 永不自动跑 / valley 只在谷时 / always 全天
+    if (cfg.autoMode === 'manual') return
+    if (cfg.autoMode === 'valley' && !inValley(now, cfg)) return
+
+    const state = readJson(paths.state, {}) || {}
+    const today = dayKey()
+    const count = state.day === today ? state.count | 0 : 0
+    if (count >= (cfg.perDay | 0)) return
+    if (state.lastRunAt && Date.now() - state.lastRunAt < (cfg.gapMin | 0) * 60_000) return
+    if (state.retryAfter && Date.now() < state.retryAfter) return
+
+    busy = true
+    try {
+      log('到点了，开始刷一轮')
+      await runScheduledRound()
+    } catch (e) {
+      log(`自动刷失败：${e?.message ?? e}`)
+    } finally {
+      busy = false
+      lastTickAt = Date.now()
+    }
+  }
+
+  /** 自动跑：走子代理（和手动 bili_scan 同一条路），而不是另写一套 */
+  async function runScheduledRound() {
+    const parent = svc('agents')?.currentInitiator?.()
+    if (!parent) {
+      // 没人正在对话时 currentInitiator 拿不到 —— 这不是错误，只是「现在没地方投递」。
+      // 但绝不能每 60 秒刷一条：退避半小时，并且同样的话只说一次。
+      const why = '自动刷跳过：没有可投递的会话（下次再过半小时试）'
+      try {
+        const st = readJson(paths.state, {}) || {}
+        st.retryAfter = Date.now() + 30 * 60_000
+        if (st.lastWhy !== why) {
+          st.lastWhy = why
+          log(why)
+        }
+        atomicWriteJson(paths.state, st)
+      } catch {
+        /* 写不进去也不该卡住调度 */
+      }
+      return
+    }
+    const prompt = buildScanPrompt(favoriteDirections().join('、'), cfg.perScan)
+    const r = await runSubagent(parent, prompt, { direction: '自动' })
+    if (!r.ok) {
+      log(`自动刷失败：${r.error}`)
+      // 失败别每分钟重试刷日志：压 10 分钟再试
+      try {
+        const st = readJson(paths.state, {}) || {}
+        st.retryAfter = Date.now() + 10 * 60_000
+        st.lastWhy = `自动刷失败：${r.error}`
+        atomicWriteJson(paths.state, st)
+      } catch {}
+    }
+  }
+
+  /** 从记忆里挑几个「她爱看的」方向；没有就留空让子代理自己挑 */
+  function favoriteDirections() {
+    try {
+      const m = readJson(paths.profile, null)
+      if (m && Array.isArray(m.likes) && m.likes.length) return m.likes.slice(0, 3)
+    } catch {
+      /* 记忆还没建 */
+    }
+    return []
+  }
+
+  ctx.effect(() => {
+    tickTimer = setInterval(() => {
+      tick().catch((e) => log(`tick 出错：${e?.message ?? e}`))
+    }, 60_000)
+    // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
+    const boot = setTimeout(() => tick().catch((e) => log(`boot tick 出错：${e?.message ?? e}`)), 8_000)
+    log('调度器已启动（每 60 秒 tick）')
+    return () => {
+      clearInterval(tickTimer)
+      clearTimeout(boot)
+      tickTimer = null
+      // 账本是 SQLite 句柄，宿主热重载时不关会一直攒着
+      try {
+        humanity?.close?.()
+      } catch {
+        /* 已经关过了 */
+      }
+      humanity = null
+      log('调度器已停')
+    }
+  })
+
+  // -------------------------------------------------------------------------
+  // 4. HTTP：一个前缀，一个页面
+  // -------------------------------------------------------------------------
+
+  const json = (res, code, body) => {
+    try {
+      res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify(body))
+    } catch {
+      /* 连接已断 */
+    }
+  }
+
+  function isTrusted(req) {
+    const ra = req.socket?.remoteAddress ?? ''
+    return ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1'
+  }
+
+  async function readBody(req, limit = 64 * 1024) {
+    const chunks = []
+    let size = 0
+    for await (const c of req) {
+      size += c.length
+      if (size > limit) throw new Error('请求体太大')
+      chunks.push(c)
+    }
+    const raw = Buffer.concat(chunks).toString('utf8')
+    if (!raw) return {}
+    try {
+      return JSON.parse(raw)
+    } catch {
+      throw new Error('请求体不是 JSON')
+    }
+  }
+
+  /** 统一路由：只认本机，异常一律 500 且带原文（不吞错） */
+  function route(method, pathname, handler) {
+    return async (req, res) => {
+      if (!isTrusted(req)) return json(res, 403, { ok: false, error: '只允许本机访问' })
+      if (req.method !== method) return json(res, 405, { ok: false, error: `只认 ${method}` })
+      try {
+        const body = method === 'POST' ? await readBody(req) : {}
+        const out = await handler(body, req)
+        json(res, 200, { ok: true, ...(out ?? {}) })
+      } catch (e) {
+        json(res, 500, { ok: false, error: e?.message ?? String(e) })
+      }
+    }
+  }
+
+  const routes = {
+    'GET /config': route('GET', '/config', () => {
+      refreshCfg()
+      return { config: cfg, defaults: DEFAULTS, paths: { dataDir: cfg.dataDir || join(DSH_HOME, 'bili-one') } }
+    }),
+
+    'POST /config': route('POST', '/config', async (body) => {
+      const patch = body?.config ?? body ?? {}
+      const r = await saveConfig(ctx.settings, join(dirname(paths.credential), 'config.json'), patch)
+      refreshCfg()
+      return { config: cfg, persistedTo: r.persistedTo, error: r.error }
+    }),
+
+    'GET /status': route('GET', '/status', async () => {
+      refreshCfg()
+      const state = readJson(paths.state, {}) || {}
+      const cred = readCred()
+      return {
+        enabled: cfg.enabled,
+        autoMode: cfg.autoMode,
+        today: dayKey(),
+        count: state.day === dayKey() ? state.count | 0 : 0,
+        perDay: cfg.perDay,
+        lastRunAt: state.lastRunAt || 0,
+        lastTopBvid: state.lastTopBvid || '',
+        loggedIn: Boolean(cred),
+        traffic: traffic.status(),
+        api: api.status(),
+        tickAlive: Boolean(tickTimer),
+        lastTickAt,
+      }
+    }),
+
+    'POST /login/start': route('POST', '/login/start', async () => {
+      const { key, url } = await loginStart()
+      const png = join(dirname(paths.credential), 'qrcode_login.png')
+      const saved = await renderQrPng(png, url).catch(() => null)
+      pendingLogin = { key, at: Date.now(), png: saved, url }
+      // 页面里直接用 dataURL 更省事（不用再取一次图）
+      return { key, url, png: saved, image: await qrDataUrl(url).catch(() => null) }
+    }),
+
+    'POST /login/poll': route('POST', '/login/poll', async (body) => {
+      const key = String(body?.key || pendingLogin?.key || '')
+      if (!key) throw new Error('没有 key，先 /login/start')
+      const r = await loginPoll(key)
+      if (r.state === 'ok') {
+        saveCredential(paths.credential, r.credential)
+        syncTrafficAccount()
+        pendingLogin = null
+        const me = await reader.user(r.credential.dedeuserid, r.credential)
+        return { state: 'ok', mid: r.credential.dedeuserid, name: me.ok ? me.data.name : '' }
+      }
+      return { state: r.state, code: r.code, message: r.message }
+    }),
+
+    'POST /cookie': route('POST', '/cookie', async (body) => {
+      const cred = {
+        sessdata: String(body?.sessdata || '').trim(),
+        bili_jct: String(body?.bili_jct || '').trim(),
+        buvid3: String(body?.buvid3 || '').trim(),
+        dedeuserid: String(body?.dedeuserid || '').trim(),
+      }
+      if (!cred.sessdata) throw new Error('sessdata 不能空')
+      saveCredential(paths.credential, cred)
+      syncTrafficAccount()
+      const me = await reader.user(cred.dedeuserid, cred)
+      return { ok: true, self: me.ok ? { mid: me.data.mid, name: me.data.name } : null, detail: me.ok ? '' : me.why }
+    }),
+
+    'POST /run': route('POST', '/run', async (body) => {
+      refreshCfg()
+      const parent = ctx.agents?.currentInitiator?.()
+      if (!parent) throw new Error('没有可投递的会话')
+      const r = await runSubagent(parent, buildScanPrompt(String(body?.direction || ''), cfg.perScan), {
+        direction: body?.direction,
+        bvid: body?.bvid,
+      })
+      return r
+    }),
+  }
+
+  ctx.webServer.register({
+    kind: 'prefix',
+    path: '/api/bili-one',
+    handler: async (req, res) => {
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+      const sub = url.pathname.replace(/^\/api\/bili-one/, '') || '/'
+      const handler = routes[`${req.method} ${sub}`]
+      if (!handler) return json(res, 404, { ok: false, error: `没有这个路由：${req.method} ${sub}` })
+      return handler(req, res)
+    },
+  })
+
+  // -------------------------------------------------------------------------
+  // 5. Python 环境
+  // -------------------------------------------------------------------------
+
+  // qrDataUrl 从 lib/login.mjs 引（那边带宿主 profile 的 qrcode 加载兜底，
+  // 这里再写一份裸 import 在 link 安装下必定 ERR_MODULE_NOT_FOUND）
+
+  /**
+   * 铺 Python：mcp_server.py + requirements.txt 拷到数据目录，建 venv，装依赖。
+   * 老实现的坑：uv 只在建 venv 时才需要，不要把它写死成唯一路径 ——
+   * 有系统 python 就直接用 python -m venv，uv 拿不到也能干活。
+   */
+  async function setupPython({ force = false } = {}) {
+    const home = dirname(paths.credential)
+    const venv = join(home, '.venv')
+    const logFile = join(home, 'install.log')
+    mkdirSync(home, { recursive: true })
+    const w = (s) => {
+      try {
+        appendFileSync(logFile, s + '\n', 'utf8')
+      } catch {}
+    }
+    w(`=== ${new Date().toISOString()} setup start (force=${force}) ===`)
+
+    // ① 铺文件
+    const src = join(HERE, 'vendor', 'bilibili-mcp')
+    for (const f of ['mcp_server.py', 'requirements.txt', 'README.md', 'LICENSE']) {
+      const from = join(src, f)
+      if (existsSync(from)) {
+        copyFileSync(from, join(home, f))
+        w(`copied ${f}`)
+      }
+    }
+
+    if (force && existsSync(venv)) {
+      rmSync(venv, { recursive: true, force: true })
+      w('removed old venv')
+    }
+
+    const py = process.platform === 'win32' ? join(venv, 'Scripts', 'python.exe') : join(venv, 'bin', 'python3')
+    const run = (cmd, args, cwd) =>
+      new Promise((res2) => {
+        let out = ''
+        const c = spawn(cmd, args, { cwd, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' } })
+        c.stdout?.on('data', (d) => {
+          out += d
+          w(String(d))
+        })
+        c.stderr?.on('data', (d) => {
+          out += d
+          w(String(d))
+        })
+        c.on('error', (e) => res2({ code: -1, out: out + String(e?.message ?? e) }))
+        c.on('exit', (code) => res2({ code, out }))
+      })
+
+    // ② 建 venv
+    if (!existsSync(py)) {
+      const base = cfg.pythonPath || (process.platform === 'win32' ? 'python' : 'python3')
+      w(`creating venv with ${base}`)
+      const r = await run(base, ['-m', 'venv', venv], home)
+      if (!existsSync(py)) {
+        return {
+          ok: false,
+          why: `建 venv 失败（${base} -m venv 退出码 ${r.code}）`,
+          hint: '装个 Python 3.10+ 并加进 PATH，或在设置里填 pythonPath',
+          log: logFile,
+        }
+      }
+    }
+
+    // ③ 装依赖
+    w('installing requirements')
+    const pip = await run(py, ['-m', 'pip', 'install', '--upgrade', 'pip'], home)
+    w(`pip upgrade exit=${pip.code}`)
+    const r2 = await run(py, ['-m', 'pip', 'install', '-r', join(home, 'requirements.txt')], home)
+    w(`requirements exit=${r2.code}`)
+
+    // ④ 自检：能不能 import mcp
+    const check = await run(py, ['-c', 'import mcp, bilibili_api; print("ok")'], home)
+    return {
+      ok: check.code === 0,
+      python: py,
+      venv: existsSync(py) ? 'ok' : 'missing',
+      deps: r2.code === 0 ? 'ok' : `失败（退出码 ${r2.code}）`,
+      selfCheck: check.code === 0 ? 'ok' : check.out.slice(-800),
+      log: logFile,
+      hint: check.code === 0 ? '可以用了：先 bili_login_start 扫码' : '看 install.log 里的最后一段',
+    }
+  }
+
+  // 宿主到底给了什么 —— 排"服务没挂上"这类问题时，这一行比看文档快十倍
+  try {
+    const svc = Object.keys(ctx).filter((k) => !k.startsWith('_') && typeof ctx[k] !== 'undefined')
+    log(`ctx 服务面：${svc.join(',') || '（空）'}`)
+    log(`subagents=${typeof ctx.subagents} agents=${typeof ctx.agents} webServer=${typeof ctx.webServer} settings=${typeof ctx.settings} tools=${typeof ctx.tools}`)
+    if (ctx.subagents) {
+      const proto = Object.getOwnPropertyNames(Object.getPrototypeOf(ctx.subagents)).join(',')
+      log(`subagents 原型方法：${proto}`)
+    }
+  } catch (e) {
+    log(`诊断 ctx 失败：${e?.message ?? e}`)
+  }
+
+  log(`bili-one 已加载（v${PKG.version}）；数据目录 ${dirname(paths.credential)}；宿主依赖：${hostDeps.notes?.join(' / ') || '无提示'}`)
+}
