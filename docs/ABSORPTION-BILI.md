@@ -1,6 +1,6 @@
 # bili-one 吸收对比 · 本地四仓 + 联网两仓 vs 47 格
 
-> 2026-11-30 体检产出。结论先行：**bili-one 对四本地仓的核心机制吸收度已很高**（故事板抽帧/投递退避/不确定重试授权/WBI 签名/谷时作息全在），真正的缺口集中在**动态流与互动完整性**（P0-P1），投稿与直播留在 P2-P3。
+> 2026-11-30 体检产出。结论先行：**bili-one 对已核对素材（四本地仓+两联网仓+ZerolanLiveRobot+dsh-bili-danmaku-lite，共八源）的核心机制吸收度已很高**（故事板抽帧/投递退避/不确定重试授权/WBI 签名/谷时作息全在），真正的缺口集中在**动态流与互动完整性**（P0-P1），投稿与直播留在 P2-P3。
 
 ## 一、六源能力定位
 
@@ -31,7 +31,10 @@
 - **投稿**：kukemc 投稿全家桶（自动分区预测/封面/定时发布/AI 声明/改稿/换源/合集/联合投稿/预约）——重操作，AGI 关卡外，按需再议。
 
 ### P3 · 远期
-- 直播（开播状态/直播弹幕）：六源均无完整实现，参考 [bromothymolb/bilibili-api-zoku](https://github.com/bromothymolb/bilibili-api-zoku)。
+- 直播（开播状态/直播弹幕/授权发弹幕/可选 ASR/可选抽帧）：**素材充足（2026-11-30 npm 通道补侦）**——
+  - **dsh-bili-danmaku-lite** v0.5.1-vision.1（MIT，同生态 DSH 插件，已克隆 ref-repos）：看弹幕/授权发弹幕/挂机听/AI 陪聊/语音转写+视觉改造版（抽帧+HSV 筛选+时间标注拼图）；Python 子进程承载协议（live_chat_worker.py），零 npm 依赖；安全模型与 bili-one 同构（进房间/发弹幕都在人手里，模型只申请、设置页放行+发弹幕日志）。**优先路线：直接安装该插件负责直播侧，bili-one 不重复建设直播格**（大工具箱分层：bili-one=视频侧+P0 dynfeed，danmaku-lite=直播侧）。
+  - 协议层参考：bilibili-live-danmaku@0.7.16（Node WS 客户端，MIT）/ @tsuk1ko/bilibili-danmaku-client@2.1.3（MIT）/ 本地 ZerolanLiveRobot services/live_stream/bilibili.py（bilibili_api LiveDanmaku 薄封装 112 行）。
+  - 弹幕质量侧件：@laplace.live/rinnegan-sdk（MIT，独轮车检测，可作陪聊过滤参考；主包 AGPL 不引入）。
 - 发弹幕/撤回弹幕（nuko `send_danmaku/recall_danmaku`）——写侧低优先。
 - update_profile 改资料——低优先。
 
