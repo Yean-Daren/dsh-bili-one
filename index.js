@@ -1831,6 +1831,24 @@ function applyInner(ctx, config) {
   }
 
   const routes = {
+    // 「刷过的视频」历史栏目数据源（吸收自 bili-scroll 的 /api/bili-duty/watched，v0.2.2 找回）
+    'GET /history': route('GET', '/history', async (body) => {
+      const cred = readCred()
+      if (!cred) return { ok: false, why: '没有登录凭证（先扫码登录）', list: [] }
+      const r = await historyList({ cred, api, ps: 30 })
+      if (!r.ok) return { ok: false, why: r.why ?? '历史读取失败', list: [] }
+      return {
+        ok: true,
+        list: r.list.map((it) => ({
+          title: it.title,
+          uri: it.uri ?? it.link,
+          author: it.author,
+          seen: it.seen_at ?? it.view_at ?? it.date,
+          badge: it.badge ?? it.tag,
+        })),
+      }
+    }),
+
     'GET /config': route('GET', '/config', () => {
       refreshCfg()
       return { config: cfg, defaults: DEFAULTS, paths: { dataDir: cfg.dataDir || join(DSH_HOME, 'bili-one') } }

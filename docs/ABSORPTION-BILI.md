@@ -54,3 +54,22 @@
 
 - 克隆入库：E:/Workarea/ref-repos/bili-cli（kukemc）、E:/Workarea/ref-repos/dsh-nuko-bilibili-mcp（nuko777）。
 - 源引用规范：与 computer-one ACKNOWLEDGEMENTS 同纪律——借鉴思想注明来源，逐行复用需 LICENSE 兼容（nuko/kukemc 待查 license 后再决定是否逐行复用；先只做能力对照）。
+
+## 功能面对照表（v0.2.2 · 零静默丢弃纪律）
+
+主人令：吸收不得丢原插件功能面（「青出于蓝但弱于蓝」= 项目废弃教训）。对照基准：dsh-bili-scroll v2.0（4664 行）。
+
+| scroll 原功能 | bili-one 状态 | 处置 |
+| --- | --- | --- |
+| 「刷过的视频」conversation.view 栏目 | ✗ 曾丢弃 | **v0.2.2 找回**（client.js WatchTab + index.js GET /history 路由） |
+| 谷时段 noon/night 写死 | 部分（state.mjs valleyWindows 同款） | **优化后保留**（v0.2.3 计划：用户可增删自定义时段列表，设置面表格化） |
+| conversation.view ScopeProbe 会话作用域探针 | — | 精简版已含（scope:session；ScopeProbe 缓存节流属性能优化，暂缓） |
+| 私信双向（dm.mjs） | ✗ | 暂缓（写操作面，等主人定安全边界） |
+| 本地转写无字幕视频（asr.py） | ✗ | 暂缓（重依赖 whisper，单独立项） |
+| 收藏操作（favops.py） | 部分（bili_favlists/favcontent 只读） | 写操作暂缓 |
+| 日报分区（report-sect.mjs） | ✓ debrief 格已覆盖 | 已吸收 |
+| MCP 桥（mcp.mjs） | — | 暂缓（DSH 原生工具面已等价） |
+| 自动评论@你/回复楼中楼 | ✓ reply/check/del 格 | 已吸收 |
+| 模型选择（model-select.mjs） | ✓（宿主 agent-default-model） | 已吸收（由宿主统一管理） |
+
+**纪律**：今后每个 -one 吸收前先列原插件功能面清单，逐项标注「已吸收 / 优化后保留 / 暂缓（写明原因）」，禁静默丢弃。

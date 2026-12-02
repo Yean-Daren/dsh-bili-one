@@ -494,6 +494,49 @@ window.__ModuleLoader__.load({
     const NS = "bili-one";
     const NAMES = { nav: "刷B站" };
 
+    // 「刷过的视频」历史栏目（吸收自 bili-scroll conversation.view，v0.2.2 找回——零静默丢弃纪律）
+    function WatchTab() {
+      const [rows, setRows] = React.useState(null);
+      const [err, setErr] = React.useState("");
+      const [nonce, setNonce] = React.useState(0);
+      React.useEffect(() => {
+        let alive = true;
+        fetch("/api/bili-one/history")
+          .then((r) => r.json())
+          .then((d) => {
+            if (!alive) return;
+            if (d && d.ok) setRows(d.list || []);
+            else setErr((d && d.why) || "读取失败");
+          })
+          .catch((e) => alive && setErr(String(e)));
+        return () => { alive = false; };
+      }, [nonce]);
+      const style = {
+        wrap: { padding: "12px 16px", overflowY: "auto", height: "100%", boxSizing: "border-box" },
+        item: { padding: "8px 10px", borderBottom: "1px solid var(--dsw-alias-border, #333)", display: "flex", gap: 8, alignItems: "baseline" },
+        t: { color: "var(--dsw-alias-text, #ddd)", fontSize: 13, textDecoration: "none" },
+        m: { color: "var(--dsw-alias-text-muted, #888)", fontSize: 12, whiteSpace: "nowrap" },
+        err: { color: "var(--dsw-alias-text-muted, #888)", fontSize: 13 },
+      };
+      if (err) return h("div", { style: style.err }, "历史读取：", err, " ", h("button", { onClick: () => setNonce((n) => n + 1), style: { marginLeft: 8 } }, "重试"));
+      if (rows === null) return h("div", { style: style.err }, "加载中…");
+      if (!rows.length) return h("div", { style: style.err }, "暂无观看历史（需要先扫码登录并看几个视频）");
+      return h(
+        "div",
+        { style: style.wrap },
+        h("button", { onClick: () => setNonce((n) => n + 1), style: { marginBottom: 8 } }, "刷新"),
+        rows.map((it, i) =>
+          h(
+            "div",
+            { key: i, style: style.item },
+            h("a", { href: it.uri, target: "_blank", rel: "noreferrer", style: style.t }, it.title || "(无标题)"),
+            h("span", { style: style.m }, it.author || ""),
+            h("span", { style: style.m }, it.seen || ""),
+          ),
+        ),
+      );
+    }
+
     function apply(ctx) {
       // 只注册一节；样式跟组件一起渲染（不赌宿主的 style 槽位名，少一个失败点）
       ctx.effect(
@@ -504,6 +547,21 @@ window.__ModuleLoader__.load({
             "bili-one: settings section",
           ),
         "bili-one: settings section",
+      );
+      // 「刷过的视频」上栏 tab（scope: session——只在本会话显示；slot 没就绪时 inject 回调会在槽位出现后再触发）
+      ctx.effect(
+        () =>
+          ctx.slots.inject("conversation.view", () => {
+            try {
+              return ctx.slots.register(
+                { name: "conversation.view", id: "bili-watched", order: 20, label: "刷过的视频", scope: "session" },
+                WatchTab,
+              );
+            } catch (e) {
+              return null;
+            }
+          }, "bili-one: watched view"),
+        "bili-one: watched view",
       );
     }
 
