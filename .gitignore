@@ -1,3 +1,8 @@
 node_modules/
 logs/
 *.log
+
+# 二进制工具不入库（GitHub 100MB 限制；本地随插件分发）
+tools/ffmpeg/
+tools/yt-dlp/
+*.exe
