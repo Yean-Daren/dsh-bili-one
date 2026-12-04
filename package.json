@@ -1,0 +1,59 @@
+{
+  "name": "@yean/dsh-bili-one",
+  "version": "0.4.1",
+  "private": true,
+  "type": "module",
+  "description": "刷B站一站式：扫码登录 + 全量 bili 工具 + 谷时调度 + 兴趣画像 + 双日记 + 看画面（自带 ffmpeg/yt-dlp）+ 一个设置页。合并 dsh-bili-subagent / dsh-bili-whale / dsh-bili-humanism / surfcore 的 B站能力，只留一份凭证、一个调度器、一个页面。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "bilibili",
+    "agent"
+  ],
+  "license": "MIT",
+  "icon": "./icon.png",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./client.js": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "box",
+    "lib",
+    "scripts",
+    "vendor",
+    "tools",
+    "locale/*.json",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.2",
+    "node": ">=22"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-plugins"
+      ]
+    }
+  }
+}
