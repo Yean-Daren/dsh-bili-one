@@ -57,6 +57,7 @@ import { journalAction } from './lib/journal-tool.mjs'
 import { sourceFetch } from './lib/source.mjs'
 import { createDebrief } from './lib/debrief.mjs'
 import { createNotifier } from './lib/notify.mjs'
+import { missingCredFields } from './lib/cred.mjs'
 import { createBox } from './box/registry.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -1844,19 +1845,25 @@ function applyInner(ctx, config) {
     } catch { json(res, 404, { ok: false, error: 'no cover' }) }
   }
 
+  /* /me 5min 缓存（routes 内 GET /me 用；double-wipe 补回端点配套） */
+  const meCache = { at: 0, data: null }
   const routes = {
     // 「刷过的视频」历史栏目数据源（吸收自 bili-scroll 的 /api/bili-duty/watched，v0.2.2 找回）
     'GET /history': route('GET', '/history', async (body, q) => {
       const cred = readCred()
       if (!cred) return { ok: false, why: '没有登录凭证（先扫码登录）', list: [] }
+      /* route() 第二参数是 req（IncomingMessage）不是 URLSearchParams —— 从 req.url 自解析（2026-12-04 复测抓出 q.get is not a function） */
+      let sp = null
+      try { sp = new URL(q.url, 'http://x').searchParams } catch {}
+      const gp = (k) => { try { return sp ? sp.get(k) : null } catch { return null } }
       /* pass-through paging/cursor/historyType (WatchTab card-grid data source, lib/history.mjs v0.4.3 full fields) */
       const r = await historyList({
         cred, api,
-        ps: Math.min(30, Math.max(1, Number(q?.get('ps')) || 30)),
-        max: Number(q?.get('max')) || 0,
-        viewAt: Number(q?.get('viewAt')) || 0,
-        direction: q?.get('direction') === 'backward' ? 'backward' : 'forward',
-        historyType: Number(q?.get('historyType')) || 0,
+        ps: Math.min(30, Math.max(1, Number(gp('ps')) || 30)),
+        max: Number(gp('max')) || 0,
+        viewAt: Number(gp('viewAt')) || 0,
+        direction: gp('direction') === 'backward' ? 'backward' : 'forward',
+        historyType: Number(gp('historyType')) || 0,
       })
       if (!r.ok) return { ok: false, why: r.why ?? '历史读取失败', list: [] }
       return {
@@ -1895,11 +1902,24 @@ function applyInner(ctx, config) {
         lastRunAt: state.lastRunAt || 0,
         lastTopBvid: state.lastTopBvid || '',
         loggedIn: Boolean(cred),
+        credMissing: cred ? missingCredFields(cred) : null,
         traffic: traffic.status(),
         api: api.status(),
         tickAlive: Boolean(tickTimer),
         lastTickAt,
       }
+    }),
+
+    /* GET /me: footer account card data source. Lost in the 12-04 second zero-byte
+       incident restore (94KB base predated v0.4.1) -- GUI bo-chip silently fell back
+       to the panel-entry shape; restored 2026-12-04 with credMissing display. */
+    'GET /me': route('GET', '/me', async () => {
+      const cred = readCred()
+      if (!cred) return { ok: true, loggedIn: false, credMissing: null }
+      const me = await reader.user(cred.dedeuserid || '', cred)
+      if (!me.ok) return { ok: true, loggedIn: false, why: me.why || '', credMissing: missingCredFields(cred) }
+      const d = me.data || {}
+      return { ok: true, loggedIn: true, mid: d.mid, name: d.name, level: d.level, face: d.face, credMissing: missingCredFields(cred) }
     }),
 
     'POST /login/start': route('POST', '/login/start', async () => {
@@ -1941,6 +1961,25 @@ function applyInner(ctx, config) {
       saveCredBoth(cred)
       syncTrafficAccount()
       return { ok: true, self: { mid: probe.data.mid, name: probe.data.name }, detail: '' }
+    }),
+
+    /* /me：账号卡数据源（v0.4.1 原版在 double-wipe 中随恢复基座丢失，2026-12-04 复测 404 后补回。
+       走 nav 接口（rawGet 已拆外层 data：顶层有 mid/uname/face/levelInfo），5min 模块级缓存防频打） */
+    'GET /me': route('GET', '/me', async () => {
+      const cred = readCred()
+      if (!cred) return { ok: false, why: '没有登录凭证（先扫码登录）' }
+      if (meCache.data && Date.now() - meCache.at < 5 * 60_000) return { ok: true, ...meCache.data }
+      const d = await api.rawGet('/x/web-interface/nav', {}, cred, false)
+      const out = {
+        loggedIn: Boolean(d?.mid),
+        mid: d?.mid ?? 0,
+        name: d?.uname ?? '',
+        face: d?.face ?? '',
+        level: d?.levelInfo?.current_level ?? 0,
+      }
+      meCache.at = Date.now()
+      meCache.data = out
+      return { ok: true, ...out }
     }),
 
     /* session-scope (absorbed from bili-scroll index.js:3010-3028: empty cfg.workspace = unrestricted;

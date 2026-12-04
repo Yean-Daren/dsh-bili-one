@@ -583,7 +583,6 @@ window.__ModuleLoader__.load({
     const SCOPE_TTL = 20000;
     const scopeSubs = new Set();
     let viewOff = null;
-    let viewSlotReady = false;
     let lastInScope = false;
     const bumpScope = () => { scopeSubs.forEach((f) => { try { f(); } catch {} }); };
     const dropView = () => {
@@ -592,10 +591,12 @@ window.__ModuleLoader__.load({
       viewOff = null;
     };
     const ensureView = () => {
-      if (viewOff || !viewSlotReady) return;
+      if (viewOff) return;
       try {
-        viewOff = CTX.slots.register({ name: "conversation.view", id: "bili-one-watched", order: 40, label: () => "刷过的视频", scope: "session" }, () => h(WatchTab));
-      } catch (e) { viewOff = null; }
+        // label 用字符串字面量（scroll :1100 原文同款）：view 槽 register 传函数形态
+        // 曾疑似被宿主拒掉（异常被下一行吞掉，tab 永不出现）——2026-12-04 实测定位。
+        viewOff = CTX.slots.register({ name: "conversation.view", id: "bili-one-watched", order: 40, label: "刷过的视频", scope: "session" }, () => h(WatchTab));
+      } catch (e) { console.error("[bili-one] view register 失败:", e && e.message); viewOff = null; }
     };
 
     function ScopeProbe({ sessionId }) {
@@ -861,9 +862,12 @@ window.__ModuleLoader__.load({
       const meRes = useBiliMe();
       // 对照 dsh-sidebar-account（client.js:233 loaded!==true 先不渲染，防宿主侧栏闪跳）
       const st = statusRes ? statusRes.st : null;
-      if (st === null) return null;
-      const dot = boDot(st);
       const m = meRes && meRes.loggedIn ? meRes.me : null;
+      // 路径重复裁决（主人 2026-12-04）：侧栏导航已有「刷B站」入口（panellist），
+      // footer 账号卡在无账号数据时再退化出「● 刷B站 ●」按钮 = 同一入口出现两次。
+      // 对齐 sidebar-account 纪律：账号数据断 = 整卡不渲染（st 运行状态去设置页看）。
+      if (st === null || !m) return null;
+      const dot = boDot(st);
       if (!wide) {
         const railTitle = (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板";
         return h(
@@ -883,13 +887,12 @@ window.__ModuleLoader__.load({
         );
       }
       // 对齐 dsa-card 结构：左信息组（头像+名+Lv）flex:1，右侧状态点（space-between 两端）——sidebar-account :276-292
-      const mainKids = m
-        ? [
-            m.face ? h("img", { className: "bo-avatar", src: m.face, alt: "", referrerPolicy: "no-referrer" }) : h("span", { className: "bo-avatar-ph" }, (m.name || "B").slice(0, 1)),
-            h("span", { className: "bo-name" }, m.name || "mid " + (m.mid || "?")),
-            m.level ? h("span", { className: "bo-lv" }, "Lv" + m.level) : null,
-          ].filter(Boolean)
-        : [h("span", { className: "bo-dot", style: { background: dot.c } }), h("span", null, "刷B站")];
+      // m 必非 null（上方 null-guard 已拦截），「● 刷B站 ●」退化分支已随路径重复裁决删除。
+      const mainKids = [
+        m.face ? h("img", { className: "bo-avatar", src: m.face, alt: "", referrerPolicy: "no-referrer" }) : h("span", { className: "bo-avatar-ph" }, (m.name || "B").slice(0, 1)),
+        h("span", { className: "bo-name" }, m.name || "mid " + (m.mid || "?")),
+        m.level ? h("span", { className: "bo-lv" }, "Lv" + m.level) : null,
+      ].filter(Boolean);
       const main = h("span", { className: "bo-main" }, mainKids);
       const dotEl = h("span", { className: "bo-dot", style: { background: dot.c, flex: "none" } });
       // v0.4.6 排布规整整改（主人 2026-12-04 点名）：对齐宿主侧栏标准卡片 dsa-card
@@ -964,11 +967,12 @@ window.__ModuleLoader__.load({
         console.error("[bili-one] settings.section 注入失败（重复注入保护）:", e && e.message);
       }
       try {
-        // 槽位就绪之前 register 会被拒；inject 的回调就是「槽位已经在了」的信号（scroll :1095）
+        // 对齐 bili-scroll client.js:1095-1101：inject 回调里直接 register（回调被调
+        // = 槽位就绪），判定交给 ScopeProbe（dropView/ensureView 切换）。旧两段式
+        // （viewSlotReady 信号 + ensureView 延迟注册）在回调晚于探针 effect 时死锁不渲染。
         disposes.push(ctx.slots.inject("conversation.view", () => {
-          viewSlotReady = true;
-          if (lastInScope) ensureView(); // 探针比槽位先跑完的情况：补一次
-          return () => { viewSlotReady = false; dropView(); };
+          ensureView();
+          return () => dropView();
         }));
         disposes.push(ctx.slots.inject("conversation.input.left", () => ctx.slots.register({ name: "conversation.input.left", id: "bili-one-scope", order: 5 }, (props) => h(ScopeProbe, props || {}))));
       } catch (e) {
@@ -994,9 +998,8 @@ window.__ModuleLoader__.load({
       } catch (e) {
         console.error("[bili-one] conversation.session.header.actions 注入失败:", e && e.message);
       }
+      if (disposes.length) console.info("[bili-one] 已登记 " + disposes.length + " 个可撤销注入（宿主卸载时调用 dispose）"); // 2026-12-04 修复：原在 apply 外层作用域引用局部变量 disposes → ReferenceError 使 bundle load 失败（浏览器 importErrors 抓出）
     }
-
-    if (disposes.length) console.info("[bili-one] 已登记 " + disposes.length + " 个可撤销注入（宿主卸载时调用 dispose）");
     return { inject, apply };
   },
 });
