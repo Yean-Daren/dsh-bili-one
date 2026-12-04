@@ -145,3 +145,11 @@
 **dutyCwd（scroll :1712-1720）→ 降级不搬（待主人拍板）**：scroll 值班轮=插件自己 spawn 子进程，cwd 可自由指定（:1838-1839 传给 spawn），会话归工作区桶。bili-one 刷站走宿主子代理会话（index.js:1582 runSubagent→宿主 cross_session_spawn），宿主权限模型对 cwd 有约束（调用者非最高档时必须是其子目录），插件家路径大概率传不进；硬搬有炸点。降级理由：①会话归桶是体验优化非功能缺失 ②改造需动会话模型=大刀。若主人认为侧栏「未分组」碍眼，方案=子代理 prompt 里自带「用完即弃」声明或宿主侧 spawn 能力放开后重评。
 
 **本轮复核**：git 仓 83 文件 tracked/status 干净；宿主全目录 diff SAME（index.js/client.js/package.json/cordis.patch.yml/icon.svg/box//lib//locale//scripts//tools//vendor/）；curl 复测四端点全 unauthorized（宿主重启后 3082 API 需 GUI 登录态，空档期不可得，复测仍挂起待主人）。
+
+## v0.4.10 · footer chip 路径重复修复（主人裁决 2026-12-04 22:35）
+- 裁决：主人截图指出左下角「● 刷B站 ●」与侧栏中部「刷B站」入口路径重复。
+- 根因（诚实账目）：**不是素材里的**。旧 BiliFooterChip wide 态 `m ? [头像,名,Lv] : [dot,"刷B站"]` fallback 是自创劣化分支——/me 404 → meRes.loggedIn false → m=null → 账号卡退化成「刷B站」入口按钮。radio MiniPlayer / sidebar-account 均无此退化形态（sidebar-account 数据断只显示「未登录」文案，不变身入口）。
+- 修复：`if (st === null || !m) return null;`（无账号数据=整卡不渲染，对齐 sidebar-account 未登录纪律）+ 补回 `const dot = boDot(st)` 声明（防 rail-dot/dotEl ReferenceError）+ 三元死分支清为直接数组。
+- 校验：node --check OK（1005 行）；diff 双侧 SYNC；commit e844e0b。
+- 关联后端两刀（/history q?.get 修复 URLSearchParams；/me 端点重建 nav 顶层字段+5min meCache）——需宿主重启生效，重启后 /me 恢复 → 账号卡恢复显示「叶谙大人 Lv6」。
+- 教训：fallback 分支不得把「账号卡」变成「入口按钮」——同一信息两个入口=路径重复；数据缺失时按底模纪律 null-render，不降级成新交互。
