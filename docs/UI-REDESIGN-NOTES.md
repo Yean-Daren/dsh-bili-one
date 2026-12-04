@@ -137,3 +137,11 @@
 **git 防再丢**：项目仓 git init（.gitignore 排 node_modules/.bak/*.log）+首次提交 c6c7f00（v0.4.7 全量）——此前项目目录无版本控制是两次清零事故损失放大的直接原因。
 
 **待主人验收清单**：①重启宿主→GUI 登录→侧栏账号卡（v0.4.6 规格：width:100% 卡片/rail 32px 双形态）②设置页工作区格下拉（选宿主工作区）→WatchTab 卡片网格出现 ③「刷B站」图标/主面板 9 分区 22 格 ④/footer 账号卡与相邻插件卡（cost-meter 等）对齐观感。
+
+## v0.4.8 · 工作区闭环补刀判定（2026-12-04 21:45，goal round 2）
+
+**NATIVE_FIRST_KEYS 适用性 → 不适用（无需搬）**：scroll :413-418 的坑是「volatile 键面板无入口，原生设置页改值后插件 touched 判据让旧值赢」。bili-one 架构已规避——lib/config.mjs:259 loadConfig=`{...snapshot, ...settings.get()}`（settings 真源每次直读，:9-10 注释「framework settings 是唯一真源；config.json 只是快照缓存」）+workspace 已有自绘面板入口（datalist 刀）。原生改值→settings.get() 返回新值→无旧值赢问题。
+
+**dutyCwd（scroll :1712-1720）→ 降级不搬（待主人拍板）**：scroll 值班轮=插件自己 spawn 子进程，cwd 可自由指定（:1838-1839 传给 spawn），会话归工作区桶。bili-one 刷站走宿主子代理会话（index.js:1582 runSubagent→宿主 cross_session_spawn），宿主权限模型对 cwd 有约束（调用者非最高档时必须是其子目录），插件家路径大概率传不进；硬搬有炸点。降级理由：①会话归桶是体验优化非功能缺失 ②改造需动会话模型=大刀。若主人认为侧栏「未分组」碍眼，方案=子代理 prompt 里自带「用完即弃」声明或宿主侧 spawn 能力放开后重评。
+
+**本轮复核**：git 仓 83 文件 tracked/status 干净；宿主全目录 diff SAME（index.js/client.js/package.json/cordis.patch.yml/icon.svg/box//lib//locale//scripts//tools//vendor/）；curl 复测四端点全 unauthorized（宿主重启后 3082 API 需 GUI 登录态，空档期不可得，复测仍挂起待主人）。
