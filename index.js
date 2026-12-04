@@ -1910,18 +1910,6 @@ function applyInner(ctx, config) {
       }
     }),
 
-    /* GET /me: footer account card data source. Lost in the 12-04 second zero-byte
-       incident restore (94KB base predated v0.4.1) -- GUI bo-chip silently fell back
-       to the panel-entry shape; restored 2026-12-04 with credMissing display. */
-    'GET /me': route('GET', '/me', async () => {
-      const cred = readCred()
-      if (!cred) return { ok: true, loggedIn: false, credMissing: null }
-      const me = await reader.user(cred.dedeuserid || '', cred)
-      if (!me.ok) return { ok: true, loggedIn: false, why: me.why || '', credMissing: missingCredFields(cred) }
-      const d = me.data || {}
-      return { ok: true, loggedIn: true, mid: d.mid, name: d.name, level: d.level, face: d.face, credMissing: missingCredFields(cred) }
-    }),
-
     'POST /login/start': route('POST', '/login/start', async () => {
       const { key, url } = await loginStart()
       const png = join(CRED_BASE, 'qrcode_login.png')
@@ -1964,10 +1952,11 @@ function applyInner(ctx, config) {
     }),
 
     /* /me：账号卡数据源（v0.4.1 原版在 double-wipe 中随恢复基座丢失，2026-12-04 复测 404 后补回。
-       走 nav 接口（rawGet 已拆外层 data：顶层有 mid/uname/face/levelInfo），5min 模块级缓存防频打） */
+       走 nav 接口（rawGet 已拆外层 data：顶层有 mid/uname/face/levelInfo），5min 模块级缓存防频打；
+       未登录返回 ok:true+loggedIn:false（前端 useBiliMe 走「未登录」态而非 err 分支），credMissing 顺带展示完整度 */
     'GET /me': route('GET', '/me', async () => {
       const cred = readCred()
-      if (!cred) return { ok: false, why: '没有登录凭证（先扫码登录）' }
+      if (!cred) return { ok: true, loggedIn: false, credMissing: null }
       if (meCache.data && Date.now() - meCache.at < 5 * 60_000) return { ok: true, ...meCache.data }
       const d = await api.rawGet('/x/web-interface/nav', {}, cred, false)
       const out = {
