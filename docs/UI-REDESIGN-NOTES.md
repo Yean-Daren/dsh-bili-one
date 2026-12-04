@@ -5,10 +5,10 @@
 ## 参考来源（四路）
 | 路 | 文件 | 行数 | 学到什么 |
 |---|---|---|---|
-| 1 被吸收插件 | /e/Workarea/ref-repos/dsh-bili-scroll/client.js | 1162 | data-bd-* 属性选择器系统；总开关→data-bd-sub 子项展开；badge 状态行；四 tab（日常/偏好/互动/高级）+sticky 保存栏；perDay onBlur 提交+钳制；select option/optgroup 必须钉 color-scheme（深色模式翻车案例）；**只用真实存在的 token**（用了不存在的变量→fallback 硬编码→浅色主题黑底黑字）；WatchTab 的 sessionStorage 存筛选（DSH 切视图会卸载重挂组件） |
-| 2 本地同领域仓 | /e/Workarea/ref-repos/dsh-bili-subagent/client.js | 1244 | 头部=UI 规范教科书：__ModuleLoader__.load({id=package.name,factory})；进设置规范姿势 slots.inject('settings.section')——**别糊标题栏+全屏 overlay**（第一版翻车）；使用者要求的形状（总开关展开子项/数字自填/账号绑定页内/危险项默认关）；asJson 必查 res.ok+401/403 中文说明 |
-| 3 本地同领域仓 | /e/Workarea/ref-repos/HaireXe-dsh-bili-whale/lib/client.js | 830 | **宿主对齐风格**（v1→v2 翻车史：两套界面一个配置=看着像两个插件）：.blw 行式（label+hint 左、控件右、border-l2 分隔线、16px 标题、max-760）；**FIELDS 唯一真相数据驱动**；**整份配置提交**（load 后改键，未显示字段不抹）；对比度翻车案例（按钮写死 #fff→深色主题白底白字→用 label-primary-foreground token） |
-| 4 本地同领域仓 | /e/Workarea/ref-repos/dsh-bili-humanism | 0 client | 无 UI 面（lib/service 模式）——无参考价值，如实记录 |
+| 1 被吸收插件 | E:/Workarea/dsh-bili-one reference material/dsh-bili-scroll/client.js | 1162 | data-bd-* 属性选择器系统；总开关→data-bd-sub 子项展开；badge 状态行；四 tab（日常/偏好/互动/高级）+sticky 保存栏；perDay onBlur 提交+钳制；select option/optgroup 必须钉 color-scheme（深色模式翻车案例）；**只用真实存在的 token**（用了不存在的变量→fallback 硬编码→浅色主题黑底黑字）；WatchTab 的 sessionStorage 存筛选（DSH 切视图会卸载重挂组件） |
+| 2 本地同领域仓 | E:/Workarea/dsh-bili-one reference material/dsh-bili-subagent/client.js | 1244 | 头部=UI 规范教科书：__ModuleLoader__.load({id=package.name,factory})；进设置规范姿势 slots.inject('settings.section')——**别糊标题栏+全屏 overlay**（第一版翻车）；使用者要求的形状（总开关展开子项/数字自填/账号绑定页内/危险项默认关）；asJson 必查 res.ok+401/403 中文说明 |
+| 3 本地同领域仓 | E:/Workarea/dsh-bili-one reference material/HaireXe-dsh-bili-whale/lib/client.js | 830 | **宿主对齐风格**（v1→v2 翻车史：两套界面一个配置=看着像两个插件）：.blw 行式（label+hint 左、控件右、border-l2 分隔线、16px 标题、max-760）；**FIELDS 唯一真相数据驱动**；**整份配置提交**（load 后改键，未显示字段不抹）；对比度翻车案例（按钮写死 #fff→深色主题白底白字→用 label-primary-foreground token） |
+| 4 本地同领域仓 | E:/Workarea/dsh-bili-one reference material/dsh-bili-humanism | 0 client | 无 UI 面（lib/service 模式）——无参考价值，如实记录 |
 | 宿主原生 | dsh-web-app lib/client.js | 未找到实物 | 以 whale 为宿主对齐代理（其头部注释明确写了对齐宿主的翻车史） |
 
 ## 设计决策（三路综合）
