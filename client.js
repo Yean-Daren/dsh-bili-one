@@ -986,7 +986,7 @@ window.__ModuleLoader__.load({
       const disposes = [];
       try {
         // 对照 dsh-bilibili-radio（client.js:2830-2835）：CSS 在 apply 时一次性全局注入
-        // document.head + cleanup style.remove()。原实现把 style 挂在 BiliOnePage/BiliHeaderChip
+        // document.head + cleanup style.remove()。原实现把 style 挂在 BiliOnePage 组件内
         // 组件里，设置页没打开时侧栏 chip/rail 图标渲染路径上样式表不存在 → .bo-avatar 20px
         // 圆形失效、B站头像原图 500px 糊满（2026-12-04 浏览器实测抓出）。
         ctx.effect(() => {
