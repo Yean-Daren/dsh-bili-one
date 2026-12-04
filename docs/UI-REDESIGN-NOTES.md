@@ -127,3 +127,13 @@
 **未动**：bo-avatar 20px 圆头像（dsa-card 无头像概念，取 bili-one 自有规格+阴影）；rail 内 24px 头像+8px 角标（radio MiniGlyph 双形态语义）。
 
 **验收**：node --check 过（client.js 994 行）；已部署宿主；浏览器视觉验收待主人回来（GUI 登录态空档期不可得）。
+
+## v0.4.7 · 恢复与工作区下拉（2026-12-04 21:30）
+
+**事故与恢复**：live+宿主 index.js 双侧二次清零（python heredoc 经 bash 传中文注释+反斜杠必坏——GBK 乱码+转义折叠；教训固化为纪律：修改脚本一律 write 工具落盘 .py 再执行）。恢复源 `.bak/20261203-deploy/index.js`（94,393B）→ 七刀重放（每刀带底模锚）：logRotate（scroll index.js:2604 rotateLogIfBig）/coverFor（:2582-2602）//history 九字段+cursor/POST /cookie 验真先验后存（contract#1+scroll :3313）/session-scope+/workspaces（:3010-3041 实码）/路由表持久化 globalThis.__biliOneRoutes（contract#3+watch :2985-2993）//cover 直写字节（:3129-3136）。终态 index.js 2144 行 CHECK_OK+整链 import OK+部署宿主 diff 空。
+
+**工作区下拉刀（datalist）**：设置页「看过的视频」限定工作区格 input 加 `list:"bo-ws-list"`+datalist 选项来自 GET /workspaces 懒加载（底模 bili-scroll client.js:369 jget('/workspaces') + index.js:3030-3041 返回 {ok,workspaces:[{id,path,title}],current}）；手填路径仍可用（datalist 只建议不强制，语义与 scroll 一致）。client.js 1002 行 CHECK_OK+部署宿主 DEPLOYED_MATCH。
+
+**git 防再丢**：项目仓 git init（.gitignore 排 node_modules/.bak/*.log）+首次提交 c6c7f00（v0.4.7 全量）——此前项目目录无版本控制是两次清零事故损失放大的直接原因。
+
+**待主人验收清单**：①重启宿主→GUI 登录→侧栏账号卡（v0.4.6 规格：width:100% 卡片/rail 32px 双形态）②设置页工作区格下拉（选宿主工作区）→WatchTab 卡片网格出现 ③「刷B站」图标/主面板 9 分区 22 格 ④/footer 账号卡与相邻插件卡（cost-meter 等）对齐观感。
