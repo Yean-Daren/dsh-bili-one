@@ -85,7 +85,6 @@ window.__ModuleLoader__.load({
       ".bo-status-t{font-size:13px;color:var(--dsw-alias-label-primary)}",
       ".bo-status-m{font-size:12px;color:var(--dsw-alias-label-tertiary)}",
       ".bo-status-err{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-bottom:8px}",
-      ".bo-page-hint{font-size:12.5px;color:var(--dsw-alias-label-secondary);margin-bottom:10px}",
       ".bo-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}",
       // 账号卡对齐宿主侧栏标准卡片（sidebar-account :53-88 dsa-card 逐属性）：wrap 占满 + space-between + margin 0 2px 6px + radius/字号/字色用宿主变量——v0.4.6 排布规整整改（主人 2026-12-04 点名不规整）
       ".bo-wrap{width:100%;display:block}",
@@ -175,13 +174,56 @@ window.__ModuleLoader__.load({
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
-    const GROUPS = ["日常", "账号", "运行"];
+    const GROUPS = ["日常", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
       { group: "日常", kind: "switch", path: ["autoEnabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
       { group: "日常", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
       { group: "日常", kind: "number", path: ["dailyBudget"], label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
       { group: "日常", kind: "text", path: ["interests"], label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
       { group: "日常", kind: "switch", path: ["autoComment"], label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
+      { group: "互动闸", kind: "text", path: ["mentionName"], label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
+      { group: "互动闸", kind: "number", path: ["commentPerRound"], label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
+      { group: "互动闸", kind: "select", path: ["tripleMode"], label: "三连模式", hint: "off=不三连；写回开关在下面单独控制", options: ["off", "like", "coin", "fav", "like_fav", "triple"] },
+      { group: "互动闸", kind: "number", path: ["tripleCoin"], label: "投币枚数", hint: "1 或 2（B 站上限 2）" },
+      { group: "互动闸", kind: "switch", path: ["enableLikeWrites"], label: "允许点赞写回", hint: "关闭时点赞只记账不真写（写闸三开关之一）" },
+      { group: "互动闸", kind: "switch", path: ["enableFavoriteWrites"], label: "允许收藏写回", hint: "关闭时收藏只记账不真写" },
+      { group: "互动闸", kind: "switch", path: ["enableCoinWrites"], label: "允许投币写回", hint: "关闭时投币只记账不真写" },
+      { group: "私信与@", kind: "select", path: ["dmMode"], label: "私信模式", hint: "off=不收不发；only=只发；both=收发都开", options: ["off", "only", "both"] },
+      { group: "私信与@", kind: "number", path: ["dmUid"], label: "私信对象 mid", hint: "0=发给登录账号自己；填谁的 mid 就发给谁" },
+      { group: "私信与@", kind: "switch", path: ["inboxOn"], label: "守护 @ 回复", hint: "有人 @/回复时按下面的节奏补回应" },
+      { group: "私信与@", kind: "switch", path: ["inboxOnceOnly"], label: "每条只回一次", hint: "同一条提醒不重复追问" },
+      { group: "私信与@", kind: "number", path: ["inboxMaxRemind"], label: "最多提醒几次", hint: "单条提醒的补唤上限" },
+      { group: "私信与@", kind: "number", path: ["inboxPerDay"], label: "每天回应上限", hint: "一天最多补几次 @ 回应" },
+      { group: "动态分享", kind: "switch", path: ["dynamicOn"], label: "允许自发动态", hint: "浏览后有值得公开分享的感想时发布" },
+      { group: "动态分享", kind: "number", path: ["dynamicPerDay"], label: "每天动态上限", hint: "一天最多发几条" },
+      { group: "动态分享", kind: "number", path: ["dynamicGapMin"], label: "两条间隔（分钟）", hint: "防止连发刷屏" },
+      { group: "动态分享", kind: "switch", path: ["shareOn"], label: "分享前先给你过目", hint: "开启后动态先私信给你确认再发（whale share 前置检查降级版）" },
+      { group: "动态分享", kind: "number", path: ["shareTimes"], label: "确认等待（分钟）", hint: "超过这个时间没等到确认就先不发" },
+      { group: "动态分享", kind: "text", path: ["shareGroups"], label: "确认提示词", hint: "私信里问你的那句话" },
+      { group: "记忆日记", kind: "switch", path: ["memoryOn"], label: "记忆沉淀", hint: "把刷过的东西记进手账（note/memory）" },
+      { group: "记忆日记", kind: "number", path: ["memoryRefreshMin"], label: "记忆刷新间隔（分钟）", hint: "多久整理一次候选池" },
+      { group: "记忆日记", kind: "switch", path: ["diaryOn"], label: "写刷站日记", hint: "每天一份浏览小结" },
+      { group: "记忆日记", kind: "switch", path: ["diaryPrivateOn"], label: "日记含私密内容", hint: "关闭后日记只写公开浏览的部分" },
+      { group: "记忆日记", kind: "switch", path: ["humanityOn"], label: "人味处理", hint: "发出去的评论/动态先过人味改写（humanism 血统）" },
+      { group: "记忆日记", kind: "text", path: ["ownerName"], label: "主人称呼", hint: "它怎么称呼你（写进日记与消息）" },
+      { group: "随叫随到", kind: "switch", path: ["watchOn"], label: "随叫随到总开关", hint: "值班轮守着这个会话" },
+      { group: "随叫随到", kind: "switch", path: ["watchDm"], label: "盯私信", hint: "新私信当作唤醒词" },
+      { group: "随叫随到", kind: "switch", path: ["watchAt"], label: "盯 @", hint: "被 @ 当作唤醒词" },
+      { group: "随叫随到", kind: "number", path: ["watchInterval"], label: "值班轮询（秒）", hint: "多久看一次有没有人叫" },
+      { group: "运行环境", kind: "text", path: ["pythonPath"], label: "python 路径", hint: "留空用 PATH 里的；跑 MCP 桥用的" },
+      { group: "运行环境", kind: "text", path: ["ytdlpPath"], label: "yt-dlp 路径", hint: "留空用 PATH 里的；下片源用的" },
+      { group: "运行环境", kind: "text", path: ["dataDir"], label: "数据目录", hint: "凭据/候选池/日志的存放地；留空用默认" },
+      { group: "运行环境", kind: "text", path: ["workspace"], label: "「看过的视频」限定工作区", hint: "填工作区路径后只有该工作区的会话显示刷站 tab；留空不限制（scroll index.js:3010 同款）" },
+      { group: "运行环境", kind: "text", path: ["subProvider"], label: "子代理 provider", hint: "派轮扫描用的模型商；留空跟宿主走" },
+      { group: "运行环境", kind: "text", path: ["subModel"], label: "子代理 model", hint: "派轮扫描用的模型 id" },
+      { group: "运行环境", kind: "number", path: ["maxMediaSeconds"], label: "看片预算（秒）", hint: "0=不限；单次派活看视频的总秒数上限（humanism maxMediaSeconds）" },
+      { group: "运行环境", kind: "number", path: ["maxReadTokens"], label: "读稿预算（token）", hint: "单次派活读字幕/简介的 token 上限" },
+      { group: "运行环境", kind: "number", path: ["watchFrames"], label: "抽帧数", hint: "看视频时抽几帧画面（默认 8）" },
+      { group: "运行环境", kind: "select", path: ["watchDetail"], label: "看片画质", hint: "low 省钱 / med 均衡 / high 认字", options: ["low", "med", "high"] },
+      { group: "运行环境", kind: "select", path: ["reportLevel"], label: "战报详略", hint: "full=全量 / brief=只报重点 / off=不报", options: ["full", "brief", "off"] },
+      { group: "通知", kind: "select", path: ["notifyType"], label: "通知方式", hint: "off=不推；webhook=推到网址；command=跑本地命令", options: ["off", "webhook", "command"] },
+      { group: "通知", kind: "text", path: ["notifyUrl"], label: "webhook 地址", hint: "notifyType=webhook 时用" },
+      { group: "通知", kind: "text", path: ["notifyCmd"], label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
     ];
 
     /* ── 谷时段表格：可增删行（主人点名的能力，scroll 只有固定两槽） ── */
@@ -436,6 +478,14 @@ window.__ModuleLoader__.load({
           placeholder: def == null ? "" : `默认：${def}`,
           onChange: (e) => setCfg((c) => setPath(c, f.path, e.target.value)),
         });
+      if (f.kind === "select") {
+        const opts = f.options || [];
+        return h(
+          "select",
+          { className: "bo-input", value: String(v), onChange: (e) => set(f.path, e.target.value), disabled: !!f.readOnly, "aria-label": f.label },
+          opts.map((o) => h("option", { key: o, value: o }, o)),
+        );
+      }
       };
 
       const badges = [
@@ -465,34 +515,31 @@ window.__ModuleLoader__.load({
             h("button", { key: v, className: "bo-tab", "aria-selected": tab === v ? "true" : "false", onClick: () => setTab(v) }, label))),
 
         /* ── 日常 ── */
-        tab === "daily"
-          ? h(
+        h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
+          h("div", { className: "bo-group" }, "谷时段（可增删，支持跨零点）"),
+          h(WindowsEditor, { windows: windows, onChange: (w) => { setWindows(w); setCfg((c) => ({ ...c, windows: w })); } }),
+        ),
+        GROUPS.map((g) =>
+          h(
+            "div",
+            { key: g },
+            h("div", { className: "bo-group", style: { marginTop: 8 } }, g),
+            h(
               "div",
-              null,
-              h(Row, { label: "到谷时自动刷", hint: "只在下面的时段里自己刷；周末全天算谷时。关了就只能手动派轮", control: h(Switch, { on: autoOn, onChange: (v) => { setAutoOn(v); setCfg((c) => ({ ...c, autoEnabled: v })); } }) }),
-              autoOn
-                ? h(
-                    "div",
-                    { className: "bo-sub" },
-                    h("div", { className: "bo-group", style: { marginTop: 4, fontSize: 12 } }, "谷时段（可增删，支持跨零点）"),
-                    h(WindowsEditor, {
-                      windows,
-                      onChange: (list) => setCfg((c) => ({ ...c, windows: list })),
-                    }),
-                    h(Row, { label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）", control: fieldControl(FIELDS.find((f) => f.path[0] === "perDay")) }),
-                    h(Row, { label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门", control: fieldControl(FIELDS.find((f) => f.path[0] === "dailyBudget")) }),
-                    h(Row, { label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走", control: fieldControl(FIELDS.find((f) => f.path[0] === "interests")) }),
-                    h(Row, { label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里", control: fieldControl(FIELDS.find((f) => f.path[0] === "autoComment")) }),
-                  )
-                : null,
-              h(
-                "div",
-                { className: "bo-actions" },
-                h("button", { className: "bo-btn", disabled: busy === "save", onClick: save, title: cfg && savedRef.current && JSON.stringify(cfg) !== savedRef.current ? "有未保存的修改" : "没有改动" }, busy === "save" ? "保存中…" : cfg && savedRef.current && JSON.stringify(cfg) !== savedRef.current ? "保存（有未保存的修改）" : "保存"),
-                h("button", { className: "bo-btn2 bo-btn", disabled: busy !== "", onClick: load }, "刷新"),
-              ),
-            )
-          : null,
+              { className: "bo-rows" },
+              FIELDS.filter((f) => f.group === g).map((f) => {
+                const v = getPath(cfg || {}, f.path);
+                return h(Row, { key: f.path.join("."), label: f.label, hint: f.hint, control: fieldControl({ ...f, value: v }) });
+              }),
+            ),
+          ),
+        ),
+        h(
+          "div",
+          { className: "bo-actions" },
+          h("button", { className: "bo-btn", disabled: busy === "save", onClick: save, title: cfg && savedRef.current && JSON.stringify(cfg) !== savedRef.current ? "有未保存的修改" : "没有改动" }, busy === "save" ? "保存中…" : "保存"),
+          h("button", { className: "bo-btn2 bo-btn", disabled: busy !== "", onClick: load }, "刷新"),
+        ),
 
         /* ── 账号 ── */
         tab === "account"
@@ -828,7 +875,6 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
-        h("div", { className: "bo-page-hint" }, "配置与登录在 ", h("b", null, "设置 → 刷B站"), "（左侧栏最下面的齿轮）里。"),
         h(WatchTab, null),
       );
     }
@@ -933,11 +979,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function BiliHeaderChip() {
-      const { st } = useBiliStatus();
-      const label = st && st.enabled && st.loggedIn ? `刷B站 ${st.count}/${st.perDay}` : "刷B站";
-      return h("button", { className: "bo-btn", "aria-label": label, title: "打开刷B站面板", onClick: boOpenPanel }, label); // v0.4.6 header.actions 槽用内容宽按钮（bo-chip width:100% 是侧栏 footer 卡片专用，会话头里会撑满不规整）
-    }
 
     function apply(ctx) {
       CTX = ctx;
@@ -992,11 +1033,6 @@ window.__ModuleLoader__.load({
         disposes.push(ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "bili-one", order: 114 }, (owner) => h(BiliFooterChip, { wide: !!(owner && owner.wide) }))));
       } catch (e) {
         console.error("[bili-one] sidebar.footer.action 注入失败:", e && e.message);
-      }
-      try {
-        disposes.push(ctx.slots.inject("conversation.session.header.actions", () => ctx.slots.register({ name: "conversation.session.header.actions", id: "bili-one-entry", order: 50 }, () => h(BiliHeaderChip))));
-      } catch (e) {
-        console.error("[bili-one] conversation.session.header.actions 注入失败:", e && e.message);
       }
       if (disposes.length) console.info("[bili-one] 已登记 " + disposes.length + " 个可撤销注入（宿主卸载时调用 dispose）"); // 2026-12-04 修复：原在 apply 外层作用域引用局部变量 disposes → ReferenceError 使 bundle load 失败（浏览器 importErrors 抓出）
     }
