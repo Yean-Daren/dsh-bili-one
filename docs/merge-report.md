@@ -89,3 +89,14 @@ absorb-ledger.md 补：scroll（单独成段，P 刀↔源行号对照表 8 行+
 - 校验：node --check index.js/config.mjs/12 个补头文件全过 + 整链 import OK。
 - **裁决 #8 修正**：大肥鱼 grep style= client.js = 0 证实内联兜底不存在；我方旧记忆（v0.4.1 内联兜底）已被后续整改替换，第 8 项提议作废——证据先于记忆。
 - 教训：python 脚本 dict 条目闭合括号 `),` 误写 `},`（SyntaxError line 47）；stdin/heredoc 传中文锚必乱码（老坑复发），改按行号定位（ASCII 断言）。
+
+## P23b：回收接线三处修正（大肥鱼复核，commit 1dc6f4b）
+
+| # | 复核发现 | 修复 | 校验 |
+|---|---|---|---|
+| ① | 绕过 vendor recycle.mjs 自带安全守卫（invalidDeleteModeOf）——坏配置经 normalize 回落 permanent 直删 | index.js 回收块入口先 `invalidDeleteModeOf(cfg, null)`，非 null → `cleanup:{mode:'skipped',why:bad.value}` + log 一行；坏 JSON 场景在 bili-one 侧由 loadConfig 兜住（problem=null 接线，cfg-shape/非法值分支全效） | 冒烟 bad-value/bad-shape(ok)/ok/ok-missing 四案 |
+| ② | `!== 'skip'` 陷阱：DELETE_MODES 无 skip，normalize('skip') 回落 permanent | 接线层在 normalize 之前拦 `wantSkip`（vendor 血统零修改，不把 skip 塞进 DELETE_MODES） | `normalizeDeleteMode('skip')`→'permanent' 实证接不到（短路在前） |
+| ③ | 默认 permanent 是中间产物语境（vendor :4 给 frames-dl/audio-dl 定的），media/BVxxx.mp4 是用户产物 | lib/config.mjs default 'recycle'，permanent 留显式选 | DEFAULTS.deleteMode==='recycle' OK |
+
+血统：vendor 5 件零修改未动（diff 空）；宿主部署逐个全路径 cp + diff 全空；porcelain 空。
+教训：bad-shape 冒烟 FAIL 是我断言没算 shape 字段（vendor 行为正确），断言先读返回契约再写。
