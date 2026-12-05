@@ -35,7 +35,7 @@ try {
   hostDeps = { z: undefined, defineTool: undefined, notes: [`loadHostDeps 失败：${e?.message ?? e}`] }
 }
 
-import { spawn, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
@@ -57,7 +57,7 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
-import { watch as watchVideo, findYtDlp, findStoryboard } from './lib/watch.mjs'
+import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { historyList } from './lib/history.mjs'
 import { journalAction } from './lib/journal-tool.mjs'
 import { sourceFetch } from './lib/source.mjs'
@@ -2104,27 +2104,11 @@ function applyInner(ctx, config) {
     }
 
     const py = process.platform === 'win32' ? join(venv, 'Scripts', 'python.exe') : join(venv, 'bin', 'python3')
-    const run = (cmd, args, cwd) =>
-      new Promise((res2) => {
-        let out = ''
-        const c = spawn(cmd, args, { cwd, windowsHide: true, env: { ...process.env, PYTHONUTF8: '1' } })
-        c.stdout?.on('data', (d) => {
-          out += d
-          w(String(d))
-        })
-        c.stderr?.on('data', (d) => {
-          out += d
-          w(String(d))
-        })
-        c.on('error', (e) => res2({ code: -1, out: out + String(e?.message ?? e) }))
-        c.on('exit', (code) => res2({ code, out }))
-      })
-
     // ② 建 venv
     if (!existsSync(py)) {
       const base = cfg.pythonPath || (process.platform === 'win32' ? 'python' : 'python3')
       w(`creating venv with ${base}`)
-      const r = await run(base, ['-m', 'venv', venv], home)
+      const r = await run(base, ['-m', 'venv', venv], { cwd: home }); if (r.out) w(r.out)
       if (!existsSync(py)) {
         return {
           ok: false,
@@ -2137,13 +2121,13 @@ function applyInner(ctx, config) {
 
     // ③ 装依赖
     w('installing requirements')
-    const pip = await run(py, ['-m', 'pip', 'install', '--upgrade', 'pip'], home)
+    const pip = await run(py, ['-m', 'pip', 'install', '--upgrade', 'pip'], { cwd: home }); if (pip.out) w(pip.out)
     w(`pip upgrade exit=${pip.code}`)
-    const r2 = await run(py, ['-m', 'pip', 'install', '-r', join(home, 'requirements.txt')], home)
+    const r2 = await run(py, ['-m', 'pip', 'install', '-r', join(home, 'requirements.txt')], { cwd: home }); if (r2.out) w(r2.out)
     w(`requirements exit=${r2.code}`)
 
     // ④ 自检：能不能 import mcp
-    const check = await run(py, ['-c', 'import mcp, bilibili_api; print("ok")'], home)
+    const check = await run(py, ['-c', 'import mcp, bilibili_api; print("ok")'], { cwd: home }); if (check.out) w(check.out)
     return {
       ok: check.code === 0,
       python: py,
