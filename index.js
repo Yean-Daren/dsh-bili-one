@@ -41,6 +41,9 @@ import { join, dirname, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
+import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
+import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
+import { tidyEmotes } from './lib/emote.mjs'
 import { DEFAULTS, makeConfig, loadConfig, saveConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, inWindow, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
@@ -619,6 +622,43 @@ function applyInner(ctx, config) {
 
   // ── 看：一个视频的第四面墙 ────────────────────────────────────────────
   tool({
+    name: 'bili_live_history',
+    description: '弹幕快照：某直播间最近一批弹幕（无监听，按需拉一次，只读）。',
+    parameters: {
+      room: { type: 'string', description: '房间号（长号短号都行，纯数字）' },
+      limit: { type: 'number', description: '最多返回条数（默认 30，上限 100）' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const room = String(args.room ?? '').trim()
+      if (!room) return { ok: false, error: '缺 room（房间号，纯数字）' }
+      const r = await liveHistory(room, Math.min(100, Number(args.limit) || 30), readCred())
+      return r.ok ? { ok: true, ...r.data } : r
+    },
+  })
+
+  tool({
+    name: 'bili_live',
+    description: '给直播间发一条弹幕。dryRun 默认 true 只预览不发；真发要 force:true（写操作，双闸）。',
+    parameters: {
+      room: { type: 'string', description: '房间号（纯数字）' },
+      msg: { type: 'string', description: '弹幕正文' },
+      dryRun: { type: 'boolean', description: 'true=只预览不发（默认）' },
+      force: { type: 'boolean', description: '真发必须显式 force:true' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const room = String(args.room ?? '').trim()
+      const msg = String(args.msg ?? '').trim()
+      if (!room || !msg) return { ok: false, error: '缺 room 或 msg' }
+      const dryRun = args.dryRun === undefined ? true : Boolean(args.dryRun)
+      const force = Boolean(args.force)
+      if (!dryRun && !force) return { ok: false, error: '真发弹幕需 force:true（当前 dryRun=false 且未给 force）' }
+      return sendLiveDm(room, msg, readCred(), { dryRun, force })
+    },
+  })
+
+  tool({
     name: 'bili_danmaku',
     description: '取一个视频的弹幕。字幕告诉你他说了什么，弹幕告诉你观众在想什么。',
     parameters: {
@@ -1012,6 +1052,7 @@ function applyInner(ctx, config) {
         }
       }
       const p = { bvid: String(args.bvid ?? ''), text: String(args.text ?? '') }
+      p.text = tidyEmotes(p.text) /* P12 刀3 接线（审核 2026-12-05）：表情码全剥最保守，emote.mjs 头注释同款裁决 */
       if (!isNew) {
         p.rpid = Number(args.rpid)
         if (Number(args.root)) p.root = Number(args.root)
@@ -1142,6 +1183,40 @@ function applyInner(ctx, config) {
             ? '这一小时的写额度用完了，等下一个整点'
             : '现在可以写',
       }
+    },
+  })
+
+  tool({
+    name: 'bili_upload',
+    description: '投稿一个视频（走本机 biliup）。dryRun 默认 true 只产出命令行预览；真投要 force:true（写操作，真投等主人单独批）。',
+    parameters: {
+      biliupPath: { type: 'string', description: 'biliup 可执行文件路径' },
+      videoPath: { type: 'string', description: '视频文件路径' },
+      title: { type: 'string', description: '标题' },
+      desc: { type: 'string', description: '简介（可选）' },
+      tags: { type: 'array', items: { type: 'string' }, description: '标签（可选）' },
+      tid: { type: 'number', description: '分区 id（可选）' },
+      onlySelf: { type: 'boolean', description: '仅自己可见（默认 true）' },
+      dryRun: { type: 'boolean', description: 'true=只预览命令行（默认）' },
+      force: { type: 'boolean', description: '真投必须显式 force:true' },
+    },
+    async execute(args) {
+      refreshCfg()
+      const biliupPath = String(args.biliupPath ?? '').trim()
+      const videoPath = String(args.videoPath ?? '').trim()
+      const title = String(args.title ?? '').trim()
+      if (!biliupPath || !videoPath || !title) return { ok: false, error: '缺 biliupPath / videoPath / title' }
+      const dryRun = args.dryRun === undefined ? true : Boolean(args.dryRun)
+      const force = Boolean(args.force)
+      if (!dryRun && !force) return { ok: false, error: '真投稿需 force:true（当前 dryRun=false 且未给 force）' }
+      const chk = uploadCheck(biliupPath)
+      if (!chk.ok) return chk
+      const tags = Array.isArray(args.tags) ? args.tags.map(String) : []
+      if (dryRun) {
+        const cmdArgs = buildUploadArgs({ video: videoPath, title, desc: String(args.desc ?? ''), tags, tid: args.tid ? Number(args.tid) : undefined, onlySelf: args.onlySelf !== false })
+        return { ok: true, dry: true, cmd: [biliupPath, ...cmdArgs].join(' '), note: 'dryRun 预览，未执行' }
+      }
+      return uploadVideo({ biliupPath, video: videoPath, title, desc: String(args.desc ?? ''), tags, tid: args.tid ? Number(args.tid) : undefined, onlySelf: args.onlySelf !== false }, { timeoutMs: 1_800_000 })
     },
   })
 
