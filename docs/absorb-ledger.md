@@ -14,6 +14,31 @@
 | dsh-bili-subagent | 谷时子代理流程血统（注入文案/伙伴口吻汇报） |
 | dsh-bili-humanism | personality.mjs 585 行血统（证据信笺/人格札记/授权写入） |
 
+### dsh-bili-scroll（已吸收，前端主蓝本，单独成段）
+
+血统核账（2026-12-05 M4-② 补）：client.js 几个月大改的蓝本，此前台账漏记（大肥鱼 r4-gaps 纠错）。刀单↔源对照：
+
+| bili-one 刀 | scroll 源（client.js / index.js） |
+| --- | --- |
+| P6 前端对齐（组件姿势/aria/主题变量） | client.js 组件结构+CSS 语义 |
+| P10 五刀（workspace 字段+volatile） | index.js:106 workspace z.string().default('').extra('volatile') |
+| SessionScope 全套（ScopeProbe/session-scope/workspaces 端点） | index.js:3010-3028 session-scope（workspace 空=不限）/ :3030-3041 workspaces {id,path,title}+current |
+| WatchTab 重写（chips 徽章 tab/封面卡片网格/游标分页/滚动恢复） | client.js :205-247 chips+CSS、:67-130 主题变量（.bo-* 避免直接抄类名）、:960-995 卡片、:988-992 分页、:239-247 WT_KEY 持久化 |
+| coverFor 封面代理（BV 正则→view pic→fetch 字节+?u= 直代理） | index.js:2582-2602 coverFor、:3129-3136 /cover 直写分发 |
+| 设置面板 patch 通道+workspace 格+敏感字段 | client.js :276-400 Panel（optim+本地草稿+say 镜像）、index.js:3267 SENSITIVE、:414 NATIVE_FIRST_KEYS |
+| 入口分工（侧栏「刷B站」=控制台，顶部 tab=看历史） | index.js:132 语义 |
+| bumpScope 15s 兜底注册 | scroll 生命周期绑定（ViewOff 挂载 register）的适配版——bili-one 无组件树钩子用 15s 定时器兜 |
+
+未搬（记理由）：值班轮 cwd=工作区（dutyCwd index.js:1708-1718，等主人拍板）、评论长度/搜索排序等值班参数（bili-one 无自动评论循环）。
+
+### 补账 4 仓（2026-12-05 M4-②）
+| 仓 | 状态 | 理由 |
+| --- | --- | --- |
+| dsh-bili-pond | 同源分支，部分吸收 | lib/ 6 同名文件全 DIFF（history 383/135、mcp 119/275、login 103/176、state 151/198）；uvfetch.mjs 我们删过 pond 原样在（候选池等价已覆盖）；asr.py/likes.mjs/verify.mjs 待 M4-③④ 矩阵判定；血统关系此前未记 |
+| dsh-bili-whale-upstream | 降级不搬 | whale 的上游模板仓，能力面被 dsh-bili-whale 覆盖（已吸收行），无独立实现可搬 |
+| dsh-nuko-bilibili-mcp | 降级不搬 | nuko 系 MCP 桥，bili-one Python MCP 桥（lib/mcp.mjs）已覆盖同能力面；桥实现两套并存=路径并行，主人最恨 |
+| dsh-openbiliclaw | 降级不搬 | 抓手类工具（CLI 语义），与 box 工具面重叠，无独有能力 |
+
 ### 未吸收 → 有明确动作
 | 仓 | 判定 | 动作 |
 |---|---|---|

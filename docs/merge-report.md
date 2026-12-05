@@ -55,3 +55,9 @@ watch lib 36 模块逐个 grep 对照 bili-one lib 31 文件，三分判定：
 - **?? 零容忍**：收尾必须贴 `git status --porcelain` 全文，`M` 与 `??` 都为 0；有 `??` 逐个说明「为什么该留」（如新模块待下批接线），不说明的一律 `git add`。病根=挑文件 add，没挑中的永远 ??（根 README 从建仓起从未 add，被覆盖时无从恢复——事故根因修正为「收尾不看 ??」，cp 写法只是伤口）。
 - **同步前先 diff 目标**：部署前先看目标仓有没有同名但内容不同的文件（先覆盖后查证的顺序错误）。cp 逐个显式路径+目标同名先 diff。
 - P20c 落地：venv 流程 pip upgrade/requirements 两步 code!==0 早退（超时/失败当场报，不再拖到最后 import 检查才炸），commit c96d5e5；porcelain 全文空（M=0/??=0）。
+
+
+## M4-① findStoryboard 全 profile 扫描（2026-12-05）
+lib/watch.mjs:85 原硬编码 roots=[profiles/web, profiles/desktop] 跳过当前 profile（web 一卸载就漏报）。改 readdirSync 全 profile+DSH_PROFILE 当前优先（process.env 实证存在，glm）+DSH_HOME/node_modules 全局兜底。冒烟 SB_HIT=profiles/glm/.../dsh-video-storyboard（当前 profile 命中，此前永远找不到）。锚教训：改前必 sed 实码（HOME_DSH 猜错，真名 DSH_HOME）。node --check 过+部署宿主。
+## M4-② 台账补 7 仓（大肥鱼 r4-gaps + 自纠 scroll）
+absorb-ledger.md 补：scroll（单独成段，P 刀↔源行号对照表 8 行+未搬记理由）+pond（同源分支 6 同名全 DIFF，血统首记）+whale-upstream/nuko-mcp/openbiliclaw（降级记理由）。radio/video-summary 已有条目核对无漏。纪律：拿名单先 ls 对个数（她的名单也会错，盘上事实不会）。
