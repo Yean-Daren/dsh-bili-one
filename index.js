@@ -952,7 +952,7 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_replies',
-    description: '谁回复了我。回消息之前先看这个 —— 别人可能已经在等你一句话。',
+    description: '谁回复了我。回消息之前先看这个 —— 别人可能已经在等你一句话。注意：条目的聚合标题可能不是新回复正文（whale tools/lib/msgfeed.mjs:4-9 踩坑记录），内容判断以最新一条为准。',
     parameters: {
       limit: { type: 'number', description: '最多几条（默认 20，最多 50）' },
     },
@@ -1549,6 +1549,7 @@ function applyInner(ctx, config) {
   const WATCH_PROMPT = (bvid) =>
     `去看这一条视频：${bvid}\n\n`
     + `用 bili_subtitle 读它的字幕原文（没有字幕就只看简介和评论，别硬编）。\n`
+    + `只看了简介的视频没有画面和台词，别说得像看过一样（纪律吸收自 dsh-bili-eyes src/look.js:21 BRIEF_NOTE）。\n`
     + `看完告诉我：讲了什么、值不值得看、你自己怎么看。三句就够，别念提示词。`
 
   function buildWatchPrompt(bvid) {
