@@ -61,3 +61,12 @@ watch lib 36 模块逐个 grep 对照 bili-one lib 31 文件，三分判定：
 lib/watch.mjs:85 原硬编码 roots=[profiles/web, profiles/desktop] 跳过当前 profile（web 一卸载就漏报）。改 readdirSync 全 profile+DSH_PROFILE 当前优先（process.env 实证存在，glm）+DSH_HOME/node_modules 全局兜底。冒烟 SB_HIT=profiles/glm/.../dsh-video-storyboard（当前 profile 命中，此前永远找不到）。锚教训：改前必 sed 实码（HOME_DSH 猜错，真名 DSH_HOME）。node --check 过+部署宿主。
 ## M4-② 台账补 7 仓（大肥鱼 r4-gaps + 自纠 scroll）
 absorb-ledger.md 补：scroll（单独成段，P 刀↔源行号对照表 8 行+未搬记理由）+pond（同源分支 6 同名全 DIFF，血统首记）+whale-upstream/nuko-mcp/openbiliclaw（降级记理由）。radio/video-summary 已有条目核对无漏。纪律：拿名单先 ls 对个数（她的名单也会错，盘上事实不会）。
+
+
+## M4-①追加 / P21 / P21b（2026-12-05）
+
+- **P21**：findStoryboard 返回 `{dir, bin, profile, foreign}`（roots 元组化携带 profile 名，全局兜底 p='(global)'）；bili_watch note 前置透传「抽帧借用 X profile」。首版 dirname³ 反推翻车（.dsh-glm 目录名干扰）→ 改构造点携带（教训：语义字段在构造点已知就直接带，不从路径反推）。b7e4855。
+- **P21b**：`foreign: !!cur && p !== cur` 坏前提（DSH_PROFILE 未透传时恒 false=借了别人的报自家）→ `foreign: p !== cur`（宁多报借勿漏报）。两环境冒烟对（unset→true/glm→false）。e59cc10。大肥鱼复核贡献。
+- **cp 纪律升级**：连续两次多文件 cp 手滑（第二次同一坑），操作集删除「cp 多文件」，一律逐个全路径。本轮执行中已按新纪律（watch.mjs 单独拷 lib/）。
+- **M4-①②复核通过**（她验 scroll 行号四个全中，自认差点冤枉+纠正自己名单 6→7）。
+- **③④矩阵已投裁决**：③ video-material 1520 行 vs watch 抽帧链逐能力点对齐（重复 4 项各有等价/互补 3 项是场景差异）建议不搬；④ faster_whisper_asr.py=独立 CLI 子进程面，与 mcp.mjs 长驻桥协议分叉，建议不搬（模型体积+推理时长超 maxMediaSeconds 预算+正确位置=宿主层）。等她裁决+主人拍板。
