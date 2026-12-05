@@ -39,6 +39,10 @@ window.__ModuleLoader__.load({
       ".bo-title{margin:0;font-size:16px;font-weight:500;line-height:24px}",
       ".bo-intro{color:var(--dsw-alias-label-tertiary);margin:0 0 4px;font-size:13px;line-height:20px}",
       ".bo-group{margin-top:14px;font-size:13px;font-weight:600;line-height:20px}",
+      ".bo-sub{border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.22));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1,transparent);padding:10px 12px;display:flex;flex-direction:column;gap:8px}",
+      ".bo-wtag{font-size:11px;line-height:18px;padding:1px 8px;border-radius:6px;white-space:nowrap}",
+      ".bo-wtag-on{color:#3fb950;background:color-mix(in srgb,#3fb950 14%,transparent)}",
+      ".bo-wtag-off{color:var(--dsw-alias-label-tertiary,inherit);background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.14))}",
       ".bo-rows{display:flex;flex-direction:column}",
       ".bo-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px 20px;padding:10px 0;border-bottom:.5px solid var(--dsw-alias-border-l2);flex-wrap:wrap}",
       ".bo-row:last-child{border-bottom:none}",
@@ -174,13 +178,16 @@ window.__ModuleLoader__.load({
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
-    const GROUPS = ["日常", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
+    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
-      { group: "日常", kind: "switch", path: ["autoEnabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
-      { group: "日常", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
-      { group: "日常", kind: "number", path: ["dailyBudget"], label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
-      { group: "日常", kind: "text", path: ["interests"], label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
-      { group: "日常", kind: "switch", path: ["autoComment"], label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
+      { group: "刷站", kind: "switch", path: ["autoEnabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
+      { group: "刷站", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
+      { group: "互动闸", kind: "number", path: ["dailyBudget"], label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
+      { group: "挑片", kind: "text", path: ["interests"], label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
+      { group: "挑片", kind: "number", path: ["minViews"], label: "播放量下限", hint: "低于这个播放量的视频跳过（0=不限）" },
+      { group: "挑片", kind: "number", path: ["candMinViews"], label: "候选池入池门槛", hint: "被动沉淀候选条的最低播放量（默认 10000）" },
+      { group: "挑片", kind: "number", path: ["minAgeDays"], label: "最旧可挑天数", hint: "只挑最近 N 天内发布的（0=不限）" },
+      { group: "互动闸", kind: "switch", path: ["autoComment"], label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
       { group: "互动闸", kind: "text", path: ["mentionName"], label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
       { group: "互动闸", kind: "number", path: ["commentPerRound"], label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
       { group: "互动闸", kind: "select", path: ["tripleMode"], label: "三连模式", hint: "off=不三连；写回开关在下面单独控制", options: ["off", "like", "coin", "fav", "like_fav", "triple"] },
@@ -226,46 +233,28 @@ window.__ModuleLoader__.load({
       { group: "通知", kind: "text", path: ["notifyCmd"], label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
     ];
 
-    /* ── 谷时段表格：可增删行（主人点名的能力，scroll 只有固定两槽） ── */
+    /* ── 谷时段只读展示（scroll client.js:176 win 只读语义：编辑交给 DSH 原生设置页，插件面板不做增删编辑器） ── */
     const DEFAULT_WINDOWS = [
       { label: "中午谷时", start: "12:00", end: "14:00", off: false },
       { label: "晚上谷时", start: "18:00", end: "09:00", off: false },
     ];
-    function WindowsEditor({ windows, onChange }) {
+    function WindowsReadonly({ windows }) {
       const list = Array.isArray(windows) && windows.length ? windows : DEFAULT_WINDOWS;
-      const set = (i, key, value) => onChange(list.map((x, j) => (j === i ? { ...x, [key]: value } : x)));
-      const add = () => onChange([...list, { label: `时段 ${list.length + 1}`, start: "12:00", end: "14:00", off: false }]);
-      const del = (i) => onChange(list.filter((_, j) => j !== i));
       return h(
         "div",
         { className: "bo-sub" },
         list.map((w, i) =>
           h(
             "div",
-            { key: (w && w.label) || "row-" + i, className: "bo-winrow" },
-            h("input", {
-              className: "bo-input bo-win-label",
-              value: w.label || "",
-              placeholder: "时段名",
-              onChange: (e) => set(i, "label", e.target.value),
-              onBlur: () => onChange(list.map((x, j) => (j === i ? { ...x, label: (x.label || "").trim() || `时段 ${i + 1}` } : x))),
-            }),
-            h("input", { className: "bo-input bo-win-time", type: "time", value: w.start || "12:00", onChange: (e) => set(i, "start", e.target.value) }),
-            h("span", { style: { color: "var(--dsw-alias-label-tertiary)", fontSize: 12 } }, "到"),
-            h("input", { className: "bo-input bo-win-time", type: "time", value: w.end || "14:00", onChange: (e) => set(i, "end", e.target.value) }),
-            h(Switch, { on: w.off !== true, onChange: (v) => set(i, "off", !v) }),
-            h("button", { className: "bo-btn2 bo-btn", style: { height: 26, padding: "0 8px" }, title: "删除这一行", onClick: () => del(i) }, "删"),
+            { key: (w && w.label) || "row-" + i, className: "bo-row" },
+            h("span", { className: "bo-label" }, w.label || ("时段 " + (i + 1))),
+            h("span", { className: "bo-note" }, (w.start || "12:00") + " 到 " + (w.end || "14:00")),
+            h("span", { className: w.off === true ? "bo-wtag bo-wtag-off" : "bo-wtag bo-wtag-on" }, w.off === true ? "停用" : "启用"),
           ),
         ),
-        h(
-          "div",
-          { className: "bo-winrow" },
-          h("button", { className: "bo-btn2 bo-btn", onClick: add }, "＋ 添加时段"),
-          h("span", { className: "bo-hint" }, "跨零点没问题（18:00 到 09:00 这类）；周末全天都算谷时"),
-        ),
+        h("div", { className: "bo-note", style: { marginTop: 4 } }, "时段的增删与时间在 DSH 原生设置页编辑（右上角「打开配置文件」，scroll 同款分工）"),
       );
     }
-
     function BiliOneSection() {
       const [cfg, setCfg] = useState(null);
       const [defaults, setDefaults] = useState({});
@@ -514,15 +503,15 @@ window.__ModuleLoader__.load({
           [["daily", "日常"], ["account", "账号"], ["run", "运行"]].map(([v, label]) =>
             h("button", { key: v, className: "bo-tab", "aria-selected": tab === v ? "true" : "false", onClick: () => setTab(v) }, label))),
 
-        /* ── 日常 ── */
-        h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
-          h("div", { className: "bo-group" }, "谷时段（可增删，支持跨零点）"),
-          h(WindowsEditor, { windows: windows, onChange: (w) => { setWindows(w); setCfg((c) => ({ ...c, windows: w })); } }),
+        /* ── 日常（tab 泄漏修复：谷时段+分组只在 daily tab 渲染；保存按钮进 tab 栏右侧，scroll :132 同款） ── */
+        (tab === "daily" || true) && h("div", { className: "bo-actions", hidden: tab !== "daily", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
+          h("div", { className: "bo-group" }, "谷时段（在原生设置页编辑）"),
+          h(WindowsReadonly, { windows: windows }),
         ),
         GROUPS.map((g) =>
           h(
             "div",
-            { key: g },
+            { key: g, hidden: tab !== "daily" },
             h("div", { className: "bo-group", style: { marginTop: 8 } }, g),
             h(
               "div",
@@ -536,7 +525,7 @@ window.__ModuleLoader__.load({
         ),
         h(
           "div",
-          { className: "bo-actions" },
+          { className: "bo-actions", hidden: tab !== "daily" },
           h("button", { className: "bo-btn", disabled: busy === "save", onClick: save, title: cfg && savedRef.current && JSON.stringify(cfg) !== savedRef.current ? "有未保存的修改" : "没有改动" }, busy === "save" ? "保存中…" : "保存"),
           h("button", { className: "bo-btn2 bo-btn", disabled: busy !== "", onClick: load }, "刷新"),
         ),
