@@ -1830,20 +1830,30 @@ function applyInner(ctx, config) {
   }
 
   /* cover proxy (absorbed from bili-scroll index.js:2582-2602 coverFor: BV -> view API pic -> fetch bytes;
-     never hand the user's IP to bilibili CDN) */
-  async function coverFor(req, res, bv) {
-    if (!/^BV[0-9A-Za-z]{10}$/.test(bv)) { json(res, 404, { ok: false, error: 'no cover' }); return }
+     never hand the user's IP to bilibili CDN).
+     2026-12-05 碎图根因: view API 现拒匿名(-101), 凭证缺 buvid4 时严判降级后全碎。补 ?u= 直代理模式:
+     history API 自带 pic (带凭证必成功), 前端把 pic 交回代理补 Referer 拉图 -- 不再依赖 view API。
+     域名白名单 i*.hdslb.com 防 SSRF (scroll 同款思路)。catch 不再吞错, log 一行保可诊断。 */
+  async function coverFor(req, res, bv, u) {
+    let pic = ''
+    if (u) {
+      try { pic = String(new URL(u, 'https://www.bilibili.com')) } catch { pic = '' }
+      if (!/^https:\/\/i\d*\.hdslb\.com\//.test(pic)) { json(res, 404, { ok: false, error: 'no cover' }); return }
+    } else if (/^BV[0-9A-Za-z]{10}$/.test(bv)) {
+      try {
+        const cred = readCred()
+        const vr = await api.get('/x/web-interface/view', { bvid: bv }, cred)
+        pic = vr?.data?.pic || ''
+      } catch (e) { log(`cover: view ${bv} 失败: ${e?.message ?? e}`) }
+    }
+    if (!pic) { json(res, 404, { ok: false, error: 'no cover' }); return }
     try {
-      const cred = readCred()
-      const vr = await api.get('/x/web-interface/view', { bvid: bv }, cred)
-      const pic = vr?.data?.pic || ''
-      if (!pic) { json(res, 404, { ok: false, error: 'no cover' }); return }
       const pr = await fetch(pic, { headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/' }, signal: AbortSignal.timeout(10000) })
       if (!pr.ok) { json(res, 404, { ok: false, error: 'no cover' }); return }
       const buf = Buffer.from(await pr.arrayBuffer())
       res.writeHead(200, { 'content-type': pr.headers.get('content-type') || 'image/jpeg', 'cache-control': 'max-age=86400' })
       res.end(buf)
-    } catch { json(res, 404, { ok: false, error: 'no cover' }) }
+    } catch (e) { log(`cover: fetch pic 失败: ${e?.message ?? e}`); json(res, 404, { ok: false, error: 'no cover' }) }
   }
 
   /* /me 5min 缓存（routes 内 GET /me 用；double-wipe 补回端点配套） */
@@ -2025,7 +2035,7 @@ function applyInner(ctx, config) {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1')
         const sub = url.pathname.replace(/^\/api\/bili-one/, '') || '/'
         /* /cover special-case: raw image bytes (absorbed from bili-scroll index.js:3129-3136, no route() JSON wrap) */
-        if (req.method === 'GET' && sub === '/cover') return coverFor(req, res, String(url.searchParams.get('bv') || ''))
+        if (req.method === 'GET' && sub === '/cover') return coverFor(req, res, String(url.searchParams.get('bv') || ''), url.searchParams.get('u') || '')
         const handler = PERSIST_ROUTES[`${req.method} ${sub}`]
         if (!handler) return json(res, 404, { ok: false, error: `没有这个路由：${req.method} ${sub}` })
         return handler(req, res)

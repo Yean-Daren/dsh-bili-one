@@ -748,7 +748,7 @@ window.__ModuleLoader__.load({
         }, label);
       const card = (it, i) => {
         const href = it.uri || (it.bvid ? "https://www.bilibili.com/video/" + it.bvid : "");
-        const cover = it.bvid ? "/api/bili-one/cover?bv=" + it.bvid : "";
+        const cover = it.pic ? "/api/bili-one/cover?u=" + encodeURIComponent(it.pic) : (it.bvid ? "/api/bili-one/cover?bv=" + it.bvid : ""); /* pic 优先: history 自带封面走代理补 Referer, view API 拒匿名不再踩 (2026-12-05 碎图根因) */
         const meta = [String(it.badge || ""), String(it.author || ""), String(it.duration || ""), it.seen ? "看于 " + it.seen : ""].filter(Boolean).join(" · ");
         return h("a", { key: it.bvid || "idx-" + i, className: "bo-wt-card", href: href, target: "_blank", rel: "noreferrer" },
           cover ? h("img", { className: "bo-wt-cover", src: cover, alt: "", loading: "lazy" }) : h("div", { className: "bo-wt-cover bo-wt-cover-ph", "aria-hidden": "true" }),
