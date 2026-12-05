@@ -1964,7 +1964,7 @@ function applyInner(ctx, config) {
         mid: d?.mid ?? 0,
         name: d?.uname ?? '',
         face: d?.face ?? '',
-        level: d?.levelInfo?.current_level ?? 0,
+        level: d?.level_info?.current_level ?? d?.levelInfo?.current_level ?? 0,  // nav 键是 snake_case（实测 level_info.current_level=6；camel levelInfo 不存在），双键兜底
       }
       meCache.at = Date.now()
       meCache.data = out
