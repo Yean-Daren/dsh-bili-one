@@ -1958,7 +1958,7 @@ function applyInner(ctx, config) {
       const cred = readCred()
       if (!cred) return { ok: true, loggedIn: false, credMissing: null }
       if (meCache.data && Date.now() - meCache.at < 5 * 60_000) return { ok: true, ...meCache.data }
-      const d = await api.rawGet('/x/web-interface/nav', {}, cred, false)
+      const d = await api.rawGet('https://api.bilibili.com/x/web-interface/nav', {}, cred, false)
       const out = {
         loggedIn: Boolean(d?.mid),
         mid: d?.mid ?? 0,
