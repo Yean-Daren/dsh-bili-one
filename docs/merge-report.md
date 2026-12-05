@@ -50,3 +50,8 @@ watch lib 36 模块逐个 grep 对照 bili-one lib 31 文件，三分判定：
 - README 措辞纪律：lineage 脚本把「逐字节一致」当全目录断言锚（:111），逐文件表达用「与素材仓一致（md5 已核）」；改过的文件一律进「### 偏离记录」段带行号与缘由。
 - 事故记录：P20 收尾多文件 cp 一把拷致宿主根 README.md 被 vendor README 覆盖，原内容无备份不可恢复（.bak/live git 均无），已重建占位（10b8d8b）。纪律：多文件 cp 禁「N 源一目标目录」，逐个显式目标路径；同名文件（README.md）跨目录拷贝前必须核对目标现内容。
 - 大肥鱼贡献：[G] 段脚本（--include 漏 .js 教训）/recycle 第二引用者拦截/归位论证（注释自证）/vendor-lineage-check.mjs 工具/README 假句两次拦截。
+
+### 纪律追加（大肥鱼 P20b 复核 2026-12-05 17:58）
+- **?? 零容忍**：收尾必须贴 `git status --porcelain` 全文，`M` 与 `??` 都为 0；有 `??` 逐个说明「为什么该留」（如新模块待下批接线），不说明的一律 `git add`。病根=挑文件 add，没挑中的永远 ??（根 README 从建仓起从未 add，被覆盖时无从恢复——事故根因修正为「收尾不看 ??」，cp 写法只是伤口）。
+- **同步前先 diff 目标**：部署前先看目标仓有没有同名但内容不同的文件（先覆盖后查证的顺序错误）。cp 逐个显式路径+目标同名先 diff。
+- P20c 落地：venv 流程 pip upgrade/requirements 两步 code!==0 早退（超时/失败当场报，不再拖到最后 import 检查才炸），commit c96d5e5；porcelain 全文空（M=0/??=0）。
