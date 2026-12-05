@@ -504,7 +504,7 @@ window.__ModuleLoader__.load({
             h("button", { key: v, className: "bo-tab", "aria-selected": tab === v ? "true" : "false", onClick: () => setTab(v) }, label))),
 
         /* ── 日常（tab 泄漏修复：谷时段+分组只在 daily tab 渲染；保存按钮进 tab 栏右侧，scroll :132 同款） ── */
-        (tab === "daily" || true) && h("div", { className: "bo-actions", hidden: tab !== "daily", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
+        tab === "daily" && h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
           h("div", { className: "bo-group" }, "谷时段（在原生设置页编辑）"),
           h(WindowsReadonly, { windows: windows }),
         ),
@@ -864,7 +864,8 @@ window.__ModuleLoader__.load({
               ),
             )
           : null,
-        h(WatchTab, null),
+        /* WatchTab 不再嵌入面板（主人 2026-12-05 路径单一性裁决）：侧栏「刷B站」=控制台，
+         * 会话顶部「刷过的视频」tab=看历史，scroll 同款分工，两入口不再指向同一内容 */
       );
     }
 
