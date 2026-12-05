@@ -487,7 +487,7 @@ function applyInner(ctx, config) {
         sheets: r.sheets,
         cutCount: r.cuts,
         ytdlp: yt.source,
-        note: '图在 sheet 里；**用 read_image 打开它**，按格子编号对照字幕理解它到底演示了什么',
+        note: (sb.foreign ? `抽帧借用 ${sb.profile} profile 的 dsh-video-storyboard（当前 profile 没装，先借着用）；` : '') + '图在 sheet 里；**用 read_image 打开它**，按格子编号对照字幕理解它到底演示了什么',
       }
     },
   })
