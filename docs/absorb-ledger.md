@@ -75,3 +75,19 @@ sidebar-account、Balance-Whale-Widget：非 bili 系列，无权吸收。仅可
 - **⚠️ 媒体回收缺口（记死，与 lib/media.mjs 去留一并裁决）**：lib/watch.mjs:150 落点 `DSH_HOME/bili-one/media` 只进不出无回收策略（video-material cleanup:572 是等价实现，bilibili-subtitles 同款裁剪）；现状 glm 目录只有 128K 日志（链路没跑过几回），跑量上来会堆。主人拍板项。
 - **likes.mjs（84 行）降级不搬**：写记账面（点赞/收藏事件 jsonl+2MB 轮转+countToday 额度防刷+撤销不返还额度）——自动互动场景专属；bili-one 写闸人工触发+uncertainWrites 账本（BILI-WRITEGUARD-V1）已覆盖等价安全语义。与 jar engagementPct 不重复（jar=读面占比挑片，likes=写面额度记账）。
 - **verify.mjs（179 行）降级记档**：发评后公开性复核（/x/v2/reply/main+reply/reply 两只读接口查 rpid；✗ detail -400）——防「仅自己可见风控静默折叠+通知不推」。人工触发场景主人自判可见性，价值低；**「没查到≠没发出」措辞尺子已吸收**（错误文案一律「没查到」不写「没发出」，入 humanism 风格库同款纪律）。
+
+
+## 裁决记录（2026-12-05 大肥鱼拍板，授权：主人「制作期拍板由 deepseek 进行」）
+
+| # | 事项 | 裁决 | 依据 |
+|---|------|------|------|
+| 1 | media 归档+回收 | 不建归档；接回收；**lib/media.mjs 已删除** | 分析工具非收藏夹，下完看一次就走；DASH+ffmpeg 第二链与 yt-dlp 重复；回收落点唯一=vendor/watch/recycle.mjs 接 bili_watch 收尾（deleteMode 三档配置新增） |
+| 2 | vendor 剩余 5 件 | 全留；只接 recycle（已接）；其余四件标「候选，未接」 | vendor 价值=与素材仓逐字节一致的血统凭证，删一件写一次偏离记录越删越乱；scene-hsv 不接 debrief（已走 storyboard 外挂，接了是第三条路） |
+| 3 | 抽帧双轨 | 单轨只留 storyboard | extractFrames 定间隔只在画面几乎不动的素材有意义，那类本就没什么可看；storyboard --threshold 调低可近似 |
+| 4 | 宿主层 ASR | 彻底搁置，不写提案 | bili_subtitle 覆盖大多数；faster-whisper 几百 MB+分钟级推理与「快」冲突。**需要时再议** |
+| 5 | i18n 迁移 | 做，排最后一批 | 架构正确但非用户痛点；30+ 处散改易引回归；等功能收口冒烟有覆盖再动 |
+| 6 | 注释体例 | 只统一文件头三行（是什么/为什么存在/谁调它） | 全 lib 统一是形式主义（40 文件无意义 diff）；头三行有真导航价值——lib 30 模块已补 12 个缺失头 |
+| 7 | dutyCwd | 不吸收 | watch 长驻定时刷站架构需要；bili-one 按需调用无常驻会话；子代理 cwd 归 DSH 管，插件不伸手 |
+| 8 | 账号卡内联兜底 | 无此物 | grep style= client.js = 0（BiliFooterChip 全 token 零内联）；提议方（我）旧记忆作废，确认于 2026-12-05 |
+
+她三类不独自拍（先问主人）：删数据（退役归档/清历史）/对外发送（发 B 站的东西）/改 profile 或重启 3082（含部署副本退役 link 切换）。

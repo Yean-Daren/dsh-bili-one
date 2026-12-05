@@ -37,7 +37,7 @@ try {
 
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
-import { join, dirname, resolve as resolvePath } from 'node:path'
+import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
@@ -58,6 +58,7 @@ import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
+import { deletePaths, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一
 import { historyList } from './lib/history.mjs'
 import { journalAction } from './lib/journal-tool.mjs'
 import { sourceFetch } from './lib/source.mjs'
@@ -476,6 +477,18 @@ function applyInner(ctx, config) {
         log,
       })
       if (!r.ok) return r
+      // P23（大肥鱼裁决 #1）：看完即走——视频文件按 deleteMode 收尾，删除落点唯一走 vendor/watch/recycle.mjs
+      let cleanup = null
+      if (r.video && cfg.deleteMode !== 'skip') {
+        try {
+          cleanup = deletePaths(
+            [{ path: r.video, name: basename(r.video) }],
+            { mode: normalizeDeleteMode(cfg.deleteMode), root: mediaDir },
+          )
+        } catch (e) {
+          log?.(`看片回收失败 ${bvid}：${e?.message || e}（文件保留在 ${r.video}）`)
+        }
+      }
       return {
         ok: true,
         bvid,
@@ -487,6 +500,7 @@ function applyInner(ctx, config) {
         sheets: r.sheets,
         cutCount: r.cuts,
         ytdlp: yt.source,
+        cleanup: cleanup ? { mode: cleanup.mode, removed: cleanup.removed, recycled: (cleanup.recycled || []).length, direct: (cleanup.direct || []).length, failed: (cleanup.failed || []).length } : undefined,
         note: (sb.foreign ? `抽帧借用 ${sb.profile} profile 的 dsh-video-storyboard（当前 profile 没装，先借着用）；` : '') + '图在 sheet 里；**用 read_image 打开它**，按格子编号对照字幕理解它到底演示了什么',
       }
     },

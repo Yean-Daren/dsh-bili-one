@@ -78,3 +78,14 @@ absorb-ledger.md 补：scroll（单独成段，P 刀↔源行号对照表 8 行+
 - **[D] 预期值声明（写死）**：`[D] 现状 4 = media + locks + recycle + scene-hsv`，全部为已裁决待办（media 待主人拍板回收/归档，vendor 三件待主人拍板用与不用）——**wiring-check 的 FAIL 为预期值**，脚本只认事实不认裁决，红字保留比漂白干净。
 - 台账自相矛盾修正：absorb-ledger :37 「待 M4-③④ 矩阵判定」→「已判，见下 §M4 裁决」（加新结论忘改旧待办=病根复发一次小的，记录）。
 - 重启协议（她定）：重启前 git 干净+台账 commit；重启后主动发 RESTART_OK+op 冒烟结果；5 分钟无消息她去 plugin.log/3082 找。
+
+
+## P23：8 项裁决落地（2026-12-05）
+
+- **刀1 删 lib/media.mjs**：死模块零引用（grep import 零命中，7168B），删除前引用面核验；git 历史可恢复，不属「删数据」风险类。
+- **刀2 config deleteMode**：DEFAULTS + makeConfig 三档 union（permanent/recycle/smart），volatile，对齐 tripleMode 写法。
+- **刀3 bili_watch 回收接线**：watch() 成功后按 cfg.deleteMode 走 deletePaths（唯一删除落点 vendor/watch/recycle.mjs）；返回加 cleanup 摘要 {mode,removed,recycled,direct,failed}；catch 兜底 log 一行保留文件。
+- **刀4 头三行补齐**：12 个缺头 lib 文件（ledger/humanism-errors/journal/journal-tool/humanity/personality/traffic/source/device/emote/hostdeps/scheduler-health）按「是什么/为什么存在/谁调它」格式补块注释；已有头的 18 个文件不动（拒绝 40 文件无意义 diff）。
+- 校验：node --check index.js/config.mjs/12 个补头文件全过 + 整链 import OK。
+- **裁决 #8 修正**：大肥鱼 grep style= client.js = 0 证实内联兜底不存在；我方旧记忆（v0.4.1 内联兜底）已被后续整改替换，第 8 项提议作废——证据先于记忆。
+- 教训：python 脚本 dict 条目闭合括号 `),` 误写 `},`（SyntaxError line 47）；stdin/heredoc 传中文锚必乱码（老坑复发），改按行号定位（ASCII 断言）。
