@@ -2123,8 +2123,14 @@ function applyInner(ctx, config) {
     w('installing requirements')
     const pip = await run(py, ['-m', 'pip', 'install', '--upgrade', 'pip'], { cwd: home }); if (pip.out) w(pip.out)
     w(`pip upgrade exit=${pip.code}`)
+    if (pip.code !== 0) {
+      return { ok: false, why: `pip 自身升级失败（退出码 ${pip.code}）`, hint: '看 log 里 pip 报错；多为网络或 pythonPath 问题', log: logFile }
+    }
     const r2 = await run(py, ['-m', 'pip', 'install', '-r', join(home, 'requirements.txt')], { cwd: home }); if (r2.out) w(r2.out)
     w(`requirements exit=${r2.code}`)
+    if (r2.code !== 0) {
+      return { ok: false, why: `requirements 安装失败（退出码 ${r2.code}）`, hint: '看 log 里 pip 报错定位缺的包', log: logFile }
+    }
 
     // ④ 自检：能不能 import mcp
     const check = await run(py, ['-c', 'import mcp, bilibili_api; print("ok")'], { cwd: home }); if (check.out) w(check.out)
