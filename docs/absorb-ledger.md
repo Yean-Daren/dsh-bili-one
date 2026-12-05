@@ -66,3 +66,12 @@ sidebar-account、Balance-Whale-Widget：非 bili 系列，无权吸收。仅可
 ① radio 规格实测对照修侧栏 → ② 匿名模式降级 → ③ jar 占比信号+interactor 三纪律 → ④ live 直播组（danmaku-lite 整套参考） → ⑤ upload（依赖 biliup 二进制）
 
 底账时间：2026-12-03 · 依据：14 仓 README 实底核对 + 主人三点质疑（m02656/m02692）
+
+
+## M4-③④ 裁决落账（2026-12-05，大肥鱼复核通过）
+
+- **③ video-material.mjs（1520 行）不搬**：抽帧能力互补非缺位（storyboard=镜头切点智能帧已在跑 SB_HIT glm；extractFrames=定间隔全景格是另一种观看策略）；重复 4 项（yt-dlp/ffmpeg 定位、下载、doctor）各有现役等价；整仓搬拖 run/cleanup/scratchDir 闭包=并行链路。抽帧双轨（定间隔全景格）要不要加=主人拍板。
+- **④ faster_whisper_asr.py（57 行）不搬**：ASR=独立 CLI 子进程面（vad_filter=False 本机坑注释在），与 lib/mcp.mjs 长驻 MCP 桥协议分叉=第二条 Python 协议面；模型数百 MB+CPU int8 推理分钟级超 bili_debrief maxMediaSeconds 预算；「无字幕视频语音内容」的正确位置=宿主层 ASR（storyboard 外挂先例同款）。pond 独有 asr.py 归 ④ 同结论。
+- **⚠️ 媒体回收缺口（记死，与 lib/media.mjs 去留一并裁决）**：lib/watch.mjs:150 落点 `DSH_HOME/bili-one/media` 只进不出无回收策略（video-material cleanup:572 是等价实现，bilibili-subtitles 同款裁剪）；现状 glm 目录只有 128K 日志（链路没跑过几回），跑量上来会堆。主人拍板项。
+- **likes.mjs（84 行）降级不搬**：写记账面（点赞/收藏事件 jsonl+2MB 轮转+countToday 额度防刷+撤销不返还额度）——自动互动场景专属；bili-one 写闸人工触发+uncertainWrites 账本（BILI-WRITEGUARD-V1）已覆盖等价安全语义。与 jar engagementPct 不重复（jar=读面占比挑片，likes=写面额度记账）。
+- **verify.mjs（179 行）降级记档**：发评后公开性复核（/x/v2/reply/main+reply/reply 两只读接口查 rpid；✗ detail -400）——防「仅自己可见风控静默折叠+通知不推」。人工触发场景主人自判可见性，价值低；**「没查到≠没发出」措辞尺子已吸收**（错误文案一律「没查到」不写「没发出」，入 humanism 风格库同款纪律）。
