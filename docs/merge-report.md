@@ -40,3 +40,13 @@ watch lib 36 模块逐个 grep 对照 bili-one lib 31 文件，三分判定：
 - [D] 终态自解释：**[D] = media(待主人裁决) + locks/recycle/scene-hsv(M3 剩余) + keys 已接线消零**；locks/recycle 不接的理由=bili-one 子代理单轮串行无并发下载场景（locks）+缓存回收属功能新增需主人拍板（recycle）；scene-hsv 依赖 media 帧来源。**若主人裁决保留 watch 归档 media 且批准回收功能后，[D] 应归零；届时非 0 即为回归。**
 - NODE_OPTIONS 教训（复核方告知）：DSH --inspect=9230 经 NODE_OPTIONS 继承子进程，所有 node 子进程撞 9230 噪音 stderr；干净跑法 `NODE_OPTIONS= node ...`。不影响结果。
 - 输出纪律（go test 事件修正）：「原样输出」一律=本次新生成文件直接投递，附生成命令+文件路径+md5；禁从旧文件/记忆拼装。
+
+## P20 归位与边界守卫（2026-12-05 17:40-17:55，commit 8105f7b→6aa3127→10b8d8b）
+
+- exec.mjs+platform.mjs 归位 lib/ 顶层（vendor 注释自证原设计：recycle.mjs:13/scene-hsv.mjs:91 均指 lib/ 顶层）；vendor/watch 剩 5 .mjs（consts/keys/locks/recycle/scene-hsv）。
+- 三处裸 spawn 收口 runSpawn：mcp.mjs:78（保活 ChildProcess 兼容）/notify.mjs:79（两参重载→runSpawn(final,[],{shell:true,...})）/up.mjs:17（三参同形）。
+- P20b：watch.mjs:98 run() 加 export 收编 index.js:2106-2117 自造 venv run（4 调用点 {cwd:home}+w(out) 整块保真；PYTHONUTF8 watch 版 env 已带；timeoutMs 600s 默认补永久挂起洞）；index.js spawn import 收窄 spawnSync。
+- 验收：wiring-check [G] 4→0；node --check ×8；import 冒烟（recycle 全链+watch+index）；vendor-lineage-check PASS（5 文件核过 0 处不一致，recycle 偏离已在 README「偏离记录」段登记）；stat/md5 命令输出（index 101521B/9d7fc06b…、watch 10615B/f8121fdf…）。
+- README 措辞纪律：lineage 脚本把「逐字节一致」当全目录断言锚（:111），逐文件表达用「与素材仓一致（md5 已核）」；改过的文件一律进「### 偏离记录」段带行号与缘由。
+- 事故记录：P20 收尾多文件 cp 一把拷致宿主根 README.md 被 vendor README 覆盖，原内容无备份不可恢复（.bak/live git 均无），已重建占位（10b8d8b）。纪律：多文件 cp 禁「N 源一目标目录」，逐个显式目标路径；同名文件（README.md）跨目录拷贝前必须核对目标现内容。
+- 大肥鱼贡献：[G] 段脚本（--include 漏 .js 教训）/recycle 第二引用者拦截/归位论证（注释自证）/vendor-lineage-check.mjs 工具/README 假句两次拦截。
