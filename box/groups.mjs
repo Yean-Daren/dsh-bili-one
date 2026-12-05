@@ -22,7 +22,7 @@ export const GROUPS = [
   { key: 'read',  title: '看',   hint: '围绕一个视频/一个人，不写任何东西' },
   { key: 'rank',  title: '榜',   hint: '站级榜单和推荐流，不用给 BV 号' },
   { key: 'feed',  title: '信',   hint: '别人对你做的事：未读、私信、回复、@' },
-  { key: 'live',  title: '播',   hint: '直播间：看房间状态和弹幕快照（只读）' },
+  { key: 'live',  title: '播',   hint: '直播间：发弹幕（写，双闸）+ 看状态/弹幕快照（只读）' },
   { key: 'write', title: '发',   hint: '会真的发出去，有闸' },
   { key: 'mind',  title: '记',   hint: '留下痕迹：手账 / 记忆 / 人格' },
   { key: 'run',   title: '跑',   hint: '让调度器动起来' },
@@ -59,7 +59,8 @@ export const OP_INFO = {
   rank:          ['rank',  '分区排行',      'category / day'],
 
   // ── 播（底模 danmaku-lite 只读面；挂机/陪聊降级不搬，见 absorb-ledger）──
-  live:          ['live',  '看直播间状态',   'room（房间号，长号短号都行）'],
+  live_status:   ['live',  '看直播间状态',   'room（房间号，长号短号都行）'],
+  live:          ['live',  '给直播间发弹幕', 'room / msg / dryRun（默认 true 只预览）/ force（真发）——写操作双闸'],
   live_history:  ['live',  '弹幕快照',      'room / limit（最近一批弹幕，无监听）'],
 
   // ── 信 ────────────────────────────────────────────────────────────────

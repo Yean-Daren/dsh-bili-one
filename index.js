@@ -44,16 +44,19 @@ import { fileURLToPath } from 'node:url'
 import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
-import { DEFAULTS, makeConfig, loadConfig, saveConfig, normalize } from './lib/config.mjs'
+import { DEFAULTS, makeConfig, saveConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
-import { dayKey, inValley, inWindow, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
+import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { createApi, createReader } from './lib/wbi.mjs'
-import { createTrafficGuard, explainCode, TrafficError } from './lib/traffic.mjs'
+import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili } from './lib/bili.mjs'
 import { McpClient } from './lib/mcp.mjs'
 import { createHumanity } from './lib/humanity.mjs'
 import { createCandidatePool } from './lib/candidates.mjs'
+import { registerDiscover } from './lib/ops/discover.mjs'
+import { registerMailbox } from './lib/ops/mailbox.mjs'
+import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard } from './lib/watch.mjs'
 import { historyList } from './lib/history.mjs'
 import { journalAction } from './lib/journal-tool.mjs'
@@ -128,6 +131,12 @@ function applyInner(ctx, config) {
 
   /** 配置快照。每次工具调用前 refresh 一次，改设置立刻生效。 */
   let cfg = normalize({ ...(config ?? {}) })
+
+  /** 调度器健康度（P19b · 底模 dsh-bili-whale scheduler-health：tick/失联/告警分离，纯内存版）。 */
+  const health = createSchedulerHealth({
+    log: (m) => { try { log(m) } catch { /* log 未 ready 也不许炸 */ } },
+  })
+  health.started()
 
   function P(what) {
     const dir = cfg?.dataDir || join(DSH_HOME, 'bili-one')
@@ -638,6 +647,19 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_live_status',
+    description: '看直播间状态。房间在播吗、人气多少、主播是谁 —— 只读，不发任何东西。bili_live 只管发弹幕，状态看这里（P19b 语义修正）.',
+    parameters: {
+      room: { type: 'string', description: '房间号（纯数字）' },
+    },
+    async execute(args) {
+      const room = String(args.room || '').trim()
+      if (!room) return { ok: false, why: '缺 room（房间号，纯数字）' }
+      return liveInfo(room, readCred())
+    },
+  })
+
+  tool({
     name: 'bili_live',
     description: '给直播间发一条弹幕。dryRun 默认 true 只预览不发；真发要 force:true（写操作，双闸）。',
     parameters: {
@@ -868,163 +890,19 @@ function applyInner(ctx, config) {
   })
 
 
-// ══════ §4 榜单与发现：hot/recommend/buzzwords/weekly/rank ══════
-  // ── 榜：站级答案，不用给 BV 号 ────────────────────────────────────────
-  tool({
-    name: 'bili_hot',
-    description: '热门视频榜。想知道「现在整个站在看什么」时用，比自己搜更接近真实风向。',
-    parameters: {
-      page: { type: 'number', description: '第几页（默认 1）' },
-      size: { type: 'number', description: '每页几条（默认 20）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_hot_videos', { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 20) })
-      try { C().harvest(r, { sourceOp: 'hot', minViews: cfg.candMinViews }) } catch {}
-      return r
-    },
+// ══════ §4+§5 榜单与信箱：模块接线（P19b · 消第二份实现 · 底模 dsh-bili-watch 注入式） ══════
+  registerDiscover({
+    tool, mcpReady, call,
+    harvest: (r, o) => C().harvest(r, o),
+    cfgGet: () => cfg,
+    trimArrays,
   })
 
-  tool({
-    name: 'bili_recommend',
-    description: '首页推荐流 —— 按**你自己的账号画像**推的，不是全站榜。想「随便刷点什么」或看自己最近的口味就走这里。',
-    parameters: {
-      size: { type: 'number', description: '几条（默认 20，最多 40）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_recommend', { ps: Math.min(40, Math.max(1, Number(args.size) || 20)) })
-      try { C().harvest(r, { sourceOp: 'recommend', minViews: cfg.candMinViews }) } catch {}
-      return r
-    },
+  registerMailbox({
+    tool, mcpReady, call,
+    simpleCall,
+    trimArrays,
   })
-
-  tool({
-    name: 'bili_buzzwords',
-    description: '热门搜索词。看大家在搜什么 —— 比热榜更早，也更碎。',
-    parameters: {
-      page: { type: 'number', description: '第几页（默认 1）' },
-      size: { type: 'number', description: '每页几条（默认 20）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_hot_buzzwords', { page_num: Math.max(1, Number(args.page) || 1), page_size: Math.min(50, Number(args.size) || 20) })
-    },
-  })
-
-  tool({
-    name: 'bili_weekly',
-    description: '每周必看。一周一批，比日榜耐看。',
-    parameters: {
-      week: { type: 'number', description: '第几周；0 或不填 = 最新一期' },
-      limit: { type: 'number', description: '最多几条（默认 20，最多 50）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_weekly_hot', { week: Math.max(0, Number(args.week) || 0) })
-      try { C().harvest(r, { sourceOp: 'weekly', minViews: cfg.candMinViews }) } catch {}
-      return trimArrays(r, { max: Math.min(50, Number(args.limit) || 20) })
-    },
-  })
-
-  tool({
-    name: 'bili_rank',
-    description: '分区排行榜。比全站热榜更细，能看某个区里谁在涨。',
-    parameters: {
-      category: { type: 'string', description: '分区 tid 或英文名；不填 = all（全站）' },
-      day: { type: 'number', description: '3=三日榜 / 7=周榜；默认 3' },
-      limit: { type: 'number', description: '最多几条（默认 20，最多 50）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_rank', { category: String(args.category || 'all'), day: Number(args.day) === 7 ? 7 : 3 })
-      try { C().harvest(r, { sourceOp: 'rank', minViews: cfg.candMinViews }) } catch {}
-      return trimArrays(r, { max: Math.min(50, Number(args.limit) || 20) })
-    },
-  })
-
-
-// ══════ §5 信箱：inbox/dms/dmlog/replies/atme ══════
-  // ── 信：别人对你做的事 ────────────────────────────────────────────────
-  tool({
-    name: 'bili_inbox',
-    description: '未读消息总数。一眼看有没有人找你 —— 只报数，不读内容。',
-    parameters: {},
-    execute: simpleCall('bili_unread_messages'),
-  })
-
-  tool({
-    name: 'bili_dms',
-    description: '私信会话列表。看谁在跟你说话、最后一句是什么。',
-    parameters: {
-      size: { type: 'number', description: '取几个会话（默认 10）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_dm_sessions', { size: Math.min(30, Number(args.size) || 10) })
-    },
-  })
-
-  tool({
-    name: 'bili_dmlog',
-    description: '某个会话里的最近私信。要 uid（跟 dms 里给的 talker_id 一致）。',
-    parameters: {
-      uid: { type: 'number', description: '跟谁的会话（talker_id）' },
-      size: { type: 'number', description: '取几条（默认 20）' },
-      pages: { type: 'number', description: '往前翻几页（默认 1）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_dm_recent', {
-        talker_id: Number(args.uid) || 0,
-        size: Math.min(50, Number(args.size) || 20),
-        pages: Math.max(1, Number(args.pages) || 1),
-      })
-    },
-  })
-
-  tool({
-    name: 'bili_replies',
-    description: '谁回复了我。回消息之前先看这个 —— 别人可能已经在等你一句话。注意：条目的聚合标题可能不是新回复正文（whale tools/lib/msgfeed.mjs:4-9 踩坑记录），内容判断以最新一条为准。',
-    parameters: {
-      limit: { type: 'number', description: '最多几条（默认 20，最多 50）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_received_replies')
-      return trimArrays(r, { max: Math.min(50, Number(args.limit) || 20) })
-    },
-  })
-
-  tool({
-    name: 'bili_atme',
-    description: '@ 我的、赞我的。比 inbox 具体：这里能看到是谁、在哪条下面。',
-    parameters: {
-      limit: { type: 'number', description: '最多几条（默认 15，最多 50）' },
-      includeLikes: { type: 'boolean', description: '连「赞了我的」一起取（默认只给前 3 条，那部分通常最长）' },
-    },
-    async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_received_at_and_likes')
-      const out = trimArrays(r, { max: Math.min(50, Number(args.limit) || 15) })
-      if (out && typeof out === 'object' && Array.isArray(out.likes) && !args.includeLikes) {
-        out.likesTotal = out.likes.length
-        out.likes = out.likes.slice(0, 3)
-        out.likesOmitted = '只给了前 3 条；要全部就传 includeLikes:true'
-      }
-      return out
-    },
-  })
-
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
   tool({
@@ -1809,6 +1687,7 @@ function applyInner(ctx, config) {
     const r = await runSubagent(parent, prompt, { direction: '自动' })
     if (!r.ok) {
       log(`自动刷失败：${r.error}`)
+      health.note('round-error', 'runScheduledRound', new Error(String(r.error || 'unknown')), { throttleMs: 300_000 })
       // 失败别每分钟重试刷日志：压 10 分钟再试
       try {
         const st = readJson(paths.state, {}) || {}
@@ -1834,10 +1713,14 @@ function applyInner(ctx, config) {
 // ══════ §8 谷时定时器（valley 窗口内才自动跑一轮；manual 永不自动） ══════
   ctx.effect(() => {
     tickTimer = setInterval(() => {
-      tick().catch((e) => log(`tick 出错：${e?.message ?? e}`))
+      tick()
+        .then(() => health.tick())
+        .catch((e) => { health.tickError('uncaught', e); log(`tick 出错：${e?.message ?? e}`) })
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
-    const boot = setTimeout(() => tick().catch((e) => log(`boot tick 出错：${e?.message ?? e}`)), 8_000)
+    const boot = setTimeout(() => tick()
+      .then(() => health.tick())
+      .catch((e) => { health.tickError('boot', e); log(`boot tick 出错：${e?.message ?? e}`) }), 8_000)
     log('调度器已启动（每 60 秒 tick）')
     return () => {
       clearInterval(tickTimer)
@@ -2021,6 +1904,7 @@ function applyInner(ctx, config) {
         deps: depsSummary(),
         traffic: traffic.status(),
         api: api.status(),
+        health: health.summary(),
         tickAlive: Boolean(tickTimer),
         lastTickAt,
       }
