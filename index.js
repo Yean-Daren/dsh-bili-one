@@ -58,7 +58,7 @@ import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
-import { deletePaths, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一
+import { deletePaths, invalidDeleteModeOf, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一；P23b：守卫先行
 import { historyList } from './lib/history.mjs'
 import { journalAction } from './lib/journal-tool.mjs'
 import { sourceFetch } from './lib/source.mjs'
@@ -478,15 +478,27 @@ function applyInner(ctx, config) {
       })
       if (!r.ok) return r
       // P23（大肥鱼裁决 #1）：看完即走——视频文件按 deleteMode 收尾，删除落点唯一走 vendor/watch/recycle.mjs
+      // P23b（大肥鱼复核三处）：①守卫 invalidDeleteModeOf 先行——显式非法值/坏 shape 绝不能经 normalize 回落 permanent 直删（vendor :30-35/:45 定案）；
+      //   ②skip 短路——DELETE_MODES 无 skip，normalize('skip') 会回落 permanent，接线层在 normalize 之前拦（vendor 血统零修改）；
+      //   ③默认 recycle 在 lib/config.mjs（用户产物语境，非中间产物）。
       let cleanup = null
-      if (r.video && cfg.deleteMode !== 'skip') {
-        try {
-          cleanup = deletePaths(
-            [{ path: r.video, name: basename(r.video) }],
-            { mode: normalizeDeleteMode(cfg.deleteMode), root: mediaDir },
-          )
-        } catch (e) {
-          log?.(`看片回收失败 ${bvid}：${e?.message || e}（文件保留在 ${r.video}）`)
+      if (r.video) {
+        const bad = invalidDeleteModeOf(cfg, null)
+        const wantSkip = String(cfg.deleteMode ?? '').trim().toLowerCase() === 'skip'
+        if (bad) {
+          cleanup = { mode: 'skipped', why: bad.value }
+          log?.(`看片回收跳过 ${bvid}：deleteMode 非法（${bad.value}），文件保留在 ${r.video}——改成 permanent/recycle/smart 后重跑`)
+        } else if (wantSkip) {
+          cleanup = { mode: 'skipped', why: 'user skip' }
+        } else {
+          try {
+            cleanup = deletePaths(
+              [{ path: r.video, name: basename(r.video) }],
+              { mode: normalizeDeleteMode(cfg.deleteMode), root: mediaDir },
+            )
+          } catch (e) {
+            log?.(`看片回收失败 ${bvid}：${e?.message || e}（文件保留在 ${r.video}）`)
+          }
         }
       }
       return {
