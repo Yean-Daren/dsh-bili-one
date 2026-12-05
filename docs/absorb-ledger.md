@@ -34,7 +34,7 @@
 ### 补账 4 仓（2026-12-05 M4-②）
 | 仓 | 状态 | 理由 |
 | --- | --- | --- |
-| dsh-bili-pond | 同源分支，部分吸收 | lib/ 6 同名文件全 DIFF（history 383/135、mcp 119/275、login 103/176、state 151/198）；uvfetch.mjs 我们删过 pond 原样在（候选池等价已覆盖）；asr.py/likes.mjs/verify.mjs 待 M4-③④ 矩阵判定；血统关系此前未记 |
+| dsh-bili-pond | 同源分支，部分吸收 | lib/ 6 同名文件全 DIFF（history 383/135、mcp 119/275、login 103/176、state 151/198）；uvfetch.mjs 我们删过 pond 原样在（候选池等价已覆盖）；asr.py/likes.mjs/verify.mjs 已判，见下 §M4 裁决（2026-12-05 段）；血统关系此前未记 |
 | dsh-bili-whale-upstream | 降级不搬 | whale 的上游模板仓，能力面被 dsh-bili-whale 覆盖（已吸收行），无独立实现可搬 |
 | dsh-nuko-bilibili-mcp | 降级不搬 | nuko 系 MCP 桥，bili-one Python MCP 桥（lib/mcp.mjs）已覆盖同能力面；桥实现两套并存=路径并行，主人最恨 |
 | dsh-openbiliclaw | 降级不搬 | 抓手类工具（CLI 语义），与 box 工具面重叠，无独有能力 |
