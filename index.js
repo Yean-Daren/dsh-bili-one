@@ -35,7 +35,7 @@ try {
   hostDeps = { z: undefined, defineTool: undefined, notes: [`loadHostDeps 失败：${e?.message ?? e}`] }
 }
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
@@ -1858,6 +1858,35 @@ function applyInner(ctx, config) {
 
   /* /me 5min 缓存（routes 内 GET /me 用；double-wipe 补回端点配套） */
   const meCache = { at: 0, data: null }
+  /* deps 体检（M2 融合刀：probe 注入式思想对照 watch lib/doctor.mjs DOCTOR_IDS，四项 probe+写探测+10min 缓存） */
+  let depsCache = null
+  let depsCacheAt = 0
+  function depsSummary() {
+    if (depsCache && Date.now() - depsCacheAt < 600_000) return depsCache
+    const probe = (bin, args) => {
+      try { const r = spawnSync(bin, args, { timeout: 8000, encoding: 'utf8' }); return r.status === 0 } catch { return false }
+    }
+    const items = [
+      { name: 'python', ok: probe(cfg.pythonPath || 'python', ['-V']), hint: 'bili_setup 一键装依赖' },
+      { name: 'yt-dlp', ok: probe(cfg.ytdlpPath || 'yt-dlp', ['--version']), hint: 'fallback 视频源' },
+      { name: 'ffmpeg', ok: probe('ffmpeg', ['-version']), hint: '封面代理/抽帧' },
+      { name: 'ffprobe', ok: probe('ffprobe', ['-version']), hint: '媒体探测' },
+    ]
+    let writeOk = false
+    try {
+      const probeFile = join(CRED_BASE, '.write-probe')
+      writeFileSync(probeFile, String(Date.now()))
+      unlinkSync(probeFile)
+      writeOk = true
+    } catch {}
+    items.push({ name: '数据目录', ok: writeOk, hint: '凭证/手账落盘' })
+    const bad = items.filter((x) => !x.ok).map((x) => x.name)
+    const out = { status: bad.length === 0 ? 'ok' : 'degraded', text: bad.length === 0 ? '依赖齐全' : `缺：${bad.join('、')}`, items, checkedAt: new Date().toISOString() }
+    depsCache = out
+    depsCacheAt = Date.now()
+    return out
+  }
+
   const routes = {
     // 「刷过的视频」历史栏目数据源（吸收自 bili-scroll 的 /api/bili-duty/watched，v0.2.2 找回）
     'GET /history': route('GET', '/history', async (body, q) => {
@@ -1914,6 +1943,7 @@ function applyInner(ctx, config) {
         lastTopBvid: state.lastTopBvid || '',
         loggedIn: Boolean(cred),
         credMissing: cred ? missingCredFields(cred) : null,
+        deps: depsSummary(),
         traffic: traffic.status(),
         api: api.status(),
         tickAlive: Boolean(tickTimer),
@@ -1967,7 +1997,7 @@ function applyInner(ctx, config) {
        未登录返回 ok:true+loggedIn:false（前端 useBiliMe 走「未登录」态而非 err 分支），credMissing 顺带展示完整度 */
     'GET /me': route('GET', '/me', async () => {
       const cred = readCred()
-      if (!cred) return { ok: true, loggedIn: false, credMissing: null }
+      if (!cred) return { ok: true, loggedIn: false, credMissing: null, deps: depsSummary() }
       if (meCache.data && Date.now() - meCache.at < 5 * 60_000) return { ok: true, ...meCache.data }
       const d = await api.rawGet('https://api.bilibili.com/x/web-interface/nav', {}, cred, false)
       const out = {

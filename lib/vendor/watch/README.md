@@ -7,5 +7,10 @@
 
 | 文件 | 行数 | 导出 | 依赖 | bili-one 消费方 |
 | --- | --- | --- | --- | --- |
+| consts.mjs | watch | M2 | 84 | 清洗常量+bv 正则+卷根+删除模式枚举（LOCKS/KEYS/RECYCLE 依赖） | bili-one 未做（等价缺位，原样搬迁） |
+| platform.mjs | watch | M2 | 116 | 平台探测/路径工具（locks 依赖闭包） | 原样搬迁 |
+| locks.mjs | watch | M2 | 345 | 跨进程文件锁（8 导出，依赖 consts+platform） | 原样搬迁，接线程面待 M3 |
+| keys.mjs | watch | M2 | 204 | 智能文件名清洗/去重键（7 导出，依赖 consts） | 原样搬迁 |
+| recycle.mjs | watch | M2 | 245 | 回收站式删除（11 导出 DELETE_MODES，依赖 exec+platform） | 原样搬迁，删除路径接线待 M3 |
 | exec.mjs | 22 | runExecFileSync/runSpawn | node:child_process | 待接（候选：lib/media.mjs 的 spawn 落点收敛） |
 | scene-hsv.mjs | 163 | rgbToHsv/hsvGridHistogram/hsvFrameDistance/HSV_CHUNK_SEC/hsvSceneTimes | 无（纯函数） | 待接（候选：bili_debrief 场景切分 out.scenes） |
