@@ -32,3 +32,11 @@ watch lib 36 模块逐个 grep 对照 bili-one lib 31 文件，三分判定：
 - **融合（1）**：doctor.mjs DOCTOR_IDS 七项 probe 注入式设计 → depsSummary() 重建（四 probe+写探测+10min 缓存，asr/model 两项不适用砍掉）；index.js /status 两分支加 deps 字段接回 client.js bo-deps 横条。
 
 冒烟：M2_OK（cleanKey/bvOf/normalizeDeleteMode/volumeRoot/platform）+PROBE 全 true。教训：冒烟前先 grep ^export 真名（deletePath 编造被 SyntaxError 拦截，真名 deletePaths/normalizeDeleteMode）。
+
+
+## M3 接线（2026-12-05，P19c 后）
+
+- lib/watch.mjs 三刀：import spawn→runSpawn（vendor/watch/exec.mjs 唯一执行落点，run() 业务包装保留）+ stamp→cleanKey（vendor/watch/keys.mjs）。校验 CHECK_OK+IMPORT_OK(6)+CLEANKEY_OK。
+- [D] 终态自解释：**[D] = media(待主人裁决) + locks/recycle/scene-hsv(M3 剩余) + keys 已接线消零**；locks/recycle 不接的理由=bili-one 子代理单轮串行无并发下载场景（locks）+缓存回收属功能新增需主人拍板（recycle）；scene-hsv 依赖 media 帧来源。**若主人裁决保留 watch 归档 media 且批准回收功能后，[D] 应归零；届时非 0 即为回归。**
+- NODE_OPTIONS 教训（复核方告知）：DSH --inspect=9230 经 NODE_OPTIONS 继承子进程，所有 node 子进程撞 9230 噪音 stderr；干净跑法 `NODE_OPTIONS= node ...`。不影响结果。
+- 输出纪律（go test 事件修正）：「原样输出」一律=本次新生成文件直接投递，附生成命令+文件路径+md5；禁从旧文件/记忆拼装。
