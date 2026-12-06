@@ -122,117 +122,6 @@ window.__ModuleLoader__.load({
 
     const inject = ["slots", "layout"];
     const NS = "bili-one";
-    const textOf = (locale, key, fallback) => {
-      try { const v = locale && locale.t && locale.t(NS, key); if (v) return v; } catch (e) {}
-      return fallback;
-    };
-    const ZH_FIELDS = {
-  "autoEnabled": { label: "到谷时自动刷", hint: "关了就只能手动派轮" },
-  "perDay": { label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
-  "dailyBudget": { label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
-  "interests": { label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
-  "minViews": { label: "播放量下限", hint: "低于这个播放量的视频跳过（0=不限）" },
-  "candMinViews": { label: "候选池入池门槛", hint: "被动沉淀候选条的最低播放量（默认 10000）" },
-  "minAgeDays": { label: "最旧可挑天数", hint: "只挑最近 N 天内发布的（0=不限）" },
-  "autoComment": { label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
-  "mentionName": { label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
-  "commentPerRound": { label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
-  "tripleMode": { label: "三连模式", hint: "off=不三连；写回开关在下面单独控制" },
-  "tripleCoin": { label: "投币枚数", hint: "1 或 2（B 站上限 2）" },
-  "enableLikeWrites": { label: "允许点赞写回", hint: "关闭时点赞只记账不真写（写闸三开关之一）" },
-  "enableFavoriteWrites": { label: "允许收藏写回", hint: "关闭时收藏只记账不真写" },
-  "enableCoinWrites": { label: "允许投币写回", hint: "关闭时投币只记账不真写" },
-  "dmMode": { label: "私信模式", hint: "off=不收不发；only=只发；both=收发都开" },
-  "dmUid": { label: "私信对象 mid", hint: "0=发给登录账号自己；填谁的 mid 就发给谁" },
-  "inboxOn": { label: "守护 @ 回复", hint: "有人 @/回复时按下面的节奏补回应" },
-  "inboxOnceOnly": { label: "每条只回一次", hint: "同一条提醒不重复追问" },
-  "inboxMaxRemind": { label: "最多提醒几次", hint: "单条提醒的补唤上限" },
-  "inboxPerDay": { label: "每天回应上限", hint: "一天最多补几次 @ 回应" },
-  "dynamicOn": { label: "允许自发动态", hint: "浏览后有值得公开分享的感想时发布" },
-  "dynamicPerDay": { label: "每天动态上限", hint: "一天最多发几条" },
-  "dynamicGapMin": { label: "两条间隔（分钟）", hint: "防止连发刷屏" },
-  "shareOn": { label: "分享前先给你过目", hint: "开启后动态先私信给你确认再发（whale share 前置检查降级版）" },
-  "shareTimes": { label: "确认等待（分钟）", hint: "超过这个时间没等到确认就先不发" },
-  "shareGroups": { label: "确认提示词", hint: "私信里问你的那句话" },
-  "memoryOn": { label: "记忆沉淀", hint: "把刷过的东西记进手账（note/memory）" },
-  "memoryRefreshMin": { label: "记忆刷新间隔（分钟）", hint: "多久整理一次候选池" },
-  "diaryOn": { label: "写刷站日记", hint: "每天一份浏览小结" },
-  "diaryPrivateOn": { label: "日记含私密内容", hint: "关闭后日记只写公开浏览的部分" },
-  "humanityOn": { label: "人味处理", hint: "发出去的评论/动态先过人味改写（humanism 血统）" },
-  "ownerName": { label: "主人称呼", hint: "它怎么称呼你（写进日记与消息）" },
-  "watchOn": { label: "随叫随到总开关", hint: "值班轮守着这个会话" },
-  "watchDm": { label: "盯私信", hint: "新私信当作唤醒词" },
-  "watchAt": { label: "盯 @", hint: "被 @ 当作唤醒词" },
-  "watchInterval": { label: "值班轮询（秒）", hint: "多久看一次有没有人叫" },
-  "pythonPath": { label: "python 路径", hint: "留空用 PATH 里的；跑 MCP 桥用的" },
-  "ytdlpPath": { label: "yt-dlp 路径", hint: "留空用 PATH 里的；下片源用的" },
-  "dataDir": { label: "数据目录", hint: "凭据/候选池/日志的存放地；留空用默认" },
-  "workspace": { label: "「看过的视频」限定工作区", hint: "填工作区路径后只有该工作区的会话显示刷站 tab；留空不限制（scroll index.js:3010 同款）" },
-  "subProvider": { label: "子代理 provider", hint: "派轮扫描用的模型商；留空跟宿主走" },
-  "subModel": { label: "子代理 model", hint: "派轮扫描用的模型 id" },
-  "maxMediaSeconds": { label: "看片预算（秒）", hint: "0=不限；单次派活看视频的总秒数上限（humanism maxMediaSeconds）" },
-  "maxReadTokens": { label: "读稿预算（token）", hint: "单次派活读字幕/简介的 token 上限" },
-  "watchFrames": { label: "抽帧数", hint: "看视频时抽几帧画面（默认 8）" },
-  "watchDetail": { label: "看片画质", hint: "low 省钱 / med 均衡 / high 认字" },
-  "reportLevel": { label: "战报详略", hint: "full=全量 / brief=只报重点 / off=不报" },
-  "notifyType": { label: "通知方式", hint: "off=不推；webhook=推到网址；command=跑本地命令" },
-  "notifyUrl": { label: "webhook 地址", hint: "notifyType=webhook 时用" },
-  "notifyCmd": { label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
-    };
-    const EN_FIELDS = {
-  "autoEnabled": { label: "Auto-surf in valley hours", hint: "Off = manual rounds only" },
-  "perDay": { label: "Max rounds per day", hint: "0 = no auto-surf (manual still works)" },
-  "dailyBudget": { label: "Daily write budget", hint: "Gate for writes (comments/likes)" },
-  "interests": { label: "Interest topics", hint: "Comma-separated; subagent prefers these when picking" },
-  "minViews": { label: "Min views", hint: "Skip videos below this view count (0 = no limit)" },
-  "candMinViews": { label: "Candidate pool threshold", hint: "Min views for passive candidate entries (default 10000)" },
-  "minAgeDays": { label: "Max age (days)", hint: "Only pick videos published within N days (0 = no limit)" },
-  "autoComment": { label: "Allow auto comments", hint: "Off by default - it self-censors, but the switch is yours" },
-  "mentionName": { label: "Comment signature", hint: "Name used to sign auto comments (also identifies you in @-replies)" },
-  "commentPerRound": { label: "Comments per round", hint: "Max comments in one round" },
-  "tripleMode": { label: "Triple-action mode", hint: "off = disabled; write-back switches below control writes" },
-  "tripleCoin": { label: "Coins per triple", hint: "1 or 2 (Bilibili caps at 2)" },
-  "enableLikeWrites": { label: "Allow like writes", hint: "When off, likes are logged only (one of three write gates)" },
-  "enableFavoriteWrites": { label: "Allow favorite writes", hint: "When off, favorites are logged only" },
-  "enableCoinWrites": { label: "Allow coin writes", hint: "When off, coins are logged only" },
-  "dmMode": { label: "DM mode", hint: "off = none; only = send only; both = send and receive" },
-  "dmUid": { label: "DM target mid", hint: "0 = the logged-in account itself; otherwise send to that mid" },
-  "inboxOn": { label: "Watch @ replies", hint: "Respond to @/replies on the schedule below" },
-  "inboxOnceOnly": { label: "Reply once per item", hint: "No repeated follow-ups for the same reminder" },
-  "inboxMaxRemind": { label: "Max reminders", hint: "Follow-up cap per reminder" },
-  "inboxPerDay": { label: "Daily response cap", hint: "Max @ responses per day" },
-  "dynamicOn": { label: "Allow spontaneous posts", hint: "Publish when a browse yields something worth sharing" },
-  "dynamicPerDay": { label: "Posts per day", hint: "Max posts per day" },
-  "dynamicGapMin": { label: "Min gap (minutes)", hint: "Prevents burst posting" },
-  "shareOn": { label: "Show you before sharing", hint: "DM you for confirmation first (whale share pre-check, adapted)" },
-  "shareTimes": { label: "Confirm wait (minutes)", hint: "Skip posting if no confirmation within this time" },
-  "shareGroups": { label: "Confirmation prompt", hint: "The question it DMs you" },
-  "memoryOn": { label: "Memory capture", hint: "Log browsed items into notes (note/memory)" },
-  "memoryRefreshMin": { label: "Memory refresh (minutes)", hint: "How often to tidy the candidate pool" },
-  "diaryOn": { label: "Write surf diary", hint: "One browsing summary per day" },
-  "diaryPrivateOn": { label: "Diary includes private", hint: "Off = diary covers public browsing only" },
-  "humanityOn": { label: "Humanize pass", hint: "Route comments/posts through humanize rewrite (humanism lineage)" },
-  "ownerName": { label: "Owner name", hint: "What it calls you (used in diary and messages)" },
-  "watchOn": { label: "On-call master switch", hint: "Duty loop watches this session" },
-  "watchDm": { label: "Watch DMs", hint: "New DM acts as a wake word" },
-  "watchAt": { label: "Watch @", hint: "Being @-mentioned acts as a wake word" },
-  "watchInterval": { label: "Duty poll (seconds)", hint: "How often to check for calls" },
-  "pythonPath": { label: "python path", hint: "Empty = PATH; used by the MCP bridge" },
-  "ytdlpPath": { label: "yt-dlp path", hint: "Empty = PATH; used for video sources" },
-  "dataDir": { label: "Data directory", hint: "Where credentials/candidates/logs live; empty = default" },
-  "workspace": { label: "'Watched' workspace filter", hint: "Set a workspace path so only that workspace shows the surf tab; empty = unrestricted (scroll index.js:3010)" },
-  "subProvider": { label: "Subagent provider", hint: "LLM provider for scan rounds; empty = follow host" },
-  "subModel": { label: "Subagent model", hint: "Model id for scan rounds" },
-  "maxMediaSeconds": { label: "Media budget (sec)", hint: "0 = no limit; total seconds of video per round (humanism)" },
-  "maxReadTokens": { label: "Read budget (token)", hint: "Token cap for subtitles/descriptions per round" },
-  "watchFrames": { label: "Frames per video", hint: "How many frames to sample (default 8)" },
-  "watchDetail": { label: "Video quality", hint: "low = cheap / med = balanced / high = readable text" },
-  "reportLevel": { label: "Report detail", hint: "full = everything / brief = highlights / off = silent" },
-  "notifyType": { label: "Notify via", hint: "off = none; webhook = POST to URL; command = run local command" },
-  "notifyUrl": { label: "Webhook URL", hint: "Used when notifyType = webhook" },
-  "notifyCmd": { label: "Notify command", hint: "Used when notifyType = command (runs on notify)" },
-    };
-
 
     async function api(method, path, body) {
       const res = await fetch(API + path, {
@@ -273,7 +162,7 @@ window.__ModuleLoader__.load({
         "label",
         { className: "bo-switch", style: { display: "inline-flex", alignItems: "center", gap: 8, cursor: disabled ? "default" : "pointer" } },
         h("input", { type: "checkbox", role: "switch", "aria-checked": Boolean(on), checked: Boolean(on), disabled: Boolean(disabled), onChange: (e) => onChange(e.target.checked), style: { accentColor: "var(--dsw-alias-brand-primary)", width: 16, height: 16, margin: 0 } }),
-h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "开") : textOf(ctx.locale, "ui.sw.off", "关")),
+        h("span", { style: { fontSize: 12.5 } }, on ? "开" : "关"),
       );
     }
     function Row({ label, hint, control }) {
@@ -291,57 +180,57 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
     const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
-      { group: "刷站", kind: "switch", path: ["autoEnabled"], key: "f.autoEnabled", label: "到谷时自动刷", hint: "关了就只能手动派轮" },
-      { group: "刷站", kind: "number", path: ["perDay"], key: "f.perDay", label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
-      { group: "互动闸", kind: "number", path: ["dailyBudget"], key: "f.dailyBudget", label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
-      { group: "挑片", kind: "text", path: ["interests"], key: "f.interests", label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
-      { group: "挑片", kind: "number", path: ["minViews"], key: "f.minViews", label: "播放量下限", hint: "低于这个播放量的视频跳过（0=不限）" },
-      { group: "挑片", kind: "number", path: ["candMinViews"], key: "f.candMinViews", label: "候选池入池门槛", hint: "被动沉淀候选条的最低播放量（默认 10000）" },
-      { group: "挑片", kind: "number", path: ["minAgeDays"], key: "f.minAgeDays", label: "最旧可挑天数", hint: "只挑最近 N 天内发布的（0=不限）" },
-      { group: "互动闸", kind: "switch", path: ["autoComment"], key: "f.autoComment", label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
-      { group: "互动闸", kind: "text", path: ["mentionName"], key: "f.mentionName", label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
-      { group: "互动闸", kind: "number", path: ["commentPerRound"], key: "f.commentPerRound", label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
-      { group: "互动闸", kind: "select", path: ["tripleMode"], key: "f.tripleMode", label: "三连模式", hint: "off=不三连；写回开关在下面单独控制", options: ["off", "like", "coin", "fav", "like_fav", "triple"] },
-      { group: "互动闸", kind: "number", path: ["tripleCoin"], key: "f.tripleCoin", label: "投币枚数", hint: "1 或 2（B 站上限 2）" },
-      { group: "互动闸", kind: "switch", path: ["enableLikeWrites"], key: "f.enableLikeWrites", label: "允许点赞写回", hint: "关闭时点赞只记账不真写（写闸三开关之一）" },
-      { group: "互动闸", kind: "switch", path: ["enableFavoriteWrites"], key: "f.enableFavoriteWrites", label: "允许收藏写回", hint: "关闭时收藏只记账不真写" },
-      { group: "互动闸", kind: "switch", path: ["enableCoinWrites"], key: "f.enableCoinWrites", label: "允许投币写回", hint: "关闭时投币只记账不真写" },
-      { group: "私信与@", kind: "select", path: ["dmMode"], key: "f.dmMode", label: "私信模式", hint: "off=不收不发；only=只发；both=收发都开", options: ["off", "only", "both"] },
-      { group: "私信与@", kind: "number", path: ["dmUid"], key: "f.dmUid", label: "私信对象 mid", hint: "0=发给登录账号自己；填谁的 mid 就发给谁" },
-      { group: "私信与@", kind: "switch", path: ["inboxOn"], key: "f.inboxOn", label: "守护 @ 回复", hint: "有人 @/回复时按下面的节奏补回应" },
-      { group: "私信与@", kind: "switch", path: ["inboxOnceOnly"], key: "f.inboxOnceOnly", label: "每条只回一次", hint: "同一条提醒不重复追问" },
-      { group: "私信与@", kind: "number", path: ["inboxMaxRemind"], key: "f.inboxMaxRemind", label: "最多提醒几次", hint: "单条提醒的补唤上限" },
-      { group: "私信与@", kind: "number", path: ["inboxPerDay"], key: "f.inboxPerDay", label: "每天回应上限", hint: "一天最多补几次 @ 回应" },
-      { group: "动态分享", kind: "switch", path: ["dynamicOn"], key: "f.dynamicOn", label: "允许自发动态", hint: "浏览后有值得公开分享的感想时发布" },
-      { group: "动态分享", kind: "number", path: ["dynamicPerDay"], key: "f.dynamicPerDay", label: "每天动态上限", hint: "一天最多发几条" },
-      { group: "动态分享", kind: "number", path: ["dynamicGapMin"], key: "f.dynamicGapMin", label: "两条间隔（分钟）", hint: "防止连发刷屏" },
-      { group: "动态分享", kind: "switch", path: ["shareOn"], key: "f.shareOn", label: "分享前先给你过目", hint: "开启后动态先私信给你确认再发（whale share 前置检查降级版）" },
-      { group: "动态分享", kind: "number", path: ["shareTimes"], key: "f.shareTimes", label: "确认等待（分钟）", hint: "超过这个时间没等到确认就先不发" },
-      { group: "动态分享", kind: "text", path: ["shareGroups"], key: "f.shareGroups", label: "确认提示词", hint: "私信里问你的那句话" },
-      { group: "记忆日记", kind: "switch", path: ["memoryOn"], key: "f.memoryOn", label: "记忆沉淀", hint: "把刷过的东西记进手账（note/memory）" },
-      { group: "记忆日记", kind: "number", path: ["memoryRefreshMin"], key: "f.memoryRefreshMin", label: "记忆刷新间隔（分钟）", hint: "多久整理一次候选池" },
-      { group: "记忆日记", kind: "switch", path: ["diaryOn"], key: "f.diaryOn", label: "写刷站日记", hint: "每天一份浏览小结" },
-      { group: "记忆日记", kind: "switch", path: ["diaryPrivateOn"], key: "f.diaryPrivateOn", label: "日记含私密内容", hint: "关闭后日记只写公开浏览的部分" },
-      { group: "记忆日记", kind: "switch", path: ["humanityOn"], key: "f.humanityOn", label: "人味处理", hint: "发出去的评论/动态先过人味改写（humanism 血统）" },
-      { group: "记忆日记", kind: "text", path: ["ownerName"], key: "f.ownerName", label: "主人称呼", hint: "它怎么称呼你（写进日记与消息）" },
-      { group: "随叫随到", kind: "switch", path: ["watchOn"], key: "f.watchOn", label: "随叫随到总开关", hint: "值班轮守着这个会话" },
-      { group: "随叫随到", kind: "switch", path: ["watchDm"], key: "f.watchDm", label: "盯私信", hint: "新私信当作唤醒词" },
-      { group: "随叫随到", kind: "switch", path: ["watchAt"], key: "f.watchAt", label: "盯 @", hint: "被 @ 当作唤醒词" },
-      { group: "随叫随到", kind: "number", path: ["watchInterval"], key: "f.watchInterval", label: "值班轮询（秒）", hint: "多久看一次有没有人叫" },
-      { group: "运行环境", kind: "text", path: ["pythonPath"], key: "f.pythonPath", label: "python 路径", hint: "留空用 PATH 里的；跑 MCP 桥用的" },
-      { group: "运行环境", kind: "text", path: ["ytdlpPath"], key: "f.ytdlpPath", label: "yt-dlp 路径", hint: "留空用 PATH 里的；下片源用的" },
-      { group: "运行环境", kind: "text", path: ["dataDir"], key: "f.dataDir", label: "数据目录", hint: "凭据/候选池/日志的存放地；留空用默认" },
-      { group: "运行环境", kind: "text", path: ["workspace"], key: "f.workspace", label: "「看过的视频」限定工作区", hint: "填工作区路径后只有该工作区的会话显示刷站 tab；留空不限制（scroll index.js:3010 同款）" },
-      { group: "运行环境", kind: "text", path: ["subProvider"], key: "f.subProvider", label: "子代理 provider", hint: "派轮扫描用的模型商；留空跟宿主走" },
-      { group: "运行环境", kind: "text", path: ["subModel"], key: "f.subModel", label: "子代理 model", hint: "派轮扫描用的模型 id" },
-      { group: "运行环境", kind: "number", path: ["maxMediaSeconds"], key: "f.maxMediaSeconds", label: "看片预算（秒）", hint: "0=不限；单次派活看视频的总秒数上限（humanism maxMediaSeconds）" },
-      { group: "运行环境", kind: "number", path: ["maxReadTokens"], key: "f.maxReadTokens", label: "读稿预算（token）", hint: "单次派活读字幕/简介的 token 上限" },
-      { group: "运行环境", kind: "number", path: ["watchFrames"], key: "f.watchFrames", label: "抽帧数", hint: "看视频时抽几帧画面（默认 8）" },
-      { group: "运行环境", kind: "select", path: ["watchDetail"], key: "f.watchDetail", label: "看片画质", hint: "low 省钱 / med 均衡 / high 认字", options: ["low", "med", "high"] },
-      { group: "运行环境", kind: "select", path: ["reportLevel"], key: "f.reportLevel", label: "战报详略", hint: "full=全量 / brief=只报重点 / off=不报", options: ["full", "brief", "off"] },
-      { group: "通知", kind: "select", path: ["notifyType"], key: "f.notifyType", label: "通知方式", hint: "off=不推；webhook=推到网址；command=跑本地命令", options: ["off", "webhook", "command"] },
-      { group: "通知", kind: "text", path: ["notifyUrl"], key: "f.notifyUrl", label: "webhook 地址", hint: "notifyType=webhook 时用" },
-      { group: "通知", kind: "text", path: ["notifyCmd"], key: "f.notifyCmd", label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
+      { group: "刷站", kind: "switch", path: ["autoEnabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
+      { group: "刷站", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
+      { group: "互动闸", kind: "number", path: ["dailyBudget"], label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
+      { group: "挑片", kind: "text", path: ["interests"], label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
+      { group: "挑片", kind: "number", path: ["minViews"], label: "播放量下限", hint: "低于这个播放量的视频跳过（0=不限）" },
+      { group: "挑片", kind: "number", path: ["candMinViews"], label: "候选池入池门槛", hint: "被动沉淀候选条的最低播放量（默认 10000）" },
+      { group: "挑片", kind: "number", path: ["minAgeDays"], label: "最旧可挑天数", hint: "只挑最近 N 天内发布的（0=不限）" },
+      { group: "互动闸", kind: "switch", path: ["autoComment"], label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
+      { group: "互动闸", kind: "text", path: ["mentionName"], label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
+      { group: "互动闸", kind: "number", path: ["commentPerRound"], label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
+      { group: "互动闸", kind: "select", path: ["tripleMode"], label: "三连模式", hint: "off=不三连；写回开关在下面单独控制", options: ["off", "like", "coin", "fav", "like_fav", "triple"] },
+      { group: "互动闸", kind: "number", path: ["tripleCoin"], label: "投币枚数", hint: "1 或 2（B 站上限 2）" },
+      { group: "互动闸", kind: "switch", path: ["enableLikeWrites"], label: "允许点赞写回", hint: "关闭时点赞只记账不真写（写闸三开关之一）" },
+      { group: "互动闸", kind: "switch", path: ["enableFavoriteWrites"], label: "允许收藏写回", hint: "关闭时收藏只记账不真写" },
+      { group: "互动闸", kind: "switch", path: ["enableCoinWrites"], label: "允许投币写回", hint: "关闭时投币只记账不真写" },
+      { group: "私信与@", kind: "select", path: ["dmMode"], label: "私信模式", hint: "off=不收不发；only=只发；both=收发都开", options: ["off", "only", "both"] },
+      { group: "私信与@", kind: "number", path: ["dmUid"], label: "私信对象 mid", hint: "0=发给登录账号自己；填谁的 mid 就发给谁" },
+      { group: "私信与@", kind: "switch", path: ["inboxOn"], label: "守护 @ 回复", hint: "有人 @/回复时按下面的节奏补回应" },
+      { group: "私信与@", kind: "switch", path: ["inboxOnceOnly"], label: "每条只回一次", hint: "同一条提醒不重复追问" },
+      { group: "私信与@", kind: "number", path: ["inboxMaxRemind"], label: "最多提醒几次", hint: "单条提醒的补唤上限" },
+      { group: "私信与@", kind: "number", path: ["inboxPerDay"], label: "每天回应上限", hint: "一天最多补几次 @ 回应" },
+      { group: "动态分享", kind: "switch", path: ["dynamicOn"], label: "允许自发动态", hint: "浏览后有值得公开分享的感想时发布" },
+      { group: "动态分享", kind: "number", path: ["dynamicPerDay"], label: "每天动态上限", hint: "一天最多发几条" },
+      { group: "动态分享", kind: "number", path: ["dynamicGapMin"], label: "两条间隔（分钟）", hint: "防止连发刷屏" },
+      { group: "动态分享", kind: "switch", path: ["shareOn"], label: "分享前先给你过目", hint: "开启后动态先私信给你确认再发（whale share 前置检查降级版）" },
+      { group: "动态分享", kind: "number", path: ["shareTimes"], label: "确认等待（分钟）", hint: "超过这个时间没等到确认就先不发" },
+      { group: "动态分享", kind: "text", path: ["shareGroups"], label: "确认提示词", hint: "私信里问你的那句话" },
+      { group: "记忆日记", kind: "switch", path: ["memoryOn"], label: "记忆沉淀", hint: "把刷过的东西记进手账（note/memory）" },
+      { group: "记忆日记", kind: "number", path: ["memoryRefreshMin"], label: "记忆刷新间隔（分钟）", hint: "多久整理一次候选池" },
+      { group: "记忆日记", kind: "switch", path: ["diaryOn"], label: "写刷站日记", hint: "每天一份浏览小结" },
+      { group: "记忆日记", kind: "switch", path: ["diaryPrivateOn"], label: "日记含私密内容", hint: "关闭后日记只写公开浏览的部分" },
+      { group: "记忆日记", kind: "switch", path: ["humanityOn"], label: "人味处理", hint: "发出去的评论/动态先过人味改写（humanism 血统）" },
+      { group: "记忆日记", kind: "text", path: ["ownerName"], label: "主人称呼", hint: "它怎么称呼你（写进日记与消息）" },
+      { group: "随叫随到", kind: "switch", path: ["watchOn"], label: "随叫随到总开关", hint: "值班轮守着这个会话" },
+      { group: "随叫随到", kind: "switch", path: ["watchDm"], label: "盯私信", hint: "新私信当作唤醒词" },
+      { group: "随叫随到", kind: "switch", path: ["watchAt"], label: "盯 @", hint: "被 @ 当作唤醒词" },
+      { group: "随叫随到", kind: "number", path: ["watchInterval"], label: "值班轮询（秒）", hint: "多久看一次有没有人叫" },
+      { group: "运行环境", kind: "text", path: ["pythonPath"], label: "python 路径", hint: "留空用 PATH 里的；跑 MCP 桥用的" },
+      { group: "运行环境", kind: "text", path: ["ytdlpPath"], label: "yt-dlp 路径", hint: "留空用 PATH 里的；下片源用的" },
+      { group: "运行环境", kind: "text", path: ["dataDir"], label: "数据目录", hint: "凭据/候选池/日志的存放地；留空用默认" },
+      { group: "运行环境", kind: "text", path: ["workspace"], label: "「看过的视频」限定工作区", hint: "填工作区路径后只有该工作区的会话显示刷站 tab；留空不限制（scroll index.js:3010 同款）" },
+      { group: "运行环境", kind: "text", path: ["subProvider"], label: "子代理 provider", hint: "派轮扫描用的模型商；留空跟宿主走" },
+      { group: "运行环境", kind: "text", path: ["subModel"], label: "子代理 model", hint: "派轮扫描用的模型 id" },
+      { group: "运行环境", kind: "number", path: ["maxMediaSeconds"], label: "看片预算（秒）", hint: "0=不限；单次派活看视频的总秒数上限（humanism maxMediaSeconds）" },
+      { group: "运行环境", kind: "number", path: ["maxReadTokens"], label: "读稿预算（token）", hint: "单次派活读字幕/简介的 token 上限" },
+      { group: "运行环境", kind: "number", path: ["watchFrames"], label: "抽帧数", hint: "看视频时抽几帧画面（默认 8）" },
+      { group: "运行环境", kind: "select", path: ["watchDetail"], label: "看片画质", hint: "low 省钱 / med 均衡 / high 认字", options: ["low", "med", "high"] },
+      { group: "运行环境", kind: "select", path: ["reportLevel"], label: "战报详略", hint: "full=全量 / brief=只报重点 / off=不报", options: ["full", "brief", "off"] },
+      { group: "通知", kind: "select", path: ["notifyType"], label: "通知方式", hint: "off=不推；webhook=推到网址；command=跑本地命令", options: ["off", "webhook", "command"] },
+      { group: "通知", kind: "text", path: ["notifyUrl"], label: "webhook 地址", hint: "notifyType=webhook 时用" },
+      { group: "通知", kind: "text", path: ["notifyCmd"], label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
     ];
 
     /* ── 谷时段只读展示（scroll client.js:176 win 只读语义：编辑交给 DSH 原生设置页，插件面板不做增删编辑器） ── */
@@ -358,7 +247,7 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
           h(
             "div",
             { key: (w && w.label) || "row-" + i, className: "bo-row" },
-            h("span", { className: "bo-label" }, w.label || (textOf(ctx.locale, "ui.win.slot", "时段 ") + (i + 1))),
+            h("span", { className: "bo-label" }, w.label || ("时段 " + (i + 1))),
             h("span", { className: "bo-note" }, (w.start || "12:00") + " 到 " + (w.end || "14:00")),
             h("span", { className: w.off === true ? "bo-wtag bo-wtag-off" : "bo-wtag bo-wtag-on" }, w.off === true ? "停用" : "启用"),
           ),
@@ -582,7 +471,7 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
         const opts = f.options || [];
         return h(
           "select",
-          { className: "bo-input", value: String(v), onChange: (e) => set(f.path, e.target.value), disabled: !!f.readOnly, "aria-label": textOf(ctx.locale, f.key + ".label", f.label) },
+          { className: "bo-input", value: String(v), onChange: (e) => set(f.path, e.target.value), disabled: !!f.readOnly, "aria-label": f.label },
           opts.map((o) => h("option", { key: o, value: o }, o)),
         );
       }
@@ -623,13 +512,13 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
           h(
             "div",
             { key: g, hidden: tab !== "daily" },
-            h("div", { className: "bo-group", style: { marginTop: 8 } }, textOf(ctx.locale, "group." + g, g)),
+            h("div", { className: "bo-group", style: { marginTop: 8 } }, g),
             h(
               "div",
               { className: "bo-rows" },
               FIELDS.filter((f) => f.group === g).map((f) => {
                 const v = getPath(cfg || {}, f.path);
-                return h(Row, { key: f.path.join("."), label: textOf(ctx.locale, f.key + ".label", f.label), hint: f.hint ? textOf(ctx.locale, f.key + ".hint", f.hint) : null, control: fieldControl({ ...f, value: v }) });
+                return h(Row, { key: f.path.join("."), label: f.label, hint: f.hint, control: fieldControl({ ...f, value: v }) });
               }),
             ),
           ),
@@ -709,10 +598,10 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
               h(
                 "div",
                 { className: "bo-actions" },
-                h("button", { className: "bo-btn", disabled: busy === "run", onClick: doRun }, busy === "run" ? textOf(ctx.locale, "ui.running", "派出中…") : textOf(ctx.locale, "ui.run", "派一轮")),
+                h("button", { className: "bo-btn", disabled: busy === "run", onClick: doRun }, busy === "run" ? "派出中…" : "派一轮"),
               ),
-              h(textOf(ctx.locale, "ui.setupHint", "div"), { className: "bo-hint", style: { marginTop: 10 } }, "装完先点「扫码登录」（账号页），再回来「派一轮」：搜到 → 读字幕 → 抽一张分镜 → 写手账，四段都通了才算真能用。"),
-              st.lastTopBvid ? h("div", { className: "bo-hint" }, `${textOf(ctx.locale, "ui.lastTop", "上一个看完的：")}${st.lastTopBvid}`) : null,
+              h("div", { className: "bo-hint", style: { marginTop: 10 } }, "装完先点「扫码登录」（账号页），再回来「派一轮」：搜到 → 读字幕 → 抽一张分镜 → 写手账，四段都通了才算真能用。"),
+              st.lastTopBvid ? h("div", { className: "bo-hint" }, `上一个看完的：${st.lastTopBvid}`) : null,
             )
           : null,
 
@@ -759,9 +648,9 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
         return () => clearInterval(t);
       }, []);
       useEffect(() => {
-        ensureView(); // 挂载即注册（scroll client.js 姿势）：先给 tab，判定不属于本插件再撤——2026-12-06 主人「刷过的视频没了」，先 drop 再问宿主的空窗是根因
+        ensureView(); // 挂载即注册：先给 tab，判定不属于本插件再撤
         const sid = String(sessionId || "");
-        // 拿不到 sessionId（槽位没给/老宿主）：照常显示
+        // 拿不到 sessionId（槽位没给/老宿主）：退回老行为——照常显示，别把 tab 弄没了
         if (!sid) { lastInScope = true; ensureView(); return undefined; }
         const hit = scopeCache.get(sid);
         if (hit && Date.now() - hit.at < SCOPE_TTL) {
@@ -860,24 +749,24 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
       const card = (it, i) => {
         const href = it.uri || (it.bvid ? "https://www.bilibili.com/video/" + it.bvid : "");
         const cover = it.pic ? "/api/bili-one/cover?u=" + encodeURIComponent(it.pic) : (it.bvid ? "/api/bili-one/cover?bv=" + it.bvid : ""); /* pic 优先: history 自带封面走代理补 Referer, view API 拒匿名不再踩 (2026-12-05 碎图根因) */
-        const meta = [String(it.badge || ""), String(it.author || ""), String(it.duration || ""), it.seen ? textOf(ctx.locale, "ui.wt.watchedAt", "看于 ") + it.seen : ""].filter(Boolean).join(" · ");
+        const meta = [String(it.badge || ""), String(it.author || ""), String(it.duration || ""), it.seen ? "看于 " + it.seen : ""].filter(Boolean).join(" · ");
         return h("a", { key: it.bvid || "idx-" + i, className: "bo-wt-card", href: href, target: "_blank", rel: "noreferrer" },
           cover ? h("img", { className: "bo-wt-cover", src: cover, alt: "", loading: "lazy" }) : h("div", { className: "bo-wt-cover bo-wt-cover-ph", "aria-hidden": "true" }),
-          h("div", { className: "bo-wt-t" }, it.title || textOf(ctx.locale, "ui.wt.noTitle", "(无标题)")),
+          h("div", { className: "bo-wt-t" }, it.title || "(无标题)"),
           meta ? h("div", { className: "bo-wt-meta" }, meta) : null,
         );
       };
 
       if (err)
-        return h("div", { className: "bo-wt-note" }, textOf(ctx.locale, "ui.wt.histErr", "历史读取："), err, " ",
-          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: () => setNonce((n) => n + 1) }, textOf(ctx.locale, "ui.wt.retry", "重试")));
-      if (rows === null) return h("div", { className: "bo-wt-note" }, textOf(ctx.locale, "ui.wt.loading", "加载中…"));
-      if (!rows.length) return h("div", { className: "bo-wt-note" }, textOf(ctx.locale, "ui.wt.empty", "div"));
+        return h("div", { className: "bo-wt-note" }, "历史读取：", err, " ",
+          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: () => setNonce((n) => n + 1) }, "重试"));
+      if (rows === null) return h("div", { className: "bo-wt-note" }, "加载中…");
+      if (!rows.length) return h("div", { className: "bo-wt-note" }, "这一类还没有记录 —— 跑一轮之后就有了");
       return h("div", { className: "bo-wt-wrap", ref: wrapRef },
-        badges.length ? h("div", { className: "bo-wt-chips", role: "tablist" }, chip(textOf(ctx.locale, "ui.wt.all", "全部"), ""), badges.slice(0, 6).map((b) => chip(b, b))) : null,
+        badges.length ? h("div", { className: "bo-wt-chips", role: "tablist" }, chip("全部", ""), badges.slice(0, 6).map((b) => chip(b, b))) : null,
         h("div", { className: "bo-wt-grid" }, shown.map(card)),
         h("div", { className: "bo-wt-pager" },
-          h("button", { className: "bo-btn2 bo-btn", disabled: !cursor || !cursor.max, onClick: () => goPage(1) }, textOf(ctx.locale, "ui.wt.next", "下一页")),
+          h("button", { className: "bo-btn2 bo-btn", disabled: !cursor || !cursor.max, onClick: () => goPage(1) }, "下一页"),
           h("button", { className: "bo-btn2 bo-btn", style: { marginLeft: 8 }, onClick: () => setNonce((n) => n + 1) }, "刷新"),
         ),
       );
@@ -926,9 +815,9 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
 
     function boDot(st) {
       if (!st) return { c: "var(--dsw-alias-label-tertiary)", t: "…" };
-      if (!st.enabled) return { c: "#e2b93b", t: textOf(ctx.locale, "ui.dot.stopped", "已停用") };
-      if (!st.loggedIn) return { c: "var(--dsw-alias-label-tertiary)", t: textOf(ctx.locale, "ui.dot.loggedOut", "未登录") };
-      return { c: "#3fae6a", t: textOf(ctx.locale, "ui.dot.running", "运行中") };
+      if (!st.enabled) return { c: "#e2b93b", t: "已停用" };
+      if (!st.loggedIn) return { c: "var(--dsw-alias-label-tertiary)", t: "未登录" };
+      return { c: "#3fae6a", t: "运行中" };
     }
 
     // 对照 dsh-bilibili-radio（client.js:2837 panellist 图标 (owner)=>MiniGlyph({size:owner?.size||16})）：
@@ -947,35 +836,28 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
     function BiliOnePage() {
       const { st, err, refresh } = useBiliStatus();
       const dot = boDot(st);
-      const [depsState, setDepsState] = useState(null);
-      useEffect(() => {
-        let alive = true;
-        // 体检惰性：/deps 单独拉，失败静默（横条只是展示，不阻塞设置页）
-        api("GET", "/deps").then((r) => { if (alive && r && r.ok) setDepsState(r); }).catch(() => {});
-        return () => { alive = false; };
-      }, []);
       const used = st ? `${st.count}/${st.perDay}` : "…";
-      const mode = st ? (st.autoMode === "off" ? textOf(ctx.locale, "ui.mode.manual", "手动") : st.autoMode === "valley" ? textOf(ctx.locale, "ui.mode.valley", "谷时") : String(st.autoMode)) : "…";
+      const mode = st ? (st.autoMode === "off" ? "手动" : st.autoMode === "valley" ? "谷时" : String(st.autoMode)) : "…";
       return h(
         "div",
         { className: "bo bo-page" },
-        h("h2", { className: "bo-title" }, textOf(ctx.locale, "ui.title", "刷B站")),
+        h("h2", { className: "bo-title" }, "刷B站"),
         h(
           "div",
           { className: "bo-status" },
           h("span", { className: "bo-dot", style: { background: dot.c } }),
           h("span", { className: "bo-status-t" }, dot.t),
-          h("span", { className: "bo-status-m" }, `${textOf(ctx.locale, "ui.today", "今日 ")}${used} · ${mode}`),
+          h("span", { className: "bo-status-m" }, `今日 ${used} · ${mode}`),
           h("span", { style: { flex: 1 } }),
-          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: refresh }, textOf(ctx.locale, "ui.refresh", "刷新")),
+          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: refresh }, "刷新"),
         ),
-        err ? h("div", { className: "bo-status-err" }, textOf(ctx.locale, "ui.statusErr", "状态读取："), err) : null,
+        err ? h("div", { className: "bo-status-err" }, "状态读取：", err) : null,
         // 依赖体检横条（whale deps() 同款：✓/✗ 一眼看完，✗ 给出修法）
-        depsState && Array.isArray(depsState.deps)
+        st && Array.isArray(st.deps)
           ? h(
               "div",
               { className: "bo-deps" },
-              depsState.deps.map((d, i) =>
+              st.deps.map((d, i) =>
                 h("span", { key: d.name || i, className: "bo-dep", "data-ok": d.ok ? "" : undefined, title: d.hint || "" },
                   (d.ok ? "✓ " : "✗ ") + d.name,
                 ),
@@ -1023,13 +905,13 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
       if (st === null || !m) return null;
       const dot = boDot(st);
       if (!wide) {
-        const railTitle = (m ? (m.name || textOf(ctx.locale, "ui.rail.account", "B站账号")) + " · " : "") + textOf(ctx.locale, "ui.rail.openPanel", "打开刷B站面板");
+        const railTitle = (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板";
         return h(
           "button",
           {
             className: "bo-rail",
             title: railTitle,
-            "aria-label": m ? textOf(ctx.locale, "ui.rail.account", "B站账号") + " " + (m.name || "") : textOf(ctx.locale, "ui.rail.open", "刷B站"),
+            "aria-label": m ? "B站账号 " + (m.name || "") : "刷B站",
             onClick: boOpenPanel,
             // 对齐 dsa-rail（sidebar-account :88-90）：32px 触达面 + radius-md + 透明底（hover 由 .bo-rail CSS 接管）
           style: { position: "relative", minWidth: "32px", height: "32px", padding: "0 6px", border: "none", borderRadius: "var(--dsw-radius-md, 8px)", background: "transparent", color: "var(--dsw-alias-label-secondary)", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" },
@@ -1058,8 +940,8 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
           "button",
           {
             className: "bo-chip",
-            title: (m ? (m.name || textOf(ctx.locale, "ui.rail.account", "B站账号")) + " · " : "") + textOf(ctx.locale, "ui.rail.openPanel", "打开刷B站面板"),
-            "aria-label": m ? textOf(ctx.locale, "ui.rail.account", "B站账号") + " " + (m.name || "") : textOf(ctx.locale, "ui.rail.open", "刷B站"),
+            title: (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板",
+            "aria-label": m ? "B站账号 " + (m.name || "") : "刷B站",
             onClick: boOpenPanel,
             // 内联兜底（:283-284 注释同款）：关键样式 class 失守时仍占满整行、与相邻卡片同密度。
             style: {
@@ -1097,83 +979,6 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
         // document.head + cleanup style.remove()。原实现把 style 挂在 BiliOnePage 组件内
         // 组件里，设置页没打开时侧栏 chip/rail 图标渲染路径上样式表不存在 → .bo-avatar 20px
         // 圆形失效、B站头像原图 500px 糊满（2026-12-04 浏览器实测抓出）。
-    const UI_ZH = {
-      "ui.sw.on": "开",
-      "ui.sw.off": "关",
-      "ui.win.slot": "时段 ",
-      "group.刷站": "刷站",
-      "group.挑片": "挑片",
-      "group.互动闸": "互动闸",
-      "group.私信与@": "私信与@",
-      "group.动态分享": "动态分享",
-      "group.记忆日记": "记忆日记",
-      "group.随叫随到": "随叫随到",
-      "group.运行环境": "运行环境",
-      "group.通知": "通知",
-      "ui.dot.stopped": "已停用",
-      "ui.dot.loggedOut": "未登录",
-      "ui.dot.running": "运行中",
-      "ui.mode.manual": "手动",
-      "ui.mode.valley": "谷时",
-      "ui.title": "刷B站",
-      "ui.today": "今日 ",
-      "ui.refresh": "刷新",
-      "ui.statusErr": "状态读取：",
-      "ui.run": "派一轮",
-      "ui.running": "派出中…",
-      "ui.lastTop": "上一个看完的：",
-      "ui.setupHint": "div",
-      "ui.wt.watchedAt": "看于 ",
-      "ui.wt.noTitle": "(无标题)",
-      "ui.wt.histErr": "历史读取：",
-      "ui.wt.retry": "重试",
-      "ui.wt.loading": "加载中…",
-      "ui.wt.empty": "div",
-      "ui.wt.all": "全部",
-      "ui.wt.next": "下一页",
-      "ui.rail.account": "B站账号",
-      "ui.rail.open": "刷B站",
-      "ui.rail.openPanel": "打开刷B站面板",
-    };
-    const UI_EN = {
-      "ui.sw.on": "On",
-      "ui.sw.off": "Off",
-      "ui.win.slot": "Window ",
-      "group.刷站": "Surfing",
-      "group.挑片": "Picking",
-      "group.互动闸": "Interaction gates",
-      "group.私信与@": "DMs & mentions",
-      "group.动态分享": "Sharing",
-      "group.记忆日记": "Memory & diary",
-      "group.随叫随到": "On-call",
-      "group.运行环境": "Runtime",
-      "group.通知": "Notifications",
-      "ui.dot.stopped": "Disabled",
-      "ui.dot.loggedOut": "Not logged in",
-      "ui.dot.running": "Running",
-      "ui.mode.manual": "Manual",
-      "ui.mode.valley": "Valley hours",
-      "ui.title": "Surf Bilibili",
-      "ui.today": "Today ",
-      "ui.refresh": "Refresh",
-      "ui.statusErr": "Status error: ",
-      "ui.run": "Run one round",
-      "ui.running": "Dispatching…",
-      "ui.lastTop": "Last watched: ",
-      "ui.setupHint": "After install, run \"Scan QR to log in\" (Account tab) first, then come back and hit \"Run one round\": search -> read subtitles -> grab a storyboard frame -> write notes. All four passing means it really works.",
-      "ui.wt.watchedAt": "Watched ",
-      "ui.wt.noTitle": "(untitled)",
-      "ui.wt.histErr": "History error: ",
-      "ui.wt.retry": "Retry",
-      "ui.wt.loading": "Loading…",
-      "ui.wt.empty": "Nothing in this filter yet - run a round first.",
-      "ui.wt.all": "All",
-      "ui.wt.next": "Next",
-      "ui.rail.account": "Bilibili account",
-      "ui.rail.open": "Surf Bilibili",
-      "ui.rail.openPanel": "Open surf panel",
-    };
-        ctx.effect(() => { try { ctx.locale.register(NS, { zh: { ...ZH_FIELDS, ...UI_ZH }, en: { ...EN_FIELDS, ...UI_EN } }); } catch (e) { try { console.warn("[bili-one] locale.register", e); } catch (_e) {} } }, "bili-one: locale");
         ctx.effect(() => {
           const style = document.createElement("style");
           style.setAttribute("data-dsh", CSS_TAG);
