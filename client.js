@@ -759,16 +759,16 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
         return () => clearInterval(t);
       }, []);
       useEffect(() => {
+        ensureView(); // 挂载即注册（scroll client.js 姿势）：先给 tab，判定不属于本插件再撤——2026-12-06 主人「刷过的视频没了」，先 drop 再问宿主的空窗是根因
         const sid = String(sessionId || "");
-        // 拿不到 sessionId（槽位没给/老宿主）：退回老行为——照常显示，别把 tab 弄没了
+        // 拿不到 sessionId（槽位没给/老宿主）：照常显示
         if (!sid) { lastInScope = true; ensureView(); return undefined; }
         const hit = scopeCache.get(sid);
         if (hit && Date.now() - hit.at < SCOPE_TTL) {
           if (hit.v) { lastInScope = true; ensureView(); } else dropView();
           return undefined;
         }
-        // 没缓存/过期：先收起来（宁可晚一帧，别在别的会话闪），再问宿主
-        dropView();
+        // 没缓存/过期：保持注册直接问（tab 先在着，判定不属于才撤）
         let alive = true;
         api("GET", "/session-scope?session=" + encodeURIComponent(sid))
           .then((r) => {
@@ -947,6 +947,13 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
     function BiliOnePage() {
       const { st, err, refresh } = useBiliStatus();
       const dot = boDot(st);
+      const [depsState, setDepsState] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        // 体检惰性：/deps 单独拉，失败静默（横条只是展示，不阻塞设置页）
+        api("GET", "/deps").then((r) => { if (alive && r && r.ok) setDepsState(r); }).catch(() => {});
+        return () => { alive = false; };
+      }, []);
       const used = st ? `${st.count}/${st.perDay}` : "…";
       const mode = st ? (st.autoMode === "off" ? textOf(ctx.locale, "ui.mode.manual", "手动") : st.autoMode === "valley" ? textOf(ctx.locale, "ui.mode.valley", "谷时") : String(st.autoMode)) : "…";
       return h(
@@ -964,11 +971,11 @@ h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "�
         ),
         err ? h("div", { className: "bo-status-err" }, textOf(ctx.locale, "ui.statusErr", "状态读取："), err) : null,
         // 依赖体检横条（whale deps() 同款：✓/✗ 一眼看完，✗ 给出修法）
-        st && Array.isArray(st.deps)
+        depsState && Array.isArray(depsState.deps)
           ? h(
               "div",
               { className: "bo-deps" },
-              st.deps.map((d, i) =>
+              depsState.deps.map((d, i) =>
                 h("span", { key: d.name || i, className: "bo-dep", "data-ok": d.ok ? "" : undefined, title: d.hint || "" },
                   (d.ok ? "✓ " : "✗ ") + d.name,
                 ),

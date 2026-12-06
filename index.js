@@ -1927,7 +1927,6 @@ function applyInner(ctx, config) {
         lastTopBvid: state.lastTopBvid || '',
         loggedIn: Boolean(cred),
         credMissing: cred ? missingCredFields(cred) : null,
-        deps: depsSummary(),
         traffic: traffic.status(),
         api: api.status(),
         health: health.summary(),
@@ -1959,6 +1958,8 @@ function applyInner(ctx, config) {
       return { state: r.state, code: r.code, message: r.message }
     }),
 
+    'GET /deps': route('GET', '/deps', async () => ({ ok: true, deps: depsSummary() })),
+    // 依赖体检走惰性：spawnSync 首轮最坏 4x8s，卡在 /status 会让设置页像假死（2026-12-06 主人「加载半天」）
     'POST /cookie': route('POST', '/cookie', async (body) => {
       const cred = {
         sessdata: String(body?.sessdata || '').trim(),
@@ -1982,7 +1983,7 @@ function applyInner(ctx, config) {
        未登录返回 ok:true+loggedIn:false（前端 useBiliMe 走「未登录」态而非 err 分支），credMissing 顺带展示完整度 */
     'GET /me': route('GET', '/me', async () => {
       const cred = readCred()
-      if (!cred) return { ok: true, loggedIn: false, credMissing: null, deps: depsSummary() }
+      if (!cred) return { ok: true, loggedIn: false, credMissing: null }
       if (meCache.data && Date.now() - meCache.at < 5 * 60_000) return { ok: true, ...meCache.data }
       const d = await api.rawGet('https://api.bilibili.com/x/web-interface/nav', {}, cred, false)
       const out = {
