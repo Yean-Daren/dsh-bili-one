@@ -792,8 +792,9 @@ function applyInner(ctx, config) {
       page: { type: 'number', description: '第几页（默认 1）' },
       keyword: { type: 'string', description: '只找标题里带这个词的' },
     },
-    async execute(args) {
-      const ready = await mcpReady()
+        async execute(args) {
+      if (!args.mediaId) return { ok: false, error: '缺 mediaId：先用 bili_favlists 取收藏夹 id' }
+  const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
       const p = { media_id: Number(args.mediaId) || 0, page: Math.max(1, Number(args.page) || 1) }
       if (args.keyword) p.keyword = String(args.keyword)
