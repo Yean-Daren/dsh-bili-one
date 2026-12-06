@@ -91,3 +91,16 @@ sidebar-account、Balance-Whale-Widget：非 bili 系列，无权吸收。仅可
 | 8 | 账号卡内联兜底 | 无此物 | grep style= client.js = 0（BiliFooterChip 全 token 零内联）；提议方（我）旧记忆作废，确认于 2026-12-05 |
 
 她三类不独自拍（先问主人）：删数据（退役归档/清历史）/对外发送（发 B 站的东西）/改 profile 或重启 3082（含部署副本退役 link 切换）。
+
+### op 级冒烟（2026-12-06，验收线 1）——经 bili_* 真实调 handler 的实际返回
+姿势：`.bak/20261206/op-smoke.mjs`（最小 ctx stub 跑 apply → 捕获 ctx.tools.register 的 boxSpec → 直接调 toolSpec().execute({op,...})，与宿主同一条 dispatch 路径；effect 不执行防定时器启动；NODE_OPTIONS= 前缀）。九 op 实际返回（全绿）：
+- status (1ms)：谷时窗口内/ranToday 0/perDay 5/loggedIn true/mcp 已铺好/traffic 全字段（writeDayMax 30/writeHourMax 12/coolingFor 0）
+- whoami (558ms)：{loggedIn:true, mid:1082891594, name:叶谙大人, level:6}——B 站账号真通
+- live_status (99ms)：room 6→roomId 7734200「【预告】6号15点WRB vs WEG」开播/online 55297/attention 18142515（liveInfo 真通，刷新 12-03 模块级记录 online 88102）
+- live_history (251ms)：{ok:true, room:'6', count:0, messages:[]}（该房无弹幕快照，结构对）
+- check (1ms)：{ok:false, why:'缺 text（要核实的正文）'}——参数校验真实
+- upload (0ms)：{ok:false, error:'缺 biliupPath / videoPath / title'}——dryRun 前置校验真实
+- watch (25.9s)：**全链真跑通**——yt-dlp bundle 下载 BV1PUWX69EDC.mp4→storyboard 24 剪切 8 帧 1 图 sheet；**cleanup:{mode:'recycle', removed:1, recycled:1, direct:0, failed:0}——P23b 回收接线（默认 recycle）真实生效实证**
+- hot (10.8s)：20 条真榜单全字段（bvid/title/author/play/like/danmaku/reply/desc/duration/tname）
+- danmaku (241ms)：5 条真弹幕（含「挺烧钱」等，命中正确视频）
+- wiring-check（大肥鱼 12-06 新基线）：说明书声明 51|全树注册 51|[A][B][C][F][G]=0|[D] 0 待决+2 已知保留（locks/scene-hsv，裁决#2）|PASS exit=0
