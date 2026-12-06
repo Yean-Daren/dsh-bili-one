@@ -97,9 +97,9 @@ sidebar-account、Balance-Whale-Widget：非 bili 系列，无权吸收。仅可
 - status (1ms)：谷时窗口内/ranToday 0/perDay 5/loggedIn true/mcp 已铺好/traffic 全字段（writeDayMax 30/writeHourMax 12/coolingFor 0）
 - whoami (558ms)：{loggedIn:true, mid:1082891594, name:叶谙大人, level:6}——B 站账号真通
 - live_status (99ms)：room 6→roomId 7734200「【预告】6号15点WRB vs WEG」开播/online 55297/attention 18142515（liveInfo 真通，刷新 12-03 模块级记录 online 88102）
-- live_history (251ms)：{ok:true, room:'6', count:0, messages:[]}（该房无弹幕快照，结构对）
-- check (1ms)：{ok:false, why:'缺 text（要核实的正文）'}——参数校验真实
-- upload (0ms)：{ok:false, error:'缺 biliupPath / videoPath / title'}——dryRun 前置校验真实
+- live_history (251ms)：{ok:true, room:'6', count:0, messages:[]}——房间未播返回空数组（已确认非缺陷：getJson 在 j.code!==0 时已返 ok:false，ok:true+count:0 只可能是 data 真空数组；房间 6 测时未开播）
+- check (1ms)：{ok:false, why:'缺 text（要核实的正文）'}——参数校验路径（传了 kind+bvid 没传 text，命中 if 分支；功能面未测）
+- upload (0ms)：{ok:false, error:'缺 biliupPath / videoPath / title'}——参数校验路径（传 E:/nonexistent.mp4 命中前置校验；功能面未测）
 - watch (25.9s)：**全链真跑通**——yt-dlp bundle 下载 BV1PUWX69EDC.mp4→storyboard 24 剪切 8 帧 1 图 sheet；**cleanup:{mode:'recycle', removed:1, recycled:1, direct:0, failed:0}——P23b 回收接线（默认 recycle）真实生效实证**
 - hot (10.8s)：20 条真榜单全字段（bvid/title/author/play/like/danmaku/reply/desc/duration/tname）
 - danmaku (241ms)：5 条真弹幕（含「挺烧钱」等，命中正确视频）
