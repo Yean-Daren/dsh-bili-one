@@ -1255,8 +1255,7 @@ async def bili_rank(category: str = "all", day: int = 3) -> str:
             "play": stat.get("view", 0),
             "like": stat.get("like", 0),
             "coin": stat.get("coin", 0),
-            "score": item.get("score", 0),
-            "tname": item.get("tname", ""),
+                        "tname": item.get("tname", ""),
         })
     return json.dumps({"category": category, "day": day, "count": len(videos), "videos": videos}, ensure_ascii=False)
 
@@ -1630,6 +1629,8 @@ async def bili_dm_recent(size: int = 20, talker_id: int = 0, pages: int = 1) -> 
     """
     cred = get_cred()
     me = int(getattr(cred, "dedeuserid", 0) or 0)
+    if not me:
+        return json.dumps({"ok": False, "error": "凭证缺 dedeuserid：请重新扫码登录"}, ensure_ascii=False)
     n = max(1, min(30, int(size or 20)))
     if int(talker_id or 0):
         talker = int(talker_id)
@@ -1735,6 +1736,8 @@ async def bili_dm_sessions(size: int = 10) -> str:
     """
     cred = get_cred()
     me = int(getattr(cred, "dedeuserid", 0) or 0)
+    if not me:
+        return json.dumps({"ok": False, "error": "凭证缺 dedeuserid：请重新扫码登录"}, ensure_ascii=False)
     n = max(1, min(20, int(size or 10)))
     try:
         d = await session.get_sessions(cred, session_type=1)

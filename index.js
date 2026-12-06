@@ -59,6 +59,8 @@ import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { deletePaths, invalidDeleteModeOf, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一；P23b：守卫先行
+import { requireReason, reasonNote } from './lib/guard.mjs'
+import { fetchRemote } from './lib/ytdlp.mjs'
 import { historyList } from './lib/history.mjs'
 import { journalAction } from './lib/journal-tool.mjs'
 import { sourceFetch } from './lib/source.mjs'
@@ -454,7 +456,14 @@ function applyInner(ctx, config) {
     async execute(args) {
       refreshCfg()
       const bvid = String(args.bvid ?? '').trim()
-      if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return { ok: false, why: `不是 BV 号：${bvid || '(空)'}` }
+      if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) {
+        if (/^https?:\/\//.test(bvid)) { // R-04 A3：非 B 站域名走 yt-dlp（video-summary 能力面）
+          const y = await fetchRemote(bvid)
+          if (!y.ok) return y
+          return { ok: true, remote: y.data }
+        }
+        return { ok: false, why: `不是 BV 号：${bvid || '(空)'}` }
+      }
 
       // 零件自检先做一遍，缺什么就直说，别等 yt-dlp 报一串英文
       const sb = findStoryboard()
@@ -946,6 +955,9 @@ function applyInner(ctx, config) {
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过"自动评论关着"的闸' },
     },
     async execute(args) {
+
+      const _g = requireReason('bili_reply', args); if (_g) return _g
+      const _reason = String(args.reason || '').trim()
       refreshCfg()
       const isNew = !Number(args.rpid)
       if (isNew && !cfg.autoComment && !args.force) {
@@ -962,7 +974,9 @@ function applyInner(ctx, config) {
         p.rpid = Number(args.rpid)
         if (Number(args.root)) p.root = Number(args.root)
       }
-      return call('bili_reply', p, { write: true })
+      const r = await call('bili_reply', p, { write: true })
+      if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_reply', _reason)) } catch {} }
+      return r
     },
   })
 
@@ -1055,6 +1069,9 @@ function applyInner(ctx, config) {
       remove: { type: 'boolean', description: '传 true 就是从该收藏夹移出' },
     },
     async execute(args) {
+
+      const _g = requireReason('bili_favorite', args); if (_g) return _g
+      const _reason = String(args.reason || '').trim()
       const bvid = String(args.bvid ?? '').trim()
       if (!bvid) return { ok: false, why: '缺 bvid' }
       const ready = await mcpReady()
@@ -1067,7 +1084,9 @@ function applyInner(ctx, config) {
         folder = Number(fallback?.id) || 0
         if (!folder) return { ok: false, why: '没查到收藏夹，先用 favlists 看一眼' }
       }
-      return call('bili_fav_deal', { bvid, folder_id: folder, add: !args.remove }, { write: true, kind: 'fav' })
+      const r = await call('bili_fav_deal', { bvid, folder_id: folder, add: !args.remove }, { write: true, kind: 'fav' })
+      if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_favorite', _reason)) } catch {} }
+      return r
     },
   })
 
@@ -1162,6 +1181,9 @@ function applyInner(ctx, config) {
       },
     },
     async execute(args) {
+
+      const _g = requireReason('bili_triple', args); if (_g) return _g
+      const _reason = String(args.reason || '').trim()
       refreshCfg()
       const mode = String(args.mode || cfg.tripleMode || 'off')
       if (mode === 'off') {
@@ -1248,6 +1270,7 @@ function applyInner(ctx, config) {
         // 不能当成「主人已经核对过」来抹掉「结果不确定」—— 那条只在上面拿到授权时才清。
         try {
           const r = await call('bili_triple', { bvid, mode: m, coinNum }, { write: true })
+          if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_triple', _reason)) } catch {} }
           results.push({ mode: m, r, uncertain: r?.ok === false && UNCERTAIN.test(String(r?.why ?? '')) })
         } catch (e) {
           const why = e?.message ?? String(e)
@@ -1339,6 +1362,9 @@ function applyInner(ctx, config) {
       force: { type: 'boolean', description: '本人当场让你发，传 true 越过开关' },
     },
     async execute(args) {
+
+      const _g = requireReason('bili_send_dynamic', args); if (_g) return _g
+      const _reason = String(args.reason || '').trim()
       refreshCfg()
       if (!cfg.dynamicOn && !args.force) {
         return { ok: false, blocked: true, why: '「允许发公开动态」是关着的', hint: '本人当场让你发就带 force:true' }
@@ -1819,11 +1845,13 @@ function applyInner(ctx, config) {
      2026-12-05 碎图根因: view API 现拒匿名(-101), 凭证缺 buvid4 时严判降级后全碎。补 ?u= 直代理模式:
      history API 自带 pic (带凭证必成功), 前端把 pic 交回代理补 Referer 拉图 -- 不再依赖 view API。
      域名白名单 i*.hdslb.com 防 SSRF (scroll 同款思路)。catch 不再吞错, log 一行保可诊断。 */
-  async function coverFor(req, res, bv, u) {
+  const COVER_PLACEHOLDER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') // R-04 A1: 取不到封面时的 1x1 灰占位
+function coverNotFound(res) { res.writeHead(404, { 'content-type': 'image/png', 'cache-control': 'max-age=60' }); res.end(COVER_PLACEHOLDER) }
+async function coverFor(req, res, bv, u) {
     let pic = ''
     if (u) {
       try { pic = String(new URL(u, 'https://www.bilibili.com')) } catch { pic = '' }
-      if (!/^https:\/\/i\d*\.hdslb\.com\//.test(pic)) { json(res, 404, { ok: false, error: 'no cover' }); return }
+      if (!/^https:\/\/i\d*\.hdslb\.com\//.test(pic)) { coverNotFound(res); return }
     } else if (/^BV[0-9A-Za-z]{10}$/.test(bv)) {
       try {
         const cred = readCred()
@@ -1831,14 +1859,14 @@ function applyInner(ctx, config) {
         pic = vr?.data?.pic || ''
       } catch (e) { log(`cover: view ${bv} 失败: ${e?.message ?? e}`) }
     }
-    if (!pic) { json(res, 404, { ok: false, error: 'no cover' }); return }
+    if (!pic) { coverNotFound(res); return }
     try {
       const pr = await fetch(pic, { headers: { 'User-Agent': UA, Referer: 'https://www.bilibili.com/' }, signal: AbortSignal.timeout(10000) })
-      if (!pr.ok) { json(res, 404, { ok: false, error: 'no cover' }); return }
+      if (!pr.ok) { coverNotFound(res); return }
       const buf = Buffer.from(await pr.arrayBuffer())
       res.writeHead(200, { 'content-type': pr.headers.get('content-type') || 'image/jpeg', 'cache-control': 'max-age=86400' })
       res.end(buf)
-    } catch (e) { log(`cover: fetch pic 失败: ${e?.message ?? e}`); json(res, 404, { ok: false, error: 'no cover' }) }
+    } catch (e) { log(`cover: fetch pic 失败: ${e?.message ?? e}`); coverNotFound(res) }
   }
 
   /* /me 5min 缓存（routes 内 GET /me 用；double-wipe 补回端点配套） */
