@@ -273,7 +273,7 @@ window.__ModuleLoader__.load({
         "label",
         { className: "bo-switch", style: { display: "inline-flex", alignItems: "center", gap: 8, cursor: disabled ? "default" : "pointer" } },
         h("input", { type: "checkbox", role: "switch", "aria-checked": Boolean(on), checked: Boolean(on), disabled: Boolean(disabled), onChange: (e) => onChange(e.target.checked), style: { accentColor: "var(--dsw-alias-brand-primary)", width: 16, height: 16, margin: 0 } }),
-        h("span", { style: { fontSize: 12.5 } }, on ? "开" : "关"),
+h("span", { style: { fontSize: 12.5 } }, on ? textOf(ctx.locale, "ui.sw.on", "开") : textOf(ctx.locale, "ui.sw.off", "关")),
       );
     }
     function Row({ label, hint, control }) {
@@ -358,7 +358,7 @@ window.__ModuleLoader__.load({
           h(
             "div",
             { key: (w && w.label) || "row-" + i, className: "bo-row" },
-            h("span", { className: "bo-label" }, w.label || ("时段 " + (i + 1))),
+            h("span", { className: "bo-label" }, w.label || (textOf(ctx.locale, "ui.win.slot", "时段 ") + (i + 1))),
             h("span", { className: "bo-note" }, (w.start || "12:00") + " 到 " + (w.end || "14:00")),
             h("span", { className: w.off === true ? "bo-wtag bo-wtag-off" : "bo-wtag bo-wtag-on" }, w.off === true ? "停用" : "启用"),
           ),
@@ -709,10 +709,10 @@ window.__ModuleLoader__.load({
               h(
                 "div",
                 { className: "bo-actions" },
-                h("button", { className: "bo-btn", disabled: busy === "run", onClick: doRun }, busy === "run" ? "派出中…" : "派一轮"),
+                h("button", { className: "bo-btn", disabled: busy === "run", onClick: doRun }, busy === "run" ? textOf(ctx.locale, "ui.running", "派出中…") : textOf(ctx.locale, "ui.run", "派一轮")),
               ),
-              h("div", { className: "bo-hint", style: { marginTop: 10 } }, "装完先点「扫码登录」（账号页），再回来「派一轮」：搜到 → 读字幕 → 抽一张分镜 → 写手账，四段都通了才算真能用。"),
-              st.lastTopBvid ? h("div", { className: "bo-hint" }, `上一个看完的：${st.lastTopBvid}`) : null,
+              h(textOf(ctx.locale, "ui.setupHint", "div"), { className: "bo-hint", style: { marginTop: 10 } }, "装完先点「扫码登录」（账号页），再回来「派一轮」：搜到 → 读字幕 → 抽一张分镜 → 写手账，四段都通了才算真能用。"),
+              st.lastTopBvid ? h("div", { className: "bo-hint" }, `${textOf(ctx.locale, "ui.lastTop", "上一个看完的：")}${st.lastTopBvid}`) : null,
             )
           : null,
 
@@ -860,24 +860,24 @@ window.__ModuleLoader__.load({
       const card = (it, i) => {
         const href = it.uri || (it.bvid ? "https://www.bilibili.com/video/" + it.bvid : "");
         const cover = it.pic ? "/api/bili-one/cover?u=" + encodeURIComponent(it.pic) : (it.bvid ? "/api/bili-one/cover?bv=" + it.bvid : ""); /* pic 优先: history 自带封面走代理补 Referer, view API 拒匿名不再踩 (2026-12-05 碎图根因) */
-        const meta = [String(it.badge || ""), String(it.author || ""), String(it.duration || ""), it.seen ? "看于 " + it.seen : ""].filter(Boolean).join(" · ");
+        const meta = [String(it.badge || ""), String(it.author || ""), String(it.duration || ""), it.seen ? textOf(ctx.locale, "ui.wt.watchedAt", "看于 ") + it.seen : ""].filter(Boolean).join(" · ");
         return h("a", { key: it.bvid || "idx-" + i, className: "bo-wt-card", href: href, target: "_blank", rel: "noreferrer" },
           cover ? h("img", { className: "bo-wt-cover", src: cover, alt: "", loading: "lazy" }) : h("div", { className: "bo-wt-cover bo-wt-cover-ph", "aria-hidden": "true" }),
-          h("div", { className: "bo-wt-t" }, it.title || "(无标题)"),
+          h("div", { className: "bo-wt-t" }, it.title || textOf(ctx.locale, "ui.wt.noTitle", "(无标题)")),
           meta ? h("div", { className: "bo-wt-meta" }, meta) : null,
         );
       };
 
       if (err)
-        return h("div", { className: "bo-wt-note" }, "历史读取：", err, " ",
-          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: () => setNonce((n) => n + 1) }, "重试"));
-      if (rows === null) return h("div", { className: "bo-wt-note" }, "加载中…");
-      if (!rows.length) return h("div", { className: "bo-wt-note" }, "这一类还没有记录 —— 跑一轮之后就有了");
+        return h("div", { className: "bo-wt-note" }, textOf(ctx.locale, "ui.wt.histErr", "历史读取："), err, " ",
+          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: () => setNonce((n) => n + 1) }, textOf(ctx.locale, "ui.wt.retry", "重试")));
+      if (rows === null) return h("div", { className: "bo-wt-note" }, textOf(ctx.locale, "ui.wt.loading", "加载中…"));
+      if (!rows.length) return h("div", { className: "bo-wt-note" }, textOf(ctx.locale, "ui.wt.empty", "div"));
       return h("div", { className: "bo-wt-wrap", ref: wrapRef },
-        badges.length ? h("div", { className: "bo-wt-chips", role: "tablist" }, chip("全部", ""), badges.slice(0, 6).map((b) => chip(b, b))) : null,
+        badges.length ? h("div", { className: "bo-wt-chips", role: "tablist" }, chip(textOf(ctx.locale, "ui.wt.all", "全部"), ""), badges.slice(0, 6).map((b) => chip(b, b))) : null,
         h("div", { className: "bo-wt-grid" }, shown.map(card)),
         h("div", { className: "bo-wt-pager" },
-          h("button", { className: "bo-btn2 bo-btn", disabled: !cursor || !cursor.max, onClick: () => goPage(1) }, "下一页"),
+          h("button", { className: "bo-btn2 bo-btn", disabled: !cursor || !cursor.max, onClick: () => goPage(1) }, textOf(ctx.locale, "ui.wt.next", "下一页")),
           h("button", { className: "bo-btn2 bo-btn", style: { marginLeft: 8 }, onClick: () => setNonce((n) => n + 1) }, "刷新"),
         ),
       );
@@ -926,9 +926,9 @@ window.__ModuleLoader__.load({
 
     function boDot(st) {
       if (!st) return { c: "var(--dsw-alias-label-tertiary)", t: "…" };
-      if (!st.enabled) return { c: "#e2b93b", t: "已停用" };
-      if (!st.loggedIn) return { c: "var(--dsw-alias-label-tertiary)", t: "未登录" };
-      return { c: "#3fae6a", t: "运行中" };
+      if (!st.enabled) return { c: "#e2b93b", t: textOf(ctx.locale, "ui.dot.stopped", "已停用") };
+      if (!st.loggedIn) return { c: "var(--dsw-alias-label-tertiary)", t: textOf(ctx.locale, "ui.dot.loggedOut", "未登录") };
+      return { c: "#3fae6a", t: textOf(ctx.locale, "ui.dot.running", "运行中") };
     }
 
     // 对照 dsh-bilibili-radio（client.js:2837 panellist 图标 (owner)=>MiniGlyph({size:owner?.size||16})）：
@@ -948,21 +948,21 @@ window.__ModuleLoader__.load({
       const { st, err, refresh } = useBiliStatus();
       const dot = boDot(st);
       const used = st ? `${st.count}/${st.perDay}` : "…";
-      const mode = st ? (st.autoMode === "off" ? "手动" : st.autoMode === "valley" ? "谷时" : String(st.autoMode)) : "…";
+      const mode = st ? (st.autoMode === "off" ? textOf(ctx.locale, "ui.mode.manual", "手动") : st.autoMode === "valley" ? textOf(ctx.locale, "ui.mode.valley", "谷时") : String(st.autoMode)) : "…";
       return h(
         "div",
         { className: "bo bo-page" },
-        h("h2", { className: "bo-title" }, "刷B站"),
+        h("h2", { className: "bo-title" }, textOf(ctx.locale, "ui.title", "刷B站")),
         h(
           "div",
           { className: "bo-status" },
           h("span", { className: "bo-dot", style: { background: dot.c } }),
           h("span", { className: "bo-status-t" }, dot.t),
-          h("span", { className: "bo-status-m" }, `今日 ${used} · ${mode}`),
+          h("span", { className: "bo-status-m" }, `${textOf(ctx.locale, "ui.today", "今日 ")}${used} · ${mode}`),
           h("span", { style: { flex: 1 } }),
-          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: refresh }, "刷新"),
+          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: refresh }, textOf(ctx.locale, "ui.refresh", "刷新")),
         ),
-        err ? h("div", { className: "bo-status-err" }, "状态读取：", err) : null,
+        err ? h("div", { className: "bo-status-err" }, textOf(ctx.locale, "ui.statusErr", "状态读取："), err) : null,
         // 依赖体检横条（whale deps() 同款：✓/✗ 一眼看完，✗ 给出修法）
         st && Array.isArray(st.deps)
           ? h(
@@ -1016,13 +1016,13 @@ window.__ModuleLoader__.load({
       if (st === null || !m) return null;
       const dot = boDot(st);
       if (!wide) {
-        const railTitle = (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板";
+        const railTitle = (m ? (m.name || textOf(ctx.locale, "ui.rail.account", "B站账号")) + " · " : "") + textOf(ctx.locale, "ui.rail.openPanel", "打开刷B站面板");
         return h(
           "button",
           {
             className: "bo-rail",
             title: railTitle,
-            "aria-label": m ? "B站账号 " + (m.name || "") : "刷B站",
+            "aria-label": m ? textOf(ctx.locale, "ui.rail.account", "B站账号") + " " + (m.name || "") : textOf(ctx.locale, "ui.rail.open", "刷B站"),
             onClick: boOpenPanel,
             // 对齐 dsa-rail（sidebar-account :88-90）：32px 触达面 + radius-md + 透明底（hover 由 .bo-rail CSS 接管）
           style: { position: "relative", minWidth: "32px", height: "32px", padding: "0 6px", border: "none", borderRadius: "var(--dsw-radius-md, 8px)", background: "transparent", color: "var(--dsw-alias-label-secondary)", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" },
@@ -1051,8 +1051,8 @@ window.__ModuleLoader__.load({
           "button",
           {
             className: "bo-chip",
-            title: (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板",
-            "aria-label": m ? "B站账号 " + (m.name || "") : "刷B站",
+            title: (m ? (m.name || textOf(ctx.locale, "ui.rail.account", "B站账号")) + " · " : "") + textOf(ctx.locale, "ui.rail.openPanel", "打开刷B站面板"),
+            "aria-label": m ? textOf(ctx.locale, "ui.rail.account", "B站账号") + " " + (m.name || "") : textOf(ctx.locale, "ui.rail.open", "刷B站"),
             onClick: boOpenPanel,
             // 内联兜底（:283-284 注释同款）：关键样式 class 失守时仍占满整行、与相邻卡片同密度。
             style: {
@@ -1090,7 +1090,83 @@ window.__ModuleLoader__.load({
         // document.head + cleanup style.remove()。原实现把 style 挂在 BiliOnePage 组件内
         // 组件里，设置页没打开时侧栏 chip/rail 图标渲染路径上样式表不存在 → .bo-avatar 20px
         // 圆形失效、B站头像原图 500px 糊满（2026-12-04 浏览器实测抓出）。
-        ctx.effect(() => { try { ctx.locale.register(NS, { zh: ZH_FIELDS, en: EN_FIELDS }); } catch (e) { try { console.warn("[bili-one] locale.register", e); } catch (_e) {} } }, "bili-one: locale");
+    const UI_ZH = {
+      "ui.sw.on": "开",
+      "ui.sw.off": "关",
+      "ui.win.slot": "时段 ",
+      "group.刷站": "刷站",
+      "group.挑片": "挑片",
+      "group.互动闸": "互动闸",
+      "group.私信与@": "私信与@",
+      "group.动态分享": "动态分享",
+      "group.记忆日记": "记忆日记",
+      "group.随叫随到": "随叫随到",
+      "group.运行环境": "运行环境",
+      "group.通知": "通知",
+      "ui.dot.stopped": "已停用",
+      "ui.dot.loggedOut": "未登录",
+      "ui.dot.running": "运行中",
+      "ui.mode.manual": "手动",
+      "ui.mode.valley": "谷时",
+      "ui.title": "刷B站",
+      "ui.today": "今日 ",
+      "ui.refresh": "刷新",
+      "ui.statusErr": "状态读取：",
+      "ui.run": "派一轮",
+      "ui.running": "派出中…",
+      "ui.lastTop": "上一个看完的：",
+      "ui.setupHint": "div",
+      "ui.wt.watchedAt": "看于 ",
+      "ui.wt.noTitle": "(无标题)",
+      "ui.wt.histErr": "历史读取：",
+      "ui.wt.retry": "重试",
+      "ui.wt.loading": "加载中…",
+      "ui.wt.empty": "div",
+      "ui.wt.all": "全部",
+      "ui.wt.next": "下一页",
+      "ui.rail.account": "B站账号",
+      "ui.rail.open": "刷B站",
+      "ui.rail.openPanel": "打开刷B站面板",
+    };
+    const UI_EN = {
+      "ui.sw.on": "On",
+      "ui.sw.off": "Off",
+      "ui.win.slot": "Window ",
+      "group.刷站": "Surfing",
+      "group.挑片": "Picking",
+      "group.互动闸": "Interaction gates",
+      "group.私信与@": "DMs & mentions",
+      "group.动态分享": "Sharing",
+      "group.记忆日记": "Memory & diary",
+      "group.随叫随到": "On-call",
+      "group.运行环境": "Runtime",
+      "group.通知": "Notifications",
+      "ui.dot.stopped": "Disabled",
+      "ui.dot.loggedOut": "Not logged in",
+      "ui.dot.running": "Running",
+      "ui.mode.manual": "Manual",
+      "ui.mode.valley": "Valley hours",
+      "ui.title": "Surf Bilibili",
+      "ui.today": "Today ",
+      "ui.refresh": "Refresh",
+      "ui.statusErr": "Status error: ",
+      "ui.run": "Run one round",
+      "ui.running": "Dispatching…",
+      "ui.lastTop": "Last watched: ",
+      "ui.setupHint": "After install, run \"Scan QR to log in\" (Account tab) first, then come back and hit \"Run one round\": search -> read subtitles -> grab a storyboard frame -> write notes. All four passing means it really works.",
+      "ui.wt.watchedAt": "Watched ",
+      "ui.wt.noTitle": "(untitled)",
+      "ui.wt.histErr": "History error: ",
+      "ui.wt.retry": "Retry",
+      "ui.wt.loading": "Loading…",
+      "ui.wt.empty": "Nothing in this filter yet - run a round first.",
+      "ui.wt.all": "All",
+      "ui.wt.next": "Next",
+      "ui.rail.account": "Bilibili account",
+      "ui.rail.open": "Surf Bilibili",
+      "ui.rail.openPanel": "Open surf panel",
+    };
+        ctx.effect(() => { try { ctx.locale.register(NS, { zh: { ...ZH_FIELDS, ...UI_ZH }, en: { ...EN_FIELDS, ...UI_EN } }); } catch (e) { try { console.warn("[bili-one] locale.register", e); } catch (_e) {} } }, "bili-one: locale");
         ctx.effect(() => {
           const style = document.createElement("style");
           style.setAttribute("data-dsh", CSS_TAG);
