@@ -15,8 +15,9 @@
  * 本版修复的旧面板问题：
  *   · WatchTab 用了不存在的 token（--dsw-alias-border/--dsw-alias-text）—— 正是
  *     scroll 2026-10-21 翻车案例 → 换实证存在的 border-l2 / label-secondary
- *   · 谷时段是写死的 noon/night 两槽 → 升级为可增删的时段表格（cfg.windows 数组，
- *     后端 lib/state.mjs valleyWindows 已支持，见同 commit）
+ *   · 谷时段编辑器为只读展示（cfg.windows 仅前端 DEFAULT_WINDOWS 兜底显示，不提交）；
+ *     真实提交键仍是 noon/night/noonWindow/nightWindow（后端 lib/state.mjs valleyWindows
+ *     判定数据源，index.js:1671），R-02 #4 修正注释与实现不一致
  *   · 平铺一页无分组 → tab 三组（日常 / 账号 / 运行）
  *   · 主按钮写死颜色风险 → 统一 label-primary-foreground
  * 数据流不变：GET/POST /api/bili-one/config（整份 cfg 提交）+ GET /status +
@@ -178,15 +179,21 @@ window.__ModuleLoader__.load({
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
-    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
+    const GROUPS = ["刷站", "谷时", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
-      { group: "刷站", kind: "switch", path: ["autoEnabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
+      { group: "刷站", kind: "switch", path: ["enabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
       { group: "刷站", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
-      { group: "互动闸", kind: "number", path: ["dailyBudget"], label: "每天写操作上限", hint: "发评论/点赞这类写动作的闸门" },
-      { group: "挑片", kind: "text", path: ["interests"], label: "兴趣方向", hint: "逗号分隔，子代理挑片时优先往这些方向走" },
+      { group: "刷站", kind: "select", path: ["autoMode"], label: "刷站模式", hint: "valley=只在谷时段自动刷；manual=手动；always=任何时候都自动", options: ["manual", "valley", "always"] },
+      { group: "刷站", kind: "number", path: ["perScan"], label: "每轮挑几条", hint: "一轮扫描候选池吃几条视频" },
+      { group: "刷站", kind: "number", path: ["gapMin"], label: "两轮间隔（分钟）", hint: "自动刷两轮之间至少隔多久" },
+      { group: "谷时", kind: "switch", path: ["noon"], label: "启用中午窗口", hint: "关掉后中午谷时不生效" },
+      { group: "谷时", kind: "switch", path: ["night"], label: "启用夜间窗口", hint: "关掉后夜间谷时不生效" },
+      { group: "谷时", kind: "text", path: ["noonWindow"], label: "中午窗口时段", hint: "HH:mm-HH:mm，结束小于开始视为跨零点（默认 12:00-14:00）" },
+      { group: "谷时", kind: "text", path: ["nightWindow"], label: "夜间窗口时段", hint: "同上（默认 18:00-09:00）" },
       { group: "挑片", kind: "number", path: ["minViews"], label: "播放量下限", hint: "低于这个播放量的视频跳过（0=不限）" },
       { group: "挑片", kind: "number", path: ["candMinViews"], label: "候选池入池门槛", hint: "被动沉淀候选条的最低播放量（默认 10000）" },
       { group: "挑片", kind: "number", path: ["minAgeDays"], label: "最旧可挑天数", hint: "只挑最近 N 天内发布的（0=不限）" },
+      { group: "互动闸", kind: "select", path: ["deleteMode"], label: "看完的视频处理", hint: "recycle=回收站（默认）；smart=按天数清理旧文件；permanent=直接删除（watch lib/recycle.mjs 同款守卫）", options: ["recycle", "smart", "permanent"] },
       { group: "互动闸", kind: "switch", path: ["autoComment"], label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
       { group: "互动闸", kind: "text", path: ["mentionName"], label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
       { group: "互动闸", kind: "number", path: ["commentPerRound"], label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
@@ -284,7 +291,7 @@ window.__ModuleLoader__.load({
           setCfg(c.config || {});
           savedRef.current = JSON.stringify(c.config || {});
           setDefaults(c.defaults || {});
-          setAutoOn((c.config || {}).autoEnabled !== false);
+          setAutoOn((c.config || {}).enabled !== false);
           setErr("");
         } catch (e) {
           setErr(String(e.message || e));
@@ -429,7 +436,7 @@ window.__ModuleLoader__.load({
             on: Boolean(value),
             onChange: (v) => {
               setCfg((c) => setPath(c, f.path, v));
-              if (f.path[0] === "autoEnabled") setAutoOn(v);
+              if (f.path[0] === "enabled") setAutoOn(v);
             },
           });
         if (f.kind === "number")
