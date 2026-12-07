@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
       ".bo-row>div:first-child{flex:1;min-width:190px}",
       ".bo-label{font-size:13px;line-height:19px}",
       ".bo-hint{color:var(--dsw-alias-label-tertiary);margin-top:3px;font-size:11.5px;line-height:17px}",
-      ".bo-input,.bo-select{background:transparent;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;color:var(--dsw-alias-label-primary);font-size:12.5px;height:28px;padding:0 8px;min-width:180px;outline:none;font-family:inherit}",
+      ".bo-input,.bo-select{background:transparent;border:1px solid var(--dsw-alias-border-l2);border-radius:6px;color:var(--dsw-alias-label-primary);font-size:12.5px;height:28px;line-height:26px;padding:0 8px;min-width:180px;outline:none;font-family:inherit}",
       ".bo-input:focus-visible,.bo-select:focus-visible{border-color:var(--dsw-alias-brand-primary)}",
       ".bo-input.bo-wide{min-width:260px;width:100%;box-sizing:border-box}",
       ".bo-input.bo-num{min-width:88px;text-align:center}",
@@ -288,6 +288,7 @@ window.__ModuleLoader__.load({
     "[data-bo-msg]{max-width:78%;padding:6px 10px;border-radius:12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.14));font-size:12.5px;line-height:18px;word-break:break-word;}",
     "[data-bo-msg-me]{margin-left:auto;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;}",
     "[data-bo-convs]{display:flex;flex-direction:column;gap:6px;}",
+    "[data-bo-conv-avatar]{width:38px;height:38px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;font-size:15px;font-weight:600;user-select:none;}", // T6
     "[data-bo-conv]{display:flex;flex-direction:row;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));cursor:pointer;}",
     "[data-bo-conv] [data-bo-item-n]{flex-shrink:0;}",
     "[data-bo-badge]{padding:1px 6px;border-radius:999px;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;font-size:10.5px;line-height:14px;font-weight:600;}",
@@ -296,12 +297,22 @@ window.__ModuleLoader__.load({
     "[data-bo-ph]{width:36px;height:36px;border-radius:50%;background:var(--dsw-alias-bg-layer-3,var(--dsw-bg,#222));color:var(--dsw-alias-label-secondary,var(--dsw-fg,#ccc));display:flex;align-items:center;justify-content:center;font-size:13px;}",
     "[data-bo-meta]{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--dsw-alias-label-secondary,var(--dsw-fg,#999));}",
     "/* --- F3b: panel shell / list grid / chips / states (list+chip copied from dsh-bili-scroll :115/:139-143, rest self-written) --- */",
-    "[data-bo-panel]{max-width:760px;margin:0 auto;padding:12px 2px;}",
-    "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;}",
+    "/* T1 2026-12-08：面板自限高滚动——[data-bo-panel] 高 1974px 视口 808 主区滚不动（宿主 main 对 slot 内容裁切）；",
+    "   改 flex column + max-height(calc(100vh - 96px)) + tab-body min-height:0/overflow-y:auto 全链（scroll :109 内部滚动姿势佐证；禁 position:fixed per R-14）*/",
+    "[data-bo-panel]{max-width:760px;margin:0 auto;padding:12px 2px;display:flex;flex-direction:column;max-height:calc(100vh - 96px);}",
+    "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex:none;}",
+    "[data-bo-tabs]{display:flex;gap:6px;flex:none;flex-wrap:wrap;}",
     "[data-bo-panel-title]{font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary,inherit);margin:0;}",
     "[data-bo-panel-refresh]{margin-left:auto;cursor:pointer;font:inherit;font-size:12px;padding:6px 12px;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);}",
     "[data-bo-panel-refresh]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
-    "[data-bo-tab-body]{margin-top:10px;}",
+    "[data-bo-tab-body]{margin-top:10px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}",
+    "/* T2: B 站样式分页条（自创）——居中与列表同宽 */",
+    "[data-bo-pager]{display:flex;justify-content:center;align-items:center;gap:6px;margin:14px 0 4px;flex-wrap:wrap;}",
+    "[data-bo-pg]{min-width:32px;height:30px;padding:0 8px;border-radius:6px;border:1px solid var(--bo-line,rgba(128,128,128,.2));background:transparent;color:var(--bo-fg,inherit);cursor:pointer;font:inherit;font-size:13px;}",
+    "[data-bo-pg]:hover{background:var(--bo-surface-2,rgba(128,128,128,.08));}",
+    "[data-bo-pg][data-cur=true]{background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;border-color:transparent;}",
+    "[data-bo-pg-gap]{cursor:pointer;color:var(--dsw-alias-label-secondary,inherit);font-size:13px;padding:0 4px;}",
+
     "[data-bo-list]{margin:10px 0 0;max-height:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}",
     "[data-bo-chips]{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}",
     "[data-bo-chip]{cursor:pointer;white-space:nowrap;font:inherit;font-size:12px;padding:3px 10px;border-radius:999px;",
@@ -539,7 +550,7 @@ window.__ModuleLoader__.load({
           h("div", { key: "win-" + i, className: "bo-row", style: { gap: 6, alignItems: "center", flexWrap: "wrap" } },
             h("input", { className: "bo-input", style: { width: 92 }, value: w.label || "", placeholder: "名称", "aria-label": "时段名称", onChange: (e) => upd(i, { label: e.target.value }) }),
             h("input", { className: "bo-input", type: "time", style: { width: 86 }, value: w.start || "12:00", "aria-label": "开始时间", onChange: (e) => upd(i, { start: e.target.value }) }),
-            h("span", { className: "bo-note" }, "到"),
+            h("span", { className: "bo-note", style: { lineHeight: "28px" } }, "到"),
             h("input", { className: "bo-input", type: "time", style: { width: 86 }, value: w.end || "14:00", "aria-label": "结束时间", onChange: (e) => upd(i, { end: e.target.value }) }),
             h(Switch, { on: w.off !== true, onChange: (on) => upd(i, { off: !on }) }),
             h("button", { className: "bo-btn2 bo-btn", onClick: () => del(i), title: "删除这个时段" }, "删"),
@@ -566,7 +577,7 @@ window.__ModuleLoader__.load({
       const [wsList, setWsList] = useState([]); // 工作区下拉（GET /workspaces，scroll client.js:369 懒加载姿势）
       useEffect(() => {
         let alive = true;
-        try { api("GET", "/workspaces").then((r) => { if (alive && r && r.ok) setWsList(r.workspaces || []); }).catch(() => {}); } catch {}
+        try { api("GET", "/workspaces").then((r) => { if (alive && r && r.ok) setWsList((r.workspaces || []).filter(Boolean)); }).catch(() => {}); } catch {}
         return () => { alive = false; };
       }, []);
       const savedRef = useRef(""); // whale savedJson 语义：上次保存的快照，对比出「有未保存的修改」
@@ -890,7 +901,7 @@ window.__ModuleLoader__.load({
                 h("input", { className: "bo-input bo-wide", type: "text", list: "bo-ws-list", value: (cfg && cfg.workspace) || "", placeholder: "留空=所有会话都显示；填工作区路径（如 E:/Workarea/labs）=只在该工作区的会话显示",
                   onChange: (e) => { try { api("POST", "/config", { config: Object.assign({}, cfg, { workspace: e.target.value }) }).then(() => { if (CTX && CTX.layout && CTX.layout.refresh) try { CTX.layout.refresh(); } catch {} }); } catch {} } })),
                 h("datalist", { id: "bo-ws-list" },
-                  wsList.map((w) => h("option", { key: w.id || w.path, value: w.path }, w.title || w.path))),
+                  wsList.filter(Boolean).map((w) => h("option", { key: w.id || w.path, value: w.path }, w.title || w.path))),
               h(
                 "div",
                 { className: "bo-actions" },
@@ -1161,24 +1172,41 @@ window.__ModuleLoader__.load({
           h("div", { "data-bo-item-t": "" }, v.title || "no title"),
           h("div", { "data-bo-item-n": "" }, v.author || "")));
       return h(React.Fragment, null,
-        note(`今天刷了 ${ran} 条 · 上次 ${last}`),
+        ran > 0 ? note(`今天刷了 ${ran} 条 · 上次 ${last}`) : null, // T5: 空态收敛，主提示交给 FeedPane
         next && next.err ? note("读取失败：" + next.err) : null,
         next && next.list && next.list.length ? [
           h("div", { key: "h", "data-bo-note": "" }, "继续看"),
           h("div", { key: "l", "data-bo-list": "" }, next.list.map(card)),
-        ] : next && next.list ? note("推荐还没有内容 —— 跑一轮之后就有了") : null,
+        ] : null, // T5: 推荐空态由下方 FeedPane 的分类条+空态表达，不在这里复读
         h(FeedPane, { openDetail }));
+    }
+    // T2 2026-12-08：B 站样式分页条（自创：21 材料无现成分页组件，pagination/pager 零命中）
+    // 形态：1 2 3 4 5 …（… 可点输入跳页）；当前页实心蓝小钮；API 不返回 total，右端省略号=跳页入口
+    function Pager({ page, onPage }) {
+      const win = [];
+      for (let p = Math.max(1, page - 2); p <= page + 2; p++) win.push(p);
+      const cells = [];
+      if (page > 3) { cells.push(1); cells.push("gap"); }
+      cells.push(...win);
+      cells.push("gap");
+      return h("div", { "data-bo-pager": "" },
+        page > 1 ? h("button", { "data-bo-pg": "", onClick: () => onPage(page - 1) }, "上一页") : null,
+        cells.map((c, i) => c === "gap"
+          ? h("span", { key: "g" + i, "data-bo-pg-gap": "", title: "跳页", onClick: () => { const p = Number(window.prompt("跳到第几页？", String(page + 3))); if (p >= 1) onPage(p); } }, "…")
+          : h("button", { key: c, "data-bo-pg": "", "data-cur": c === page ? "" : undefined, onClick: () => onPage(c) }, String(c))),
+        h("button", { "data-bo-pg": "", onClick: () => onPage(page + 1) }, "下一页"));
     }
     function FeedPane({ openDetail }) {
       const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"], ["buzzwords", "\u70ed\u641c\u8bcd"]];
       const [sec, setSec] = useState("recommend");
+      const [page, setPage] = useState(1); // T2: 分页 state
       const [st, setSt] = useState(null);
       useEffect(() => {
         let alive = true;
         setSt({ loading: true }); // switch clears previous list (r7 s5)
         (async () => {
           try {
-            const body = sec === "buzzwords" ? { op: "bili_buzzwords" } : { op: "bili_" + sec, page: 1, count: 20 };
+            const body = sec === "buzzwords" ? { op: "bili_buzzwords" } : { op: "bili_" + sec, page, count: 20 };
             const r = await api("POST", "/op", body);
             if (!alive) return;
             if (!r || r.ok === false) { setSt({ err: (r && (r.error || r.why)) || "load failed" }); return; }
@@ -1192,11 +1220,13 @@ window.__ModuleLoader__.load({
           } catch (e) { if (alive) setSt({ err: String((e && e.message) || e) }); }
         })();
         return () => { alive = false; };
-      }, [sec]);
+      }, [sec, page]);
       const note = (t) => h("div", { "data-bo-note": "" }, t);
-      if (st && st.err) return note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err);
-      if (st && st.loading) return note("\u8bfb\u53d6\u4e2d\u2026");
-      if (st && st.words) return h("div", { "data-bo-list": "" },
+      const secBar = h("div", { "data-bo-tabs": "", role: "tablist" },
+        SECS.map(([k, label]) => h("button", { key: k, "data-bo-tab": "", "aria-selected": k === sec ? "true" : "false", onClick: () => { setSec(k); setPage(1); } }, label)));
+      if (st && st.err) return h(React.Fragment, null, secBar, secBar, note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err));
+      if (st && st.loading) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u4e2d\u2026"));
+      if (st && st.words) return h(React.Fragment, null, secBar, h("div", { "data-bo-list": "" },
         st.words.map((w, i) => {
           const word = typeof w === "string" ? w : (w.word || "");
           const heat = typeof w === "string" ? "" : (w.heat ? "\u70ed\u5ea6 " + w.heat : "");
@@ -1204,16 +1234,19 @@ window.__ModuleLoader__.load({
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, word),
               heat ? h("div", { "data-bo-item-n": "" }, heat) : null));
-        }));
+        })));
       const list = (st && st.list) || [];
-      if (!list.length) return note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9");
-      return h("div", { "data-bo-list": "" },
+      if (!list.length) return h(React.Fragment, null, secBar, note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9"));
+      return h(React.Fragment, null,
+      h("div", { "data-bo-list": "" },
         list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v) },
           i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
           h("div", { "data-bo-item-body": "" },
             h("div", { "data-bo-item-t": "" }, v.title || "no title"),
             h("div", { "data-bo-item-n": "" },
-              [v.author, v.play != null ? "play " + v.play : "", v.duration || "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))));
+              [v.author, v.play != null ? "play " + v.play : "", v.duration || "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))),
+      ),
+      h(Pager, { page, onPage: (p) => setPage(p) }));
     }
 
     function nfmt(n) {
@@ -1282,6 +1315,7 @@ window.__ModuleLoader__.load({
 
     function HistoryPane({ openDetail }) {
       const [st, setSt] = useState(null); // {loading}|{err}|{list,cursor,done,appending}
+      const [tick, setTick] = useState(0); // T4: 手动重试计数
       const [badge, setBadge] = useState("");
       const load = async (cursor) => {
         setSt(cursor ? { ...(cur || {}), appending: true } : { loading: true });
@@ -1295,9 +1329,9 @@ window.__ModuleLoader__.load({
           setSt({ list: merged, cursor: r.cursor || null, done: !r.cursor || list.length === 0 });
         } catch (e) { setSt({ err: String((e && e.message) || e) }); }
       };
-      useEffect(() => { (async () => { await load(null); })(); return () => {}; }, []);
+      useEffect(() => { (async () => { await load(null); })(); return () => {}; }, [tick]);
       const note = (t) => h("div", { "data-bo-note": "" }, t);
-      if (st && st.err) return note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err);
+      if (st && st.err) return h(React.Fragment, null, note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err), h("button", { "data-bo-pg": "", style: { marginLeft: 10 }, onClick: () => setTick((x) => x + 1) }, "重试"));
       if (st && st.loading) return note("\u8bfb\u53d6\u4e2d\u2026");
       const list = (st && st.list) || [];
       const badges = [];
@@ -1378,6 +1412,7 @@ window.__ModuleLoader__.load({
           busy && !loaded ? h("div", { "data-bo-empty": "" }, "\u52a0\u8f7d\u4e2d\u2026") : null,
           h("div", { "data-bo-convs": "" },
             items.map((x, i) => h("div", { key: (x.talker_uid || "u") + ":" + i, "data-bo-conv": "", onClick: () => { const uid = x.talker_uid; setConv({ uid: uid, nick: x.nick || String(uid) }); setFid(uid); setMsgs([]); setLoaded(false); loadLog(uid); } },
+              h("div", { "data-bo-conv-avatar": "" }, (x.nick || "U").slice(0, 1)), // T6: 圆头像（首字符）
               h("div", { "data-bo-item-body": "", style: { flex: "1", minWidth: "0" } },
                 h("div", { "data-bo-item-t": "" }, x.nick || String(x.talker_uid || "")),
                 h("div", { "data-bo-item-n": "" }, (x.is_card ? "[\u5361\u7247\u6d88\u606f]" : (x.last_text || "")).slice(0, 60))),
