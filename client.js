@@ -111,6 +111,11 @@ window.__ModuleLoader__.load({
       ".bo-name{color:var(--dsw-alias-label-primary);font-size:12.5px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
       ".bo-lv{font-size:10px;line-height:14px;font-weight:600;padding:0 5px;border-radius:6px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);flex:none}",
           "/* ══ R-06 F1 组件库 CSS：逐字取自 dsh-bili-pond client.js，bd→bo ══ */",
+      // 2026-12-07 修（3100 试验场实测）：取料时漏掉了 pond `[data-bd-page], .pond {` 这行选择器，
+      // 导致本段只剩「注释 + 一堆 --bo-* 声明 + 一个孤立的 }」，浏览器 CSS 解析器从第一个孤立
+      // `}` 起把后面的规则全部丢弃 → [data-bo-list] 的 grid 不生效、卡片撑满全宽、头区无间距。
+      // 补回作用域选择器（.bo-wrap 由旧面板仍在用，一并保留）。
+      ":root, [data-bo-panel], .bo-wrap {",
       "  --bo-surface:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#1b1c1e));",
       "  --bo-surface-2:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.08));",
       "  --bo-input:var(--dsw-alias-bg-base,rgba(0,0,0,.18));",
@@ -254,11 +259,12 @@ window.__ModuleLoader__.load({
       "}",
       "[data-bo-fold][data-open] [data-bo-chev]{transform:rotate(90deg);}",
       "[data-bo-fold] [data-bo-fold-extra]{",
-      "        --bo-accent:#2563eb; --bo-accent-2:#1d4ed8;",
-      "        --bo-fg:var(--dsw-alias-label-primary); --bo-fg-2:var(--dsw-alias-label-secondary); --bo-fg-3:var(--dsw-alias-label-secondary);",
-      "        --bo-line:var(--dsw-alias-border-l1); --bo-line-2:var(--dsw-alias-border-l2);",
-      "        --bo-hover:var(--dsw-alias-bg-layer-2); --bo-surface:var(--dsw-alias-bg-layer-1); --bo-surface-2:var(--dsw-alias-bg-layer-2);",
-      "        --bo-ok:#2ea043; --bo-warn:#d29922; --bo-err:#f85149;",
+      // 2026-12-07 修（3100 试验场实测）：这里原先是「{」开括号后直接接 6 行 --bo-* 变量、
+      // 没有闭合——变量被当成上一条声明值吞掉，紧跟其后的 [data-bo-item] 起，所有规则被
+      // CSS 解析器丢弃（[data-bo-list] 的 display:grid 因此不生效，卡片撑满全宽）。
+      // 变量已由 :root 块统一定义，此处只补排版收口。
+      "  font-size:12px;color:var(--bo-fg-3);",
+      "}",
 
       "[data-bo-item]{display:flex;flex-direction:column;overflow:hidden;border-radius:12px;",
       "background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));",
@@ -273,7 +279,9 @@ window.__ModuleLoader__.load({
       "[data-bo-item-t] a{color:inherit;text-decoration:none;}",
       "[data-bo-item-t] a:hover{text-decoration:underline;}",
       "[data-bo-item-n]{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary,inherit);margin:0;}",
-      "[data-bo-item-why]{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,inherit);",
+      // 2026-12-07 修：本行原先缺收尾的「}」——从这条起，其后 [data-bo-panel]/[data-bo-list]/
+      // [data-bo-cmt] 等全部规则被解析器吞进这条声明里，面板网格与头区排布因此整体失效。
+      "[data-bo-item-why]{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,inherit);}",
     "[data-bo-item-ph]{aspect-ratio:16/9;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));border-radius:8px;width:100%;}",
     "[data-bo-msgflow]{display:flex;flex-direction:column;gap:6px;padding:8px 2px;}",
     "[data-bo-msg]{max-width:78%;padding:6px 10px;border-radius:12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.14));font-size:12.5px;line-height:18px;word-break:break-word;}",
@@ -805,7 +813,7 @@ window.__ModuleLoader__.load({
               { className: "bo-rows" },
               FIELDS.filter((f) => f.group === g).map((f) => {
                 const v = getPath(cfg || {}, f.path);
-                return h(Row, { key: f.path.join("."), label: f.label, hint: f.hint, control: fieldControl({ ...f, value: v }) });
+                return h(Row, { key: f.path.join("."), label: f.label, hint: f.hint, children: fieldControl({ ...f, value: v }) });
               }),
             ),
           ),
@@ -1452,7 +1460,12 @@ window.__ModuleLoader__.load({
           { "data-bo-panel-head": "" },
           h(BiliIcon),
           h("span", { "data-bo-panel-title": "" }, "B站"),
-          stat ? boDot(stat) : null,
+          // 2026-12-07 修：boDot() 返回 {c,t} 对象，直接当 children 会触发 React #31
+          // （Objects are not valid as a React child）→ 整个 main slot 崩成空白。
+          // 3100 试验场实测抓到：slot entry crashed in 'main' … keys {c, t}。
+          stat
+            ? (d => h("span", { "data-bo-dot": "", style: { color: d.c } }, d.t))(boDot(stat))
+            : null,
           h(
             "button",
             { "data-bo-panel-refresh": "", onClick: () => { try { stObj.refresh && stObj.refresh(); } catch {} } },
