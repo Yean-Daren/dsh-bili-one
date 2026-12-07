@@ -15,7 +15,7 @@
  * 本版修复的旧面板问题：
  *   · WatchTab 用了不存在的 token（--dsw-alias-border/--dsw-alias-text）—— 正是
  *     scroll 2026-10-21 翻车案例 → 换实证存在的 border-l2 / label-secondary
- *   · 谷时段编辑器为只读展示（cfg.windows 仅前端 DEFAULT_WINDOWS 兜底显示，不提交）；
+ *   · 谷时段编辑器直接写 cfg.windows（增删/开关/改时间），保存走整份 POST /config；
  *     真实提交键仍是 noon/night/noonWindow/nightWindow（后端 lib/state.mjs valleyWindows
  *     判定数据源，index.js:1671），R-02 #4 修正注释与实现不一致
  *   · 平铺一页无分组 → tab 三组（日常 / 账号 / 运行）
@@ -240,26 +240,38 @@ window.__ModuleLoader__.load({
       { group: "通知", kind: "text", path: ["notifyCmd"], label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
     ];
 
-    /* ── 谷时段只读展示（scroll client.js:176 win 只读语义：编辑交给 DSH 原生设置页，插件面板不做增删编辑器） ── */
+    /* ── 谷时段编辑器（v0.4.9：后端 cfg.windows 已接通，这里负责增删/单独开关/改时间） ── */
     const DEFAULT_WINDOWS = [
       { label: "中午谷时", start: "12:00", end: "14:00", off: false },
       { label: "晚上谷时", start: "18:00", end: "09:00", off: false },
     ];
-    function WindowsReadonly({ windows }) {
-      const list = Array.isArray(windows) && windows.length ? windows : DEFAULT_WINDOWS;
-      return h(
-        "div",
-        { className: "bo-sub" },
-        list.map((w, i) =>
-          h(
-            "div",
-            { key: (w && w.label) || "row-" + i, className: "bo-row" },
-            h("span", { className: "bo-label" }, w.label || ("时段 " + (i + 1))),
-            h("span", { className: "bo-note" }, (w.start || "12:00") + " 到 " + (w.end || "14:00")),
-            h("span", { className: w.off === true ? "bo-wtag bo-wtag-off" : "bo-wtag bo-wtag-on" }, w.off === true ? "停用" : "启用"),
+    function WindowsEditor({ list, onChange }) {
+      const rows = Array.isArray(list) ? list : [];
+      const upd = (i, patch) => onChange(rows.map((w, k) => (k === i ? Object.assign({}, w, patch) : w)));
+      const del = (i) => {
+        const next = rows.filter((_, k) => k !== i);
+        // 删空时留一条「全部关闭」占位：空数组会被后端当成"没配过"回退旧两槽，反而又开了
+        onChange(next.length ? next : [{ label: "（已全部关闭）", start: "00:00", end: "00:00", off: true }]);
+      };
+      const add = () => onChange(rows.concat([{ label: "时段 " + (rows.length + 1), start: "12:00", end: "14:00", off: false }]));
+      return h("div", { className: "bo-sub" },
+        rows.length === 0
+          ? h("div", { className: "bo-note" }, "没有自定义时段：工作日不会自动刷（周末仍全天算谷时）。点下面「添加时段」建一个，或把「自动刷」改成 always。")
+          : null,
+        rows.map((w, i) =>
+          h("div", { key: "win-" + i, className: "bo-row", style: { gap: 6, alignItems: "center", flexWrap: "wrap" } },
+            h("input", { className: "bo-input", style: { width: 92 }, value: w.label || "", placeholder: "名称", "aria-label": "时段名称", onChange: (e) => upd(i, { label: e.target.value }) }),
+            h("input", { className: "bo-input", type: "time", style: { width: 86 }, value: w.start || "12:00", "aria-label": "开始时间", onChange: (e) => upd(i, { start: e.target.value }) }),
+            h("span", { className: "bo-note" }, "到"),
+            h("input", { className: "bo-input", type: "time", style: { width: 86 }, value: w.end || "14:00", "aria-label": "结束时间", onChange: (e) => upd(i, { end: e.target.value }) }),
+            h(Switch, { on: w.off !== true, onChange: (on) => upd(i, { off: !on }) }),
+            h("button", { className: "bo-btn2 bo-btn", onClick: () => del(i), title: "删除这个时段" }, "删"),
           ),
         ),
-        h("div", { className: "bo-note", style: { marginTop: 4 } }, "时段的增删与时间在 DSH 原生设置页编辑（右上角「打开配置文件」，scroll 同款分工）"),
+        h("div", { style: { marginTop: 6 } },
+          h("button", { className: "bo-btn2 bo-btn", onClick: add }, "+ 添加时段"),
+        ),
+        h("div", { className: "bo-note", style: { marginTop: 4 } }, "跨零点：开始 18:00、结束 09:00。开关关掉=这一段不生效；全关=工作日不自动刷。改完点下面「保存」。"),
       );
     }
     function BiliOneSection() {
@@ -512,8 +524,8 @@ window.__ModuleLoader__.load({
 
         /* ── 日常（tab 泄漏修复：谷时段+分组只在 daily tab 渲染；保存按钮进 tab 栏右侧，scroll :132 同款） ── */
         tab === "daily" && h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
-          h("div", { className: "bo-group" }, "谷时段（在原生设置页编辑）"),
-          h(WindowsReadonly, { windows: windows }),
+          h("div", { className: "bo-group" }, "谷时段（可增删 · 可单独关闭）"),
+          h(WindowsEditor, { list: windows, onChange: (next) => setCfg((c) => Object.assign({}, c, { windows: next })) }),
         ),
         GROUPS.map((g) =>
           h(
