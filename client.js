@@ -275,6 +275,10 @@ window.__ModuleLoader__.load({
       "[data-bo-item-n]{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary,inherit);margin:0;}",
       "[data-bo-item-why]{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,inherit);",
     "[data-bo-item-ph]{aspect-ratio:16/9;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));border-radius:8px;width:100%;}",
+    "[data-bo-msgflow]{display:flex;flex-direction:column;gap:6px;padding:8px 2px;}",
+    "[data-bo-msg]{max-width:78%;padding:6px 10px;border-radius:12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.14));font-size:12.5px;line-height:18px;word-break:break-word;}",
+    "[data-bo-msg-me]{margin-left:auto;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;}",
+    "[data-bo-badge]{padding:1px 6px;border-radius:999px;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;font-size:10.5px;line-height:14px;font-weight:600;}",
     "/* --- F3b: panel shell / list grid / chips / states (list+chip copied from dsh-bili-scroll :115/:139-143, rest self-written) --- */",
     "[data-bo-panel]{max-width:760px;margin:0 auto;padding:12px 2px;}",
     "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;}",
@@ -1211,6 +1215,77 @@ window.__ModuleLoader__.load({
         st && st.done && list.length > 0 ? note("\u6ca1\u6709\u66f4\u591a\u4e86") : null,
       );
     }
+    function fmtTs(s) {
+      if (!s) return "";
+      const d = new Date(s * 1000);
+      const now = new Date();
+      const pad = (n) => (n < 10 ? "0" + n : "" + n);
+      const hm = pad(d.getHours()) + ":" + pad(d.getMinutes());
+      const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+      const yest = new Date(now.getTime() - 86400000);
+      const isYest = d.getFullYear() === yest.getFullYear() && d.getMonth() === yest.getMonth() && d.getDate() === yest.getDate();
+      if (sameDay) return "\u4eca\u5929 " + hm;
+      if (isYest) return "\u6628\u5929 " + hm;
+      return pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    }
+
+    function InboxPane() {
+      const [fid, setFid] = useState(0);
+      const [conv, setConv] = useState(null);
+      const [me, setMe] = useState(0);
+      const [items, setItems] = useState([]);
+      const [msgs, setMsgs] = useState([]);
+      const [loaded, setLoaded] = useState(false);
+      const [busy, setBusy] = useState(false);
+      const [err, setErr] = useState("");
+
+      const loadConvs = async () => {
+        setBusy(true); setErr("");
+        try {
+          const r = await api("POST", "/op", { op: "bili_dms" });
+          if (r && r.ok && r.data && r.data.ok) { setMe(r.data.me || 0); setItems(r.data.items || []); setLoaded(true); }
+          else setErr((r && (r.why || (r.data && r.data.why))) || "\u8bfb\u53d6\u5931\u8d25");
+        } catch (e) { setErr(String(e && e.message || e)); }
+        setBusy(false);
+      };
+      const loadLog = async (uid, nick) => {
+        setBusy(true); setErr("");
+        try {
+          const r = await api("POST", "/op", { op: "bili_dmlog", uid: uid });
+          if (r && r.ok && r.data && r.data.ok) { setMe(r.data.me || 0); setMsgs((r.data.items || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0))); setLoaded(true); }
+          else setErr((r && (r.why || (r.data && r.data.why))) || "\u8bfb\u53d6\u5931\u8d25");
+        } catch (e) { setErr(String(e && e.message || e)); }
+        setBusy(false);
+      };
+      useEffect(() => { if (fid === 0 && !loaded && !busy) loadConvs(); }, [fid]);
+      if (fid !== 0 && !conv) return null;
+
+      if (fid === 0) {
+        return h("div", null,
+          loaded && !err && !items.length ? h("div", { "data-bo-empty": "" }, "\u6ca1\u6709\u79c1\u4fe1\u4f1a\u8bdd") : null,
+          err ? h("div", { "data-bo-note": "" }, err + " \u2014\u2014 ", h("button", { "data-bo-chip": "", onClick: () => { setLoaded(false); } }, "\u91cd\u8bd5")) : null,
+          busy && !loaded ? h("div", { "data-bo-empty": "" }, "\u52a0\u8f7d\u4e2d\u2026") : null,
+          h("div", { "data-bo-list": "" },
+            items.map((x, i) => h("div", { key: (x.talker_uid || "u") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => { const uid = x.talker_uid; setConv({ uid: uid, nick: x.nick || String(uid) }); setFid(uid); setMsgs([]); setLoaded(false); loadLog(uid, x.nick); } },
+              h("div", { "data-bo-item-body": "" },
+                h("div", { "data-bo-item-t": "" }, x.nick || String(x.talker_uid || "")),
+                h("div", { "data-bo-item-n": "" }, (x.is_card ? "[\u5361\u7247\u6d88\u606f]" : (x.last_text || "")).slice(0, 60))),
+              h("div", { style: { display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 } },
+                (x.unread || 0) > 0 ? h("span", { "data-bo-badge": "" }, String(x.unread)) : null,
+                h("span", { "data-bo-item-n": "" }, fmtTs(x.ts)))))));
+      }
+      return h("div", null,
+        h("div", { style: { display: "flex", alignItems: "center", gap: "8px", margin: "2px 0 8px" } },
+          h("button", { "data-bo-chip": "", onClick: () => { setFid(0); setLoaded(false); } }, "\u2190 \u8fd4\u56de"),
+          h("span", { "data-bo-item-t": "" }, conv.nick)),
+        err ? h("div", { "data-bo-note": "" }, err) : null,
+        busy ? h("div", { "data-bo-empty": "" }, "\u52a0\u8f7d\u4e2d\u2026") : null,
+        h("div", { "data-bo-msgflow": "" },
+          msgs.map((m, i) => h("div", { key: (m.key || String(i)) + ":" + i, "data-bo-msg": "", ...(m.from_uid === me ? { "data-bo-msg-me": "" } : {}) },
+            m.is_card ? "[\u5361\u7247\u6d88\u606f]" : (m.text || "")))),
+        msgs.length ? null : (!busy && !err && loaded ? h("div", { "data-bo-empty": "" }, "\u8fd9\u4e2a\u4f1a\u8bdd\u8fd8\u6ca1\u6709\u6d88\u606f") : null));
+    }
+
     function FavPane() {
       const [fid, setFid] = useState(0);
       const [lists, setLists] = useState(null);
@@ -1242,22 +1317,22 @@ window.__ModuleLoader__.load({
         if (!lists) return h("div", { "data-bo-note": "" }, "\u52a0\u8f7d\u4e2d\u2026");
         if (!lists.length) return h("div", { "data-bo-note": "" }, "\u8fd8\u6ca1\u6709\u6536\u85cf\u5939");
         return h("div", { "data-bo-list": "" },
-          lists.map((x, i) => h("div", { key: String(x.id) + ":" + i, className: "data-bo-item", "data-bo-item": "", "data-bo-clickable": "", onClick: () => { setFid(x.id); setPage(1); setKw(null); setKwInput(""); load(x.id, 1, null); } },
-            h("div", { className: "data-bo-item-body", "data-bo-item-body": "" },
-              h("div", { className: "data-bo-item-t", "data-bo-item-t": "" }, x.title),
-              h("div", { className: "data-bo-item-n", "data-bo-item-n": "" }, (x.media_count || 0) + " \u4e2a\u89c6\u9891")))));
+          lists.map((x, i) => h("div", { key: String(x.id) + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => { setFid(x.id); setPage(1); setKw(null); setKwInput(""); load(x.id, 1, null); } },
+            h("div", { "data-bo-item-body": "" },
+              h("div", { "data-bo-item-t": "" }, x.title),
+              h("div", { "data-bo-item-n": "" }, (x.media_count || 0) + " \u4e2a\u89c6\u9891")))));
       }
       return h("div", null,
-        h("button", { className: "data-bo-chip", "data-bo-chip": "", onClick: () => { setFid(0); setPage(1); setKw(null); setKwInput(""); } }, "\u2190 \u8fd4\u56de\u6536\u85cf\u5939"),
-        h("input", { className: "data-bo-input", "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
+        h("button", { "data-bo-chip": "", onClick: () => { setFid(0); setPage(1); setKw(null); setKwInput(""); } }, "\u2190 \u8fd4\u56de\u6536\u85cf\u5939"),
+        h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
         medias && medias.length ? h("div", { "data-bo-list": "" },
-          medias.map((x, i) => h("a", { key: (x.bvid || "x") + ":" + i, href: x.bvid ? "https://www.bilibili.com/video/" + x.bvid : undefined, target: "_blank", rel: "noreferrer", className: "data-bo-item", "data-bo-item": "" },
-            i < 30 && x.bvid ? h("img", { className: "data-bo-cover", "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
-            h("div", { className: "data-bo-item-body", "data-bo-item-body": "" },
-              h("div", { className: "data-bo-item-t", "data-bo-item-t": "" }, x.title),
-              h("div", { className: "data-bo-item-n", "data-bo-item-n": "" }, (x.author || "\u672a\u77e5UP") + (x.duration ? " \u00b7 " + x.duration : "")),
-              h("div", { className: "data-bo-item-why", "data-bo-item-why": "" }, (x.play || 0) + " \u64ad\u653e \u00b7 " + (x.collect || 0) + " \u6536\u85cf"))))) : h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u6536\u85cf\u5939\u8fd8\u6ca1\u6709\u5185\u5bb9"),
-        hasMore ? h("button", { className: "data-bo-panel-refresh", "data-bo-panel-refresh": "", disabled: busy, onClick: () => { const np = page + 1; setPage(np); load(fid, np, kw); } }, busy ? "\u52a0\u8f7d\u4e2d\u2026" : "\u52a0\u8f7d\u66f4\u591a") : null);
+          medias.map((x, i) => h("a", { key: (x.bvid || "x") + ":" + i, href: x.bvid ? "https://www.bilibili.com/video/" + x.bvid : undefined, target: "_blank", rel: "noreferrer", "data-bo-item": "" },
+            i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
+            h("div", { "data-bo-item-body": "" },
+              h("div", { "data-bo-item-t": "" }, x.title),
+              h("div", { "data-bo-item-n": "" }, (x.author || "\u672a\u77e5UP") + (x.duration ? " \u00b7 " + x.duration : "")),
+              h("div", { "data-bo-item-why": "" }, (x.play || 0) + " \u64ad\u653e \u00b7 " + (x.collect || 0) + " \u6536\u85cf"))))) : h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u6536\u85cf\u5939\u8fd8\u6ca1\u6709\u5185\u5bb9"),
+        hasMore ? h("button", { "data-bo-panel-refresh": "", disabled: busy, onClick: () => { const np = page + 1; setPage(np); load(fid, np, kw); } }, busy ? "\u52a0\u8f7d\u4e2d\u2026" : "\u52a0\u8f7d\u66f4\u591a") : null);
     }
 
 
@@ -1308,9 +1383,7 @@ window.__ModuleLoader__.load({
           tab === "fav"
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
-          tab === "inbox"
-            ? h("div", { "data-bo-empty": "" }, "暂无未读")
-            : null,
+          tab === "inbox" ? h(InboxPane) : null,
           tab === "settings" ? h(BiliOneSection) : null,
         ),
       );
