@@ -9,7 +9,7 @@
 import { pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 
-const ROOT = resolve(import.meta.dirname ?? '.', '..', '..')
+const ROOT = resolve(import.meta.dirname ?? '.', '..')
 const mod = await import(pathToFileURL(resolve(ROOT, 'index.js')).href)
 
 let boxDef = null
