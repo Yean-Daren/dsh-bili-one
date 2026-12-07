@@ -1122,13 +1122,44 @@ window.__ModuleLoader__.load({
     }
 
         const PANEL_TABS = [
-      { key: "feed", label: "动态" },
+      { key: "home", label: "今日" },
       { key: "history", label: "历史" },
       { key: "fav", label: "收藏" },
       { key: "inbox", label: "消息" },
       { key: "settings", label: "设置" },
     ];
 
+    function HomePane({ st, openDetail }) { // r12: 蓝图13 §二 唯一新建页，纵向三段
+      const [next, setNext] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const r = await api("POST", "/op", { op: "bili_recommend", page: 1, count: 20 });
+            if (!alive) return;
+            const list = Array.isArray(r) ? r : (r.videos || []); // contract 11: {success,count,videos}
+            setNext({ list: list.slice(0, 3) });
+          } catch (e) { if (alive) setNext({ err: String((e && e.message) || e) }); }
+        })();
+        return () => { alive = false; };
+      }, []);
+      const note = (t) => h("div", { "data-bo-note": "" }, t);
+      const ran = st ? (st.count ?? 0) : 0;
+      const last = st && st.lastRunAt ? new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false }) : "还没跑过";
+      const card = (v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v) }, // card DOM same as FeedPane
+        i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+        h("div", { "data-bo-item-body": "" },
+          h("div", { "data-bo-item-t": "" }, v.title || "no title"),
+          h("div", { "data-bo-item-n": "" }, v.author || "")));
+      return h(React.Fragment, null,
+        note(`今天刷了 ${ran} 条 · 上次 ${last}`),
+        next && next.err ? note("读取失败：" + next.err) : null,
+        next && next.list && next.list.length ? [
+          h("div", { key: "h", "data-bo-note": "" }, "继续看"),
+          h("div", { key: "l", "data-bo-list": "" }, next.list.map(card)),
+        ] : next && next.list ? note("推荐还没有内容 —— 跑一轮之后就有了") : null,
+        h(FeedPane, { openDetail }));
+    }
     function FeedPane({ openDetail }) {
       const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"], ["buzzwords", "\u70ed\u641c\u8bcd"]];
       const [sec, setSec] = useState("recommend");
@@ -1396,7 +1427,7 @@ window.__ModuleLoader__.load({
       const st = useBiliStatus();
       const stObj = st && typeof st === "object" ? st : {};
       const stat = stObj.st;
-      const [tab, setTab] = React.useState("feed");
+      const [tab, setTab] = React.useState("home");
       const [detail, setDetail] = React.useState(null);
       return h(
         "div",
@@ -1435,7 +1466,7 @@ window.__ModuleLoader__.load({
           "div",
           { "data-bo-tab-body": "" },
           detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null) }) : null,
-          tab === "feed" ? h(FeedPane, { openDetail: setDetail }) : null,
+          tab === "home" ? h(HomePane, { st, openDetail: setDetail }) : null,
           tab === "history" ? h(HistoryPane, { openDetail: setDetail }) : null,
           tab === "fav" ? h(FavPane, { openDetail: setDetail }) : null,
           tab === "fav"
