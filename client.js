@@ -278,7 +278,9 @@ window.__ModuleLoader__.load({
     "[data-bo-msgflow]{display:flex;flex-direction:column;gap:6px;padding:8px 2px;}",
     "[data-bo-msg]{max-width:78%;padding:6px 10px;border-radius:12px;background:var(--dsw-alias-bg-layer-1,rgba(128,128,128,.14));font-size:12.5px;line-height:18px;word-break:break-word;}",
     "[data-bo-msg-me]{margin-left:auto;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;}",
-    "[data-bo-badge]{padding:1px 6px;border-radius:999px;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;font-size:10.5px;line-height:14px;font-weight:600;}",
+    "[data-bo-rows]{display:flex;flex-direction:column;gap:6px;}",
+    "[data-bo-row]{display:flex;flex-direction:row;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));cursor:pointer;}",
+    "[data-bo-row] [data-bo-item-n]{flex-shrink:0;}",    "[data-bo-badge]{padding:1px 6px;border-radius:999px;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;font-size:10.5px;line-height:14px;font-weight:600;}",
     "/* --- F3b: panel shell / list grid / chips / states (list+chip copied from dsh-bili-scroll :115/:139-143, rest self-written) --- */",
     "[data-bo-panel]{max-width:760px;margin:0 auto;padding:12px 2px;}",
     "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;}",
@@ -1248,7 +1250,7 @@ window.__ModuleLoader__.load({
         } catch (e) { setErr(String(e && e.message || e)); }
         setBusy(false);
       };
-      const loadLog = async (uid, nick) => {
+      const loadLog = async (uid) => {
         setBusy(true); setErr("");
         try {
           const r = await api("POST", "/op", { op: "bili_dmlog", uid: uid });
@@ -1265,9 +1267,9 @@ window.__ModuleLoader__.load({
           loaded && !err && !items.length ? h("div", { "data-bo-empty": "" }, "\u6ca1\u6709\u79c1\u4fe1\u4f1a\u8bdd") : null,
           err ? h("div", { "data-bo-note": "" }, err + " \u2014\u2014 ", h("button", { "data-bo-chip": "", onClick: () => { setLoaded(false); } }, "\u91cd\u8bd5")) : null,
           busy && !loaded ? h("div", { "data-bo-empty": "" }, "\u52a0\u8f7d\u4e2d\u2026") : null,
-          h("div", { "data-bo-list": "" },
-            items.map((x, i) => h("div", { key: (x.talker_uid || "u") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => { const uid = x.talker_uid; setConv({ uid: uid, nick: x.nick || String(uid) }); setFid(uid); setMsgs([]); setLoaded(false); loadLog(uid, x.nick); } },
-              h("div", { "data-bo-item-body": "" },
+          h("div", { "data-bo-rows": "" },
+            items.map((x, i) => h("div", { key: (x.talker_uid || "u") + ":" + i, "data-bo-row": "", onClick: () => { const uid = x.talker_uid; setConv({ uid: uid, nick: x.nick || String(uid) }); setFid(uid); setMsgs([]); setLoaded(false); loadLog(uid); } },
+              h("div", { "data-bo-item-body": "", style: { flex: "1", minWidth: "0" } },
                 h("div", { "data-bo-item-t": "" }, x.nick || String(x.talker_uid || "")),
                 h("div", { "data-bo-item-n": "" }, (x.is_card ? "[\u5361\u7247\u6d88\u606f]" : (x.last_text || "")).slice(0, 60))),
               h("div", { style: { display: "flex", alignItems: "center", gap: "6px", flexShrink: 0 } },
