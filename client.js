@@ -1175,7 +1175,6 @@ window.__ModuleLoader__.load({
         ran > 0 ? note(`今天刷了 ${ran} 条 · 上次 ${last}`) : null, // T5: 空态收敛，主提示交给 FeedPane
         next && next.err ? note("读取失败：" + next.err) : null,
         next && next.list && next.list.length ? [
-          h("div", { key: "h", "data-bo-note": "" }, "继续看"),
           h("div", { key: "l", "data-bo-list": "" }, next.list.map(card)),
         ] : null, // T5: 推荐空态由下方 FeedPane 的分类条+空态表达，不在这里复读
         h(FeedPane, { openDetail }));
