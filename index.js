@@ -1901,6 +1901,19 @@ async function coverFor(req, res, bv, u) {
     return out
   }
 
+  // HTTP-exposed op whitelist: read-only ops only. Write ops (reply/triple/send_message/upload/save...)
+  // are never exposed here; opening any of them is a separate batch with its own review (r7 verdict, D3:
+  // no uncontrolled entry points). Code verbatim from audit-bili-one-r7.md section F2 verdict.
+  const OP_HTTP = new Set([
+    'bili_help', 'bili_status', 'bili_me',
+    'bili_hot', 'bili_recommend', 'bili_rank', 'bili_weekly', 'bili_buzzwords',
+    'bili_history',
+    'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
+    'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',
+  ])
+  let _opSpec = null
+  const opSpec = () => (_opSpec ||= box.toolSpec())
+
   const routes = {
     // 「刷过的视频」历史栏目数据源（吸收自 bili-scroll 的 /api/bili-duty/watched，v0.2.2 找回）
     'GET /history': route('GET', '/history', async (body, q) => {
@@ -2061,6 +2074,17 @@ async function coverFor(req, res, bv, u) {
         bvid: body?.bvid,
       })
       return r
+    }),
+    'POST /op': route('POST', '/op', async (body) => {
+      const name = String(body?.op || '').trim()
+      if (!name) return { ok: false, why: '\u7f3a op' }
+      if (!OP_HTTP.has(name)) return { ok: false, why: `\u8be5 op \u4e0d\u5bf9 HTTP \u5f00\u653e\uff1a${name}` }
+      try {
+        const r = await opSpec().execute(body, {})
+        return r === undefined ? { ok: true } : r
+      } catch (e) {
+        return { ok: false, why: String((e && e.message) || e) }
+      }
     }),
   }
 

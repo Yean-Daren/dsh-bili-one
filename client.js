@@ -282,7 +282,6 @@ window.__ModuleLoader__.load({
       "[data-bo-tab]{flex:1;min-width:0;cursor:pointer;font:inherit;font-size:13px;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);}",
       "[data-bo-tab]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
       "[data-bo-tab][aria-selected=true]{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.18));color:var(--dsw-alias-label-primary,inherit);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12);}",
-      "[data-bo-away]{display:none !important;}",
 ].join("\n");
 
     const inject = ["slots", "layout"];
