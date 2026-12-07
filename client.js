@@ -1145,6 +1145,53 @@ window.__ModuleLoader__.load({
               [v.author, v.play != null ? "play " + v.play : "", v.duration || "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))));
     }
 
+    function HistoryPane() {
+      const [st, setSt] = useState(null); // {loading}|{err}|{list,cursor,done,appending}
+      const [badge, setBadge] = useState("");
+      const load = async (cursor, cur) => {
+        setSt(cursor ? { ...(cur || {}), appending: true } : { loading: true });
+        try {
+          const qs = new URLSearchParams({ ps: "30", direction: "forward" });
+          if (cursor && cursor.max) { qs.set("max", String(cursor.max)); if (cursor.view_at) qs.set("viewAt", String(cursor.view_at)); }
+          const r = await api("GET", "/history?" + qs.toString());
+          if (!r || r.ok === false) throw new Error((r && (r.error || r.why)) || "load failed");
+          const list = Array.isArray(r.list) ? r.list : [];
+          const merged = cursor ? ((cur && cur.list) || []).concat(list) : list;
+          setSt({ list: merged, cursor: r.cursor || null, done: !r.cursor || list.length === 0 });
+        } catch (e) { setSt({ err: String((e && e.message) || e) }); }
+      };
+      useEffect(() => { let alive = true; (async () => { const cur = { list: [] }; await load(null, cur); })(); return () => {}; }, []);
+      const note = (t) => h("div", { "data-bo-note": "" }, t);
+      if (st && st.err) return note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err);
+      if (st && st.loading) return note("\u8bfb\u53d6\u4e2d\u2026");
+      const list = (st && st.list) || [];
+      const badges = [];
+      for (const x of list) if (x.badge && badges.indexOf(x.badge) < 0) badges.push(x.badge);
+      const shown = badge ? list.filter((x) => x.badge === badge) : list;
+      return h("div", null,
+        badges.length > 1 ? h("div", { "data-bo-chips": "" },
+          h("button", { key: "all", "data-bo-chip": "", "data-active": badge === "" ? "" : undefined, onClick: () => setBadge("") }, "\u5168\u90e8"),
+          badges.map((b) => h("button", { key: b, "data-bo-chip": "", "data-active": badge === b ? "" : undefined, onClick: () => setBadge(b) }, b)),
+        ) : null,
+        list.length === 0 ? note("\u8fd8\u6ca1\u5237\u8fc7 \u2014\u2014 \u53bb\u300c\u52a8\u6001\u300d\u91cc\u70b9\u4e00\u4e2a\u770b\u770b") : h("div", { "data-bo-list": "" },
+          shown.map((x, i) => h("div", {
+              key: (x.bvid || "") + ":" + (x.watched_at || "") + ":" + i,
+              "data-bo-item": "", "data-bo-clickable": "", title: "\u5728\u6d4f\u89c8\u5668\u6253\u5f00",
+              onClick: () => window.open(x.url || ("https://www.bilibili.com/video/" + x.bvid), "_blank"),
+            },
+            i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : null,
+            h("div", { "data-bo-item-body": "" },
+              h("div", { "data-bo-item-t": "" }, x.title),
+              h("div", { "data-bo-item-n": "" }, (x.up || "\u672a\u77e5UP") + " \u00b7 " + (x.watched_at || "") + (x.duration_text ? " \u00b7 " + x.duration_text : "")),
+              x.progress_text ? h("div", { "data-bo-item-why": "" }, x.progress_text) : null,
+            ),
+          )),
+        ),
+        st && st.cursor && !st.done ? h("button", { "data-bo-panel-refresh": "", onClick: () => load(st.cursor, st) }, st.appending ? "\u52a0\u8f7d\u4e2d\u2026" : "\u52a0\u8f7d\u66f4\u591a") : null,
+        st && st.done && list.length > 0 ? note("\u6ca1\u6709\u66f4\u591a\u4e86") : null,
+      );
+    }
+
     function BiliOnePanel() {
       const st = useBiliStatus();
       const stObj = st && typeof st === "object" ? st : {};
@@ -1187,9 +1234,7 @@ window.__ModuleLoader__.load({
           "div",
           { "data-bo-tab-body": "" },
           tab === "feed" ? h(FeedPane) : null,
-          tab === "history"
-            ? h("div", { "data-bo-empty": "" }, "还没刷过")
-            : null,
+          tab === "history" ? h(HistoryPane) : null,
           tab === "fav"
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
