@@ -259,6 +259,30 @@ window.__ModuleLoader__.load({
       "        --bo-line:var(--dsw-alias-border-l1); --bo-line-2:var(--dsw-alias-border-l2);",
       "        --bo-hover:var(--dsw-alias-bg-layer-2); --bo-surface:var(--dsw-alias-bg-layer-1); --bo-surface-2:var(--dsw-alias-bg-layer-2);",
       "        --bo-ok:#2ea043; --bo-warn:#d29922; --bo-err:#f85149;",
+
+      "[data-bo-item]{display:flex;flex-direction:column;overflow:hidden;border-radius:12px;",
+      "background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));",
+      "border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));",
+      "color:var(--dsw-alias-label-primary,inherit);}",
+      "[data-bo-cover]{display:block;width:100%;aspect-ratio:16/9;height:auto;object-fit:cover;",
+      "background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.1));}",
+      "[data-bo-item-body]{display:flex;flex-direction:column;gap:4px;padding:9px 11px;min-width:0;}",
+      "[data-bo-item-t]{font-size:13px;line-height:18px;font-weight:600;",
+      "color:var(--dsw-alias-label-primary,inherit);",
+      "display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;}",
+      "[data-bo-item-t] a{color:inherit;text-decoration:none;}",
+      "[data-bo-item-t] a:hover{text-decoration:underline;}",
+      "[data-bo-item-n]{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary,inherit);margin:0;}",
+      "[data-bo-item-why]{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,inherit);",
+      "display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}",
+      "[data-bo-clickable]{cursor:pointer;transition:border-color .12s,background .12s;}",
+      "[data-bo-clickable]:hover{border-color:var(--dsw-alias-brand-primary,rgba(76,141,255,.5));",
+      "background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
+      "[data-bo-tabs]{display:flex;gap:4px;padding:4px;border-radius:10px;background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08));}",
+      "[data-bo-tab]{flex:1;min-width:0;cursor:pointer;font:inherit;font-size:13px;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);}",
+      "[data-bo-tab]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
+      "[data-bo-tab][aria-selected=true]{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.18));color:var(--dsw-alias-label-primary,inherit);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12);}",
+      "[data-bo-away]{display:none !important;}",
 ].join("\n");
 
     const inject = ["slots", "layout"];
@@ -1075,6 +1099,53 @@ window.__ModuleLoader__.load({
       { key: "settings", label: "设置" },
     ];
 
+    function FeedPane() {
+      const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"], ["buzzwords", "\u70ed\u641c\u8bcd"]];
+      const [sec, setSec] = useState("recommend");
+      const [st, setSt] = useState(null);
+      useEffect(() => {
+        let alive = true;
+        setSt({ loading: true }); // switch clears previous list (r7 s5)
+        (async () => {
+          try {
+            const body = sec === "buzzwords" ? { op: "bili_buzzwords" } : { op: "bili_" + sec, page: 1, count: 20 };
+            const r = await api("POST", "/op", body);
+            if (!alive) return;
+            if (!r || r.ok === false) { setSt({ err: (r && (r.error || r.why)) || "load failed" }); return; }
+            if (sec === "buzzwords") {
+              const words = (r.buzzwords || []).map((w) => (typeof w === "string" ? w : w)).filter(Boolean);
+              setSt({ words });
+            } else {
+              const list = Array.isArray(r) ? r : (r.videos || []); // weekly is a top-level array (r7 s1)
+              setSt({ list });
+            }
+          } catch (e) { if (alive) setSt({ err: String((e && e.message) || e) }); }
+        })();
+        return () => { alive = false; };
+      }, [sec]);
+      const note = (t) => h("div", { "data-bo-note": "" }, t);
+      if (st && st.err) return note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err);
+      if (st && st.loading) return note("\u8bfb\u53d6\u4e2d\u2026");
+      if (st && st.words) return h("div", { "data-bo-list": "" },
+        st.words.map((w, i) => {
+          const word = typeof w === "string" ? w : (w.word || "");
+          const heat = typeof w === "string" ? "" : (w.heat ? "\u70ed\u5ea6 " + w.heat : "");
+          return h("div", { key: i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => window.open("https://search.bilibili.com/all?keyword=" + encodeURIComponent(word), "_blank") },
+            h("div", { "data-bo-item-body": "" },
+              h("div", { "data-bo-item-t": "" }, word),
+              heat ? h("div", { "data-bo-item-n": "" }, heat) : null));
+        }));
+      const list = (st && st.list) || [];
+      if (!list.length) return note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9");
+      return h("div", { "data-bo-list": "" },
+        list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", title: "open in browser", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") },
+          i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+          h("div", { "data-bo-item-body": "" },
+            h("div", { "data-bo-item-t": "" }, v.title || "no title"),
+            h("div", { "data-bo-item-n": "" },
+              [v.author, v.play != null ? "play " + v.play : "", v.duration || "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))));
+    }
+
     function BiliOnePanel() {
       const st = useBiliStatus();
       const stObj = st && typeof st === "object" ? st : {};
@@ -1116,9 +1187,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { "data-bo-tab-body": "" },
-          tab === "feed"
-            ? h("div", { "data-bo-empty": "" }, "切换上面的推荐 / 热门 / 排行 / 每周")
-            : null,
+          tab === "feed" ? h(FeedPane) : null,
           tab === "history"
             ? h("div", { "data-bo-empty": "" }, "还没刷过")
             : null,
