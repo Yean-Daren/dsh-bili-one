@@ -282,6 +282,10 @@ window.__ModuleLoader__.load({
     "[data-bo-conv]{display:flex;flex-direction:row;align-items:center;gap:10px;padding:9px 11px;border-radius:10px;background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.06));border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));cursor:pointer;}",
     "[data-bo-conv] [data-bo-item-n]{flex-shrink:0;}",
     "[data-bo-badge]{padding:1px 6px;border-radius:999px;background:var(--dsw-alias-accent,var(--dsw-accent,#2563eb));color:#fff;font-size:10.5px;line-height:14px;font-weight:600;}",
+    "[data-bo-detail]{display:flex;flex-direction:column;gap:10px;}",
+    "[data-bo-cmt]{display:grid;grid-template-columns:36px 1fr;gap:10px;padding:10px 0;border-bottom:.5px solid var(--dsw-alias-border-l1,var(--dsw-border,#333));}",
+    "[data-bo-ph]{width:36px;height:36px;border-radius:50%;background:var(--dsw-alias-bg-layer-3,var(--dsw-bg,#222));color:var(--dsw-alias-label-secondary,var(--dsw-fg,#ccc));display:flex;align-items:center;justify-content:center;font-size:13px;}",
+    "[data-bo-meta]{display:flex;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--dsw-alias-label-secondary,var(--dsw-fg,#999));}",
     "/* --- F3b: panel shell / list grid / chips / states (list+chip copied from dsh-bili-scroll :115/:139-143, rest self-written) --- */",
     "[data-bo-panel]{max-width:760px;margin:0 auto;padding:12px 2px;}",
     "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;}",
@@ -1125,7 +1129,7 @@ window.__ModuleLoader__.load({
       { key: "settings", label: "设置" },
     ];
 
-    function FeedPane() {
+    function FeedPane({ openDetail }) {
       const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"], ["buzzwords", "\u70ed\u641c\u8bcd"]];
       const [sec, setSec] = useState("recommend");
       const [st, setSt] = useState(null);
@@ -1164,7 +1168,7 @@ window.__ModuleLoader__.load({
       const list = (st && st.list) || [];
       if (!list.length) return note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9");
       return h("div", { "data-bo-list": "" },
-        list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", title: "open in browser", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") },
+        list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v) },
           i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
           h("div", { "data-bo-item-body": "" },
             h("div", { "data-bo-item-t": "" }, v.title || "no title"),
@@ -1172,7 +1176,56 @@ window.__ModuleLoader__.load({
               [v.author, v.play != null ? "play " + v.play : "", v.duration || "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))));
     }
 
-    function HistoryPane() {
+    function nfmt(n) {
+      const v = Number(n) || 0;
+      return v >= 10000 ? (v / 10000).toFixed(1) + "\u4e07" : String(v);
+    }
+
+    function CommentRow({ c }) {
+      const name = c.user || "";
+      return h("div", { "data-bo-cmt": "" },
+        h("div", { "data-bo-ph": "" }, (name[0] || "?").toUpperCase()),
+        h("div", null,
+          h("div", { "data-bo-meta": "" }, name, h("span", null, c.like ? nfmt(c.like) : null)),
+          h("div", { "data-bo-item-t": "" }, c.content || ""),
+        ),
+      );
+    }
+
+    function DetailPane({ v, onBack }) {
+      const [cmts, setCmts] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const [err, setErr] = useState(null);
+      const load = async () => {
+        setBusy(true); setErr(null);
+        try {
+          const r = await api("POST", "/op", { op: "bili_comments", bvid: v.bvid, num: 30 });
+          if (!r || !r.ok) { setErr((r && r.why) || "\u8bf7\u6c42\u5931\u8d25"); return; }
+          setCmts((r.data && r.data.items) || []);
+        } catch (e) { setErr(String(e && e.message || e)); } finally { setBusy(false); }
+      };
+      useEffect(() => { load(); }, []);
+      const cover = v.bvid ? API + "/cover?bv=" + v.bvid : "";
+      const stats = [
+        v.play != null ? "\u64ad\u653e " + nfmt(v.play) : null,
+        v.like != null ? "\u70b9\u8d5e " + nfmt(v.like) : null,
+        v.danmaku != null ? "\u5f39\u5e55 " + nfmt(v.danmaku) : null,
+        v.reply != null ? "\u8bc4\u8bba " + nfmt(v.reply) : null,
+      ].filter(Boolean);
+      return h("div", { "data-bo-detail": "" },
+        h("button", { "data-bo-chip": "", onClick: onBack }, "\u2190 \u8fd4\u56de"),
+        cover ? h("img", { "data-bo-cover": "", src: cover, alt: "", style: { width: "100%" } }) : null,
+        h("div", { "data-bo-item-t": "", style: { marginTop: 8 } }, v.title || "no title"),
+        h("div", { "data-bo-meta": "" }, v.author || "", stats.map((s, i) => h("span", { key: i }, s))),
+        h("div", { "data-bo-item-n": "" }, v.desc || ""),
+        h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
+        h("div", { "data-bo-note": "" }, busy ? "\u8bc4\u8bba\u52a0\u8f7d\u4e2d\u2026" : err ? ("\u8bc4\u8bba\u5931\u8d25\uff1a" + err) : null),
+        cmts && cmts.length ? h("div", null, cmts.map((c, i) => h(CommentRow, { key: c.rpid || i, c }))) : null,
+        cmts && !cmts.length && !busy ? h("div", { "data-bo-empty": "" }, "\u8fd8\u6ca1\u6709\u8bc4\u8bba") : null,
+      );
+    }
+
+    function HistoryPane({ openDetail }) {
       const [st, setSt] = useState(null); // {loading}|{err}|{list,cursor,done,appending}
       const [badge, setBadge] = useState("");
       const load = async (cursor) => {
@@ -1203,8 +1256,8 @@ window.__ModuleLoader__.load({
         list.length === 0 ? note("\u8fd8\u6ca1\u5237\u8fc7 \u2014\u2014 \u53bb\u300c\u52a8\u6001\u300d\u91cc\u70b9\u4e00\u4e2a\u770b\u770b") : h("div", { "data-bo-list": "" },
           shown.map((x, i) => h("div", {
               key: (x.bvid || "") + ":" + (x.watched_at || "") + ":" + i,
-              "data-bo-item": "", "data-bo-clickable": "", title: "\u5728\u6d4f\u89c8\u5668\u6253\u5f00",
-              onClick: () => window.open(x.url || ("https://www.bilibili.com/video/" + x.bvid), "_blank"),
+              "data-bo-item": "", "data-bo-clickable": "", 
+              onClick: () => x.bvid && openDetail(x),
             },
             i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : null,
             h("div", { "data-bo-item-body": "" },
@@ -1289,7 +1342,7 @@ window.__ModuleLoader__.load({
         msgs.length ? null : (!busy && !err && loaded ? h("div", { "data-bo-empty": "" }, "\u8fd9\u4e2a\u4f1a\u8bdd\u8fd8\u6ca1\u6709\u6d88\u606f") : null));
     }
 
-    function FavPane() {
+    function FavPane({ openDetail }) {
       const [fid, setFid] = useState(0);
       const [lists, setLists] = useState(null);
       const [medias, setMedias] = useState(null);
@@ -1329,7 +1382,7 @@ window.__ModuleLoader__.load({
         h("button", { "data-bo-chip": "", onClick: () => { setFid(0); setPage(1); setKw(null); setKwInput(""); } }, "\u2190 \u8fd4\u56de\u6536\u85cf\u5939"),
         h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
         medias && medias.length ? h("div", { "data-bo-list": "" },
-          medias.map((x, i) => h("a", { key: (x.bvid || "x") + ":" + i, href: x.bvid ? "https://www.bilibili.com/video/" + x.bvid : undefined, target: "_blank", rel: "noreferrer", "data-bo-item": "" },
+          medias.map((x, i) => h("div", { key: (x.bvid || "x") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => x.bvid && openDetail(x) },
             i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
@@ -1344,6 +1397,7 @@ window.__ModuleLoader__.load({
       const stObj = st && typeof st === "object" ? st : {};
       const stat = stObj.st;
       const [tab, setTab] = React.useState("feed");
+      const [detail, setDetail] = React.useState(null);
       return h(
         "div",
         { "data-bo-panel": "" },
@@ -1380,9 +1434,10 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { "data-bo-tab-body": "" },
-          tab === "feed" ? h(FeedPane) : null,
-          tab === "history" ? h(HistoryPane) : null,
-          tab === "fav" ? h(FavPane) : null,
+          detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null) }) : null,
+          tab === "feed" ? h(FeedPane, { openDetail: setDetail }) : null,
+          tab === "history" ? h(HistoryPane, { openDetail: setDetail }) : null,
+          tab === "fav" ? h(FavPane, { openDetail: setDetail }) : null,
           tab === "fav"
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
