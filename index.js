@@ -1426,7 +1426,7 @@ function applyInner(ctx, config) {
         lastWhy: state.lastWhy || '',
         lastTop: state.lastTopBvid || '',
         inValleyNow: inValley(now, valleyWindows(cfg)),
-        windows: (() => { const w = valleyWindows(cfg); return { noon: cfg.noon === false ? '关' : `${w.noon.start}–${w.noon.end}`, night: cfg.night === false ? '关' : `${w.night.start}–${w.night.end}` } })(),
+        windows: (() => { const w = valleyWindows(cfg); const arr = Object.values(w).map((v) => `${v.label ? v.label + ' ' : ''}${v.start}–${v.end}`); return arr.length ? arr : ['无（工作日不在谷时）'] })(),
         nextRunHint: inValley(now, valleyWindows(cfg)) ? '现在正处在谷时窗口内' : '现在不在窗口内，等下一个窗口',
         loggedIn: Boolean(cred),
         mcp: existsSync(join(CRED_BASE, 'mcp_server.py')) ? '已铺好' : '没铺（跑 bili_setup）',
@@ -1856,7 +1856,7 @@ async function coverFor(req, res, bv, u) {
       try {
         const cred = readCred()
         const vr = await api.get('/x/web-interface/view', { bvid: bv }, cred)
-        pic = vr?.data?.pic || ''
+        pic = vr?.pic || vr?.data?.pic || ''  // R-05: api.get 返回的已是 j.data（视频对象），vr.data 恒 undefined
       } catch (e) { log(`cover: view ${bv} 失败: ${e?.message ?? e}`) }
     }
     if (!pic) { coverNotFound(res); return }
