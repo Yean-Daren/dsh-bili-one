@@ -1200,8 +1200,8 @@ window.__ModuleLoader__.load({
         setBusy(true); setErr(null);
         try {
           const r = await api("POST", "/op", { op: "bili_comments", bvid: v.bvid, num: 30 });
-          if (!r || !r.ok) { setErr((r && r.why) || "\u8bf7\u6c42\u5931\u8d25"); return; }
-          setCmts((r.data && r.data.items) || []);
+          if (r && r.error) setErr(String(r.error));
+          setCmts((r && Array.isArray(r.comments)) ? r.comments : []);
         } catch (e) { setErr(String(e && e.message || e)); } finally { setBusy(false); }
       };
       useEffect(() => { load(); }, []);
@@ -1299,8 +1299,8 @@ window.__ModuleLoader__.load({
         setBusy(true); setErr("");
         try {
           const r = await api("POST", "/op", { op: "bili_dms" });
-          if (r && r.ok && r.data && r.data.ok) { setMe(r.data.me || 0); setItems(r.data.items || []); setLoaded(true); }
-          else setErr((r && (r.why || (r.data && r.data.why))) || "\u8bfb\u53d6\u5931\u8d25");
+          if (r && r.ok) { setMe(r.me || 0); setItems(r.items || []); setLoaded(true); }
+          else setErr((r && (r.error || r.why)) || "读取失败");
         } catch (e) { setErr(String(e && e.message || e)); }
         setBusy(false);
       };
@@ -1308,8 +1308,8 @@ window.__ModuleLoader__.load({
         setBusy(true); setErr("");
         try {
           const r = await api("POST", "/op", { op: "bili_dmlog", uid: uid });
-          if (r && r.ok && r.data && r.data.ok) { setMe(r.data.me || 0); setMsgs((r.data.items || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0))); setLoaded(true); }
-          else setErr((r && (r.why || (r.data && r.data.why))) || "\u8bfb\u53d6\u5931\u8d25");
+          if (r && r.ok) { setMsgs((r.items || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0))); setLoaded(true); }
+          else setErr((r && (r.error || r.why)) || "读取失败");
         } catch (e) { setErr(String(e && e.message || e)); }
         setBusy(false);
       };
@@ -1358,12 +1358,12 @@ window.__ModuleLoader__.load({
           const body = fidArg ? { op: "bili_favcontent", mediaId: fidArg, page: pageArg || 1 } : { op: "bili_favlists" };
           if (fidArg && kwArg) body.keyword = kwArg;
           const r = await api("POST", "/op", body);
-          if (!r || !r.ok) { setErr((r && r.why) || "\u8bf7\u6c42\u5931\u8d25"); return; }
-          const d = r.data || {};
+          if (!r) { setErr("请求失败"); return; }
+
           if (fidArg) {
-            setMedias((prev) => (pageArg && pageArg > 1 ? prev || [] : []).concat(d.medias || []));
-            setHasMore(!!d.has_more);
-          } else { setLists(d.lists || []); setHasMore(false); }
+            setMedias((prev) => (pageArg && pageArg > 1 ? prev || [] : []).concat(r.medias || []));
+            setHasMore(!!r.has_more);
+          } else { setLists(r.lists || []); setHasMore(false); }
         } catch (e) { setErr("\u7f51\u7edc\u9519\u8bef\uff1a" + ((e && e.message) || String(e))); }
         finally { setBusy(false); }
       };

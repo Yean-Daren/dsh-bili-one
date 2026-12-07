@@ -14,3 +14,7 @@ if [ -n "$miss" ]; then
   exit 1
 fi
 echo "OK $(wc -l < "$used" | tr -d ' ') 个 data-bo-* 属性全部有 CSS"
+
+# DUPLICATE-CHECK (F5b lessons): same data-bo-* selector defined twice => fail
+DUP=$(grep -oE '"\[data-bo-[a-z-]+\]\{"' client.js | sort | uniq -d)
+if [ -n "$DUP" ]; then echo "FAIL duplicate selector: $DUP"; exit 1; fi
