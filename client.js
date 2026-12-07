@@ -868,18 +868,6 @@ window.__ModuleLoader__.load({
           h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: refresh }, "刷新"),
         ),
         err ? h("div", { className: "bo-status-err" }, "状态读取：", err) : null,
-        // 依赖体检横条（whale deps() 同款：✓/✗ 一眼看完，✗ 给出修法）
-        st && Array.isArray(st.deps)
-          ? h(
-              "div",
-              { className: "bo-deps" },
-              st.deps.map((d, i) =>
-                h("span", { key: d.name || i, className: "bo-dep", "data-ok": d.ok ? "" : undefined, title: d.hint || "" },
-                  (d.ok ? "✓ " : "✗ ") + d.name,
-                ),
-              ),
-            )
-          : null,
         /* WatchTab 不再嵌入面板（主人 2026-12-05 路径单一性裁决）：侧栏「刷B站」=控制台，
          * 会话顶部「刷过的视频」tab=看历史，scroll 同款分工，两入口不再指向同一内容 */
       );
