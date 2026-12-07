@@ -274,6 +274,7 @@ window.__ModuleLoader__.load({
       "[data-bo-item-t] a:hover{text-decoration:underline;}",
       "[data-bo-item-n]{font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary,inherit);margin:0;}",
       "[data-bo-item-why]{font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,inherit);",
+    "[data-bo-item-ph]{aspect-ratio:16/9;background:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.12));border-radius:8px;width:100%;}",
     "/* --- F3b: panel shell / list grid / chips / states (list+chip copied from dsh-bili-scroll :115/:139-143, rest self-written) --- */",
     "[data-bo-panel]{max-width:760px;margin:0 auto;padding:12px 2px;}",
     "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;}",
@@ -1210,6 +1211,55 @@ window.__ModuleLoader__.load({
         st && st.done && list.length > 0 ? note("\u6ca1\u6709\u66f4\u591a\u4e86") : null,
       );
     }
+    function FavPane() {
+      const [fid, setFid] = useState(0);
+      const [lists, setLists] = useState(null);
+      const [medias, setMedias] = useState(null);
+      const [page, setPage] = useState(1);
+      const [hasMore, setHasMore] = useState(false);
+      const [kw, setKw] = useState(null);
+      const [kwInput, setKwInput] = useState("");
+      const [busy, setBusy] = useState(false);
+      const [err, setErr] = useState(null);
+      const load = async (fidArg, pageArg, kwArg) => {
+        setBusy(true); setErr(null);
+        try {
+          const body = fidArg ? { op: "bili_favcontent", mediaId: fidArg, page: pageArg || 1 } : { op: "bili_favlists" };
+          if (fidArg && kwArg) body.keyword = kwArg;
+          const r = await api("POST", "/op", body);
+          if (!r || !r.ok) { setErr((r && r.why) || "\u8bf7\u6c42\u5931\u8d25"); return; }
+          const d = r.data || {};
+          if (fidArg) {
+            setMedias((prev) => (pageArg && pageArg > 1 ? prev || [] : []).concat(d.medias || []));
+            setHasMore(!!d.has_more);
+          } else { setLists(d.lists || []); setHasMore(false); }
+        } catch (e) { setErr("\u7f51\u7edc\u9519\u8bef\uff1a" + ((e && e.message) || String(e))); }
+        finally { setBusy(false); }
+      };
+      useEffect(() => { if (!fid) load(0, 1, null); }, [fid]);
+      if (err) return h("div", { "data-bo-note": "" }, err);
+      if (!fid) {
+        if (!lists) return h("div", { "data-bo-note": "" }, "\u52a0\u8f7d\u4e2d\u2026");
+        if (!lists.length) return h("div", { "data-bo-note": "" }, "\u8fd8\u6ca1\u6709\u6536\u85cf\u5939");
+        return h("div", { "data-bo-list": "" },
+          lists.map((x, i) => h("div", { key: String(x.id) + ":" + i, className: "data-bo-item", "data-bo-item": "", "data-bo-clickable": "", onClick: () => { setFid(x.id); setPage(1); setKw(null); setKwInput(""); load(x.id, 1, null); } },
+            h("div", { className: "data-bo-item-body", "data-bo-item-body": "" },
+              h("div", { className: "data-bo-item-t", "data-bo-item-t": "" }, x.title),
+              h("div", { className: "data-bo-item-n", "data-bo-item-n": "" }, (x.media_count || 0) + " \u4e2a\u89c6\u9891")))));
+      }
+      return h("div", null,
+        h("button", { className: "data-bo-chip", "data-bo-chip": "", onClick: () => { setFid(0); setPage(1); setKw(null); setKwInput(""); } }, "\u2190 \u8fd4\u56de\u6536\u85cf\u5939"),
+        h("input", { className: "data-bo-input", "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
+        medias && medias.length ? h("div", { "data-bo-list": "" },
+          medias.map((x, i) => h("a", { key: (x.bvid || "x") + ":" + i, href: x.bvid ? "https://www.bilibili.com/video/" + x.bvid : undefined, target: "_blank", rel: "noreferrer", className: "data-bo-item", "data-bo-item": "" },
+            i < 30 && x.bvid ? h("img", { className: "data-bo-cover", "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
+            h("div", { className: "data-bo-item-body", "data-bo-item-body": "" },
+              h("div", { className: "data-bo-item-t", "data-bo-item-t": "" }, x.title),
+              h("div", { className: "data-bo-item-n", "data-bo-item-n": "" }, (x.author || "\u672a\u77e5UP") + (x.duration ? " \u00b7 " + x.duration : "")),
+              h("div", { className: "data-bo-item-why", "data-bo-item-why": "" }, (x.play || 0) + " \u64ad\u653e \u00b7 " + (x.collect || 0) + " \u6536\u85cf"))))) : h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u6536\u85cf\u5939\u8fd8\u6ca1\u6709\u5185\u5bb9"),
+        hasMore ? h("button", { className: "data-bo-panel-refresh", "data-bo-panel-refresh": "", disabled: busy, onClick: () => { const np = page + 1; setPage(np); load(fid, np, kw); } }, busy ? "\u52a0\u8f7d\u4e2d\u2026" : "\u52a0\u8f7d\u66f4\u591a") : null);
+    }
+
 
     function BiliOnePanel() {
       const st = useBiliStatus();
@@ -1254,6 +1304,7 @@ window.__ModuleLoader__.load({
           { "data-bo-tab-body": "" },
           tab === "feed" ? h(FeedPane) : null,
           tab === "history" ? h(HistoryPane) : null,
+          tab === "fav" ? h(FavPane) : null,
           tab === "fav"
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
