@@ -59,10 +59,6 @@ window.__ModuleLoader__.load({
       ".bo-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l2)}",
       ".bo-btn{background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground,#fff);border:none;border-radius:6px;font-size:12.5px;height:30px;padding:0 12px;cursor:pointer;font-family:inherit;white-space:nowrap}",
       ".bo-btn:disabled{opacity:.5;cursor:default}",
-      ".bo-deps{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}",
-      ".bo-dep{font-size:12px;line-height:18px;padding:1px 8px;border-radius:6px;border:.5px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary)}",
-      ".bo-dep[data-ok]{color:var(--dsw-alias-state-success-primary, #3fae6a);border-color:currentColor}",
-      ".bo-dep:not([data-ok]){color:var(--dsw-alias-state-error-primary);border-color:currentColor}",
       // 键盘可达性（sidebar-account 同款纪律）：所有可点控件统一 focus-visible 轮廓
       ".bo-btn:focus-visible,.bo-btn2:focus-visible,.bo-chip:focus-visible,.bo-tab:focus-visible,.bo-wt-card:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #4c8bf5);outline-offset:2px}",
       ".bo-btn2{background:transparent;border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary)}",
