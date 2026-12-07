@@ -1936,9 +1936,17 @@ async function coverFor(req, res, bv, u) {
       return {
         ok: true,
         list: r.list.map((it) => ({
-          title: it.title, uri: it.uri ?? it.link, bvid: it.bvid, pic: it.pic,
-          author: it.author, part: it.part, duration: it.duration,
-          seen: it.seen_at ?? it.view_at ?? it.date, badge: it.badge ?? it.tag,
+          title: it.title,
+          url: it.url,
+          bvid: it.bvid,
+          pic: it.pic,
+          up: it.up,
+          part: it.part,
+          duration_text: it.duration_text,
+          watched_at: it.watched_at,
+          badge: it.badge,
+          progress: it.progress,
+          progress_text: it.progress_text,
         })),
         cursor: r.cursor ?? null,
       }
