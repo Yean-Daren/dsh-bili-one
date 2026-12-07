@@ -126,7 +126,7 @@ for (const [op, args, t] of A) {
   const r = await call('bili_favcontent', favId ? { mediaId: favId } : {}, 60_000)
   if (r.out?.ok === false) {
     const w = String(r.out.why || r.out.error || '')
-    push(r, favId ? (w ? 'NOTE' : 'NOTE') : 'ENV', (favId ? 'mediaId=' + favId + ' ' : 'favlists 未给出 mediaId ') + w)
+    push(r, favId ? 'NOTE' : 'ENV', (favId ? 'mediaId=' + favId + ' ' : 'favlists 未给出 mediaId ') + w)
   } else if (!r.out || JSON.stringify(r.out).length < 3) push(r, 'SUSPECT', '空对象')
   else push(r, 'OK', favId ? 'mediaId=' + favId : '无 mediaId 兜底跑通')
 }
@@ -148,7 +148,7 @@ for (const [op, args, t] of A) {
 }
 {
   const r = await call('bili_upload', { biliupPath: 'E:/tmp/fake-biliup.exe', videoPath: 'E:/tmp/r03-fake.mp4', title: 'R-03', dryRun: true }, 30_000)
-  const precheck = r.out?.ok === false && /biliup: MISSING|cookies/.test((r.out.lines || []).join('|'))
+  const precheck = r.out?.ok === false && /biliup: MISSING/.test((r.out.lines || []).join('|'))
   push(r, precheck ? 'OK' : 'BUG', precheck ? 'dry precheck blocked (biliup/cookies missing, expected)' : 'must dry:true')
 }
 {
