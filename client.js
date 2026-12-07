@@ -1238,7 +1238,7 @@ window.__ModuleLoader__.load({
           } catch (e) { if (alive) setSub({ err: String((e && e.message) || e) }); }
         })();
         return () => { alive = false; };
-      }, []);
+      }, [v.bvid]);
       const load = async () => {
         setBusy(true); setErr(null);
         try {
@@ -1247,7 +1247,7 @@ window.__ModuleLoader__.load({
           setCmts((r && Array.isArray(r.comments)) ? r.comments : []);
         } catch (e) { setErr(String(e && e.message || e)); } finally { setBusy(false); }
       };
-      useEffect(() => { load(); }, []);
+      useEffect(() => { load(); }, [v.bvid]);
       const cover = v.bvid ? API + "/cover?bv=" + v.bvid : "";
       const stats = [
         v.play != null ? "\u64ad\u653e " + nfmt(v.play) : null,
@@ -1481,13 +1481,13 @@ window.__ModuleLoader__.load({
           "div",
           { "data-bo-tab-body": "" },
           detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null) }) : null,
-          tab === "home" ? h(HomePane, { st, openDetail: setDetail }) : null,
-          tab === "history" ? h(HistoryPane, { openDetail: setDetail }) : null,
-          tab === "fav" ? h(FavPane, { openDetail: setDetail }) : null,
-          tab === "fav"
+          !detail && tab === "home" ? h(HomePane, { st, openDetail: setDetail }) : null,
+          !detail && tab === "history" ? h(HistoryPane, { openDetail: setDetail }) : null,
+          !detail && tab === "fav" ? h(FavPane, { openDetail: setDetail }) : null,
+          !detail && tab === "fav"
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
-          tab === "inbox" ? h(InboxPane) : null,
+          !detail && tab === "inbox" ? h(InboxPane) : null,
           tab === "settings" ? h(BiliOneSection) : null,
         ),
       );
