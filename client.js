@@ -831,6 +831,7 @@ window.__ModuleLoader__.load({
     function boDot(st) {
       if (!st) return { c: "var(--dsw-alias-label-tertiary)", t: "…" };
       if (!st.enabled) return { c: "#e2b93b", t: "已停用" };
+      if (st.credIncomplete) return { c: "#d1242f", t: "凭证不完整 · 请重新扫码" }; // R-05 B2
       if (!st.loggedIn) return { c: "var(--dsw-alias-label-tertiary)", t: "未登录" };
       return { c: "#3fae6a", t: "运行中" };
     }

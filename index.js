@@ -1429,6 +1429,7 @@ function applyInner(ctx, config) {
         windows: (() => { const w = valleyWindows(cfg); const arr = Object.values(w).map((v) => `${v.label ? v.label + ' ' : ''}${v.start}–${v.end}`); return arr.length ? arr : ['无（工作日不在谷时）'] })(),
         nextRunHint: inValley(now, valleyWindows(cfg)) ? '现在正处在谷时窗口内' : '现在不在窗口内，等下一个窗口',
         loggedIn: Boolean(cred),
+        credIncomplete: cred?.dedeuseridMissing === true, // R-05 B2: login.mjs:108 已打标，此前无人读
         mcp: existsSync(join(CRED_BASE, 'mcp_server.py')) ? '已铺好' : '没铺（跑 bili_setup）',
         traffic: traffic.status(),
         dataDir: cfg.dataDir || join(DSH_HOME, 'bili-one'),
@@ -1955,6 +1956,7 @@ async function coverFor(req, res, bv, u) {
         lastRunAt: state.lastRunAt || 0,
         lastTopBvid: state.lastTopBvid || '',
         loggedIn: Boolean(cred),
+        credIncomplete: cred?.dedeuseridMissing === true, // R-05 B2: login.mjs:108 已打标，此前无人读
         credMissing: cred ? missingCredFields(cred) : null,
         traffic: traffic.status(),
         api: api.status(),
