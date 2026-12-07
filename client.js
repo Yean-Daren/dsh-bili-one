@@ -1471,7 +1471,7 @@ window.__ModuleLoader__.load({
                 "data-active": tab === t.key ? "" : undefined,
                 role: "tab",
                 "aria-selected": tab === t.key ? "true" : "false",
-                onClick: () => setTab(t.key),
+                onClick: () => { setDetail(null); setTab(t.key); },
               },
               t.label,
             ),
@@ -1488,7 +1488,7 @@ window.__ModuleLoader__.load({
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
           !detail && tab === "inbox" ? h(InboxPane) : null,
-          tab === "settings" ? h(BiliOneSection) : null,
+          !detail && tab === "settings" ? h(BiliOneSection) : null,
         ),
       );
     }
