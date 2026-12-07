@@ -1908,6 +1908,7 @@ async function coverFor(req, res, bv, u) {
     'bili_help', 'bili_status', 'bili_me',
     'bili_hot', 'bili_recommend', 'bili_rank', 'bili_weekly', 'bili_buzzwords',
     'bili_history',
+    'bili_comments', 'bili_subtitle',
     'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
     'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',
   ])

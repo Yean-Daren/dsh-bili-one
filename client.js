@@ -1227,6 +1227,18 @@ window.__ModuleLoader__.load({
       const [cmts, setCmts] = useState(null);
       const [busy, setBusy] = useState(false);
       const [err, setErr] = useState(null);
+      const [sub, setSub] = useState(null); // r13: {text,language,segments}|{message}|{err} - no ok/data wrapper
+      const [subOpen, setSubOpen] = useState(false);
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const r = await api("POST", "/op", { op: "bili_subtitle", bvid: v.bvid });
+            if (alive) setSub(r || { err: "empty response" });
+          } catch (e) { if (alive) setSub({ err: String((e && e.message) || e) }); }
+        })();
+        return () => { alive = false; };
+      }, []);
       const load = async () => {
         setBusy(true); setErr(null);
         try {
@@ -1249,6 +1261,9 @@ window.__ModuleLoader__.load({
         h("div", { "data-bo-item-t": "", style: { marginTop: 8 } }, v.title || "no title"),
         h("div", { "data-bo-meta": "" }, v.author || "", stats.map((s, i) => h("span", { key: i }, s))),
         h("div", { "data-bo-item-n": "" }, v.desc || ""),
+        sub && typeof sub.text === "string" && sub.text.trim() ? h(LogFold, { label: "\u5b57\u5e55", desc: (sub.language || "") + " \u00b7 " + (sub.segments || 0) + " \u6bb5", text: sub.text, open: subOpen, onToggle: () => setSubOpen(!subOpen) }) :
+        sub && sub.message ? h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u89c6\u9891\u6ca1\u6709\u5b57\u5e55") :
+        sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
         h("div", { "data-bo-note": "" }, busy ? "\u8bc4\u8bba\u52a0\u8f7d\u4e2d\u2026" : err ? ("\u8bc4\u8bba\u5931\u8d25\uff1a" + err) : null),
         cmts && cmts.length ? h("div", null, cmts.map((c, i) => h(CommentRow, { key: c.rpid || i, c }))) : null,
