@@ -12,14 +12,9 @@
  *     FIELDS 唯一真相 / 整份配置提交（未显示字段不抹）/ label-primary-foreground
  *   · dsh-bili-humanism —— 无 UI 面，无参考价值（如实记录）
  *
- * 本版修复的旧面板问题：
- *   · WatchTab 用了不存在的 token（--dsw-alias-border/--dsw-alias-text）—— 正是
- *     scroll 2026-10-21 翻车案例 → 换实证存在的 border-l2 / label-secondary
- *   · 谷时段编辑器直接写 cfg.windows（增删/开关/改时间），保存走整份 POST /config；
- *     真实提交键仍是 noon/night/noonWindow/nightWindow（后端 lib/state.mjs valleyWindows
- *     判定数据源，index.js:1671），R-02 #4 修正注释与实现不一致
- *   · 平铺一页无分组 → tab 三组（日常 / 账号 / 运行）
- *   · 主按钮写死颜色风险 → 统一 label-primary-foreground
+ * R-06 F1：组件库逐字取自 dsh-bili-pond client.js:449-541（bd→bo），
+ * CSS 八段+变量层取自 pond :64-77/:104-146/:149-190/:221-234/:322-343/:352-367/:2194-2198；
+ * 外壳 BiliOnePanel（顶栏+5 tab 空态+设置 tab 嵌 BiliOneSection），tab 写法照 openbiliclaw LIBRARY_TABS。
  * 数据流不变：GET/POST /api/bili-one/config（整份 cfg 提交）+ GET /status +
  * 登录轮询 + POST /cookie + POST /run + GET /history。
  * ============================================================================
@@ -115,7 +110,156 @@ window.__ModuleLoader__.load({
       ".bo-avatar-ph{width:20px;height:20px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);font-size:11px}",
       ".bo-name{color:var(--dsw-alias-label-primary);font-size:12.5px;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
       ".bo-lv{font-size:10px;line-height:14px;font-weight:600;padding:0 5px;border-radius:6px;background:var(--dsw-alias-brand-primary);color:var(--dsw-alias-label-primary-foreground);flex:none}",
-    ].join("\n");
+          "/* ══ R-06 F1 组件库 CSS：逐字取自 dsh-bili-pond client.js，bd→bo ══ */",
+      "  --bo-surface:var(--dsw-alias-bg-layer-1,var(--dsw-alias-bg-base,#1b1c1e));",
+      "  --bo-surface-2:var(--dsw-alias-bg-layer-2,rgba(128,128,128,.08));",
+      "  --bo-input:var(--dsw-alias-bg-base,rgba(0,0,0,.18));",
+      "  --bo-line:var(--dsw-alias-border-l1,rgba(128,128,128,.20));",
+      "  --bo-line-2:var(--dsw-alias-border-l2,rgba(128,128,128,.34));",
+      "  --bo-fg:var(--dsw-alias-label-primary,inherit);",
+      "  --bo-fg-2:var(--dsw-alias-label-secondary,#c5c8cd);",
+      "  --bo-fg-3:var(--dsw-alias-label-tertiary,#8b8f96);",
+      "  --bo-accent:#2563eb;",
+      "  --bo-ok:var(--dsw-alias-state-success-primary,#22c55e);",
+      "  --bo-warn:var(--dsw-alias-state-warn-primary,#f59e0b);",
+      "  --bo-err:var(--dsw-alias-state-error-primary,#ef4444);",
+      "  --bo-hover:var(--dsw-alias-bg-overlay,rgba(128,128,128,.14));",
+      "}",
+      "[data-bo-row]{",
+      "  display:flex;align-items:center;flex-wrap:wrap;gap:20px 16px;",
+      "  padding:10px 0;min-height:44px;",
+      "}",
+      "[data-bo-row] + [data-bo-row]{border-top:1px solid var(--bo-line);}",
+      "[data-bo-row-main]{flex:1 1 220px;min-width:0;}",
+      "[data-bo-row-label]{font-size:13px;font-weight:500;line-height:19px;color:var(--bo-fg);}",
+      "[data-bo-row-desc]{font-size:12px;line-height:18px;color:var(--bo-fg-3);margin-top:2px;}",
+      "[data-bo-row-ctl]{flex:0 1 auto;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;max-width:100%;margin-left:auto;}",
+      "[data-bo-row-ctl] > *{max-width:100%;}",
+      "[data-bo-row][data-bo-stack]{flex-direction:column;align-items:stretch;gap:8px;}",
+      "/* ⚠️ 纵向堆叠时 flex-basis 变成**高度**：上一条 base 规则的 flex:1 1 220px 会让标签块",
+      " *    先占 220px 高（grow 还会再撑），输入框被顶到行底部 —— 2026-10-25 实测截图就是这个大空隙。",
+      " *    ⇒ 堆叠行里两个子块都改成「按内容高度」，不参与伸缩。 */",
+      "[data-bo-row][data-bo-stack] > [data-bo-row-main]{flex:0 0 auto;}",
+      "/* ⚠️ 堆叠行的控件区改成整宽左对齐：base 那条 justify-content:flex-end 会让",
+      " *    「输入框 + 按钮」这一组被推到右边、还在窄处挤成两行（工作区路径就是这样，2026-10-25 实测）。",
+      " *    ⇒ 整宽、左起、不换行；输入框自己 flex:1 吃掉剩余宽度，「建模板」贴在它右边。 */",
+      "[data-bo-row][data-bo-stack] > [data-bo-row-ctl]{flex:0 0 auto;width:100%;justify-content:flex-start;}",
+      "[data-bo-row][data-bo-stack] [data-bo-row-ctl]{width:100%;}",
+      "[data-bo-row][data-bo-stack] [data-bo-inline]{width:100%;justify-content:flex-start;flex-wrap:nowrap;}",
+      "",
+      "/* 级联子项：左侧竖线内缩 */",
+      "[data-bo-sub]{padding-left:14px;border-left:2px solid var(--bo-line-2);margin:2px 0 6px;}",
+      "[data-bo-sub] [data-bo-row]:first-child{border-top:0;}",
+      "",
+      "/* 分组分隔线（高级设置内部用） */",
+      "[data-bo-divider]{height:1px;background:var(--bo-line);margin:6px 0;}",
+      "",
+      "/* ══ 控件：统一 32px 高 / 6px 圆角 / 13px 字号 ═══════════════════════════ */",
+      "[data-bo-input],[data-bo-select],[data-bo-textarea]{",
+      "  font-family:inherit;font-size:13px;color:var(--bo-fg);",
+      "  background:var(--bo-input);",
+      "  border:1px solid var(--bo-line-2);",
+      "  border-radius:6px;",
+      "  transition:border-color .12s ease;",
+      "}",
+      "[data-bo-input],[data-bo-select]{height:32px;padding:0 10px;}",
+      "[data-bo-textarea]{",
+      "  padding:7px 10px;line-height:19px;resize:vertical;min-height:80px;",
+      "  width:100%;display:block;",
+      "}",
+      "[data-bo-sw]{",
+      "  position:relative;flex:none;width:36px;height:20px;border-radius:10px;",
+      "  border:1px solid transparent;padding:0;cursor:pointer;",
+      "  background:var(--bo-line-2);transition:background .15s ease;",
+      "}",
+      "[data-bo-sw] i{",
+      "  position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;",
+      "  background:#fff;display:block;transition:left .15s ease;",
+      "  box-shadow:0 1px 2px rgba(0,0,0,.28);",
+      "}",
+      "[data-bo-sw][data-on]{background:var(--bo-accent);}",
+      "[data-bo-sw][data-on] i{left:18px;}",
+      "[data-bo-sw]:focus-visible{outline:2px solid var(--bo-accent);outline-offset:2px;}",
+      "[data-bo-sw][disabled]{opacity:.45;cursor:not-allowed;}",
+      "[data-bo-metrics]{",
+      "  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));",
+      "  border:1px solid var(--bo-line);border-radius:10px;overflow:hidden;",
+      "  background:var(--bo-surface);",
+      "}",
+      "/* 点赞 / 收藏这类格数不定的小指标：有几格就铺几格，关掉的那项不留半行空格 */",
+      "[data-bo-metrics][data-bo-auto]{grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));}",
+      "[data-bo-metric]{padding:11px 16px 12px;min-width:0;}",
+      "[data-bo-metric] + [data-bo-metric]{border-left:1px solid var(--bo-line);}",
+      "[data-bo-metric-label]{",
+      "  font-size:11px;font-weight:400;letter-spacing:.02em;color:var(--bo-fg-3);",
+      "  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+      "}",
+      "[data-bo-metric-value]{",
+      "  display:flex;align-items:center;gap:6px;margin-top:3px;",
+      "  font-size:15px;font-weight:600;line-height:22px;",
+      "  font-variant-numeric:tabular-nums;",
+      "  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+      "}",
+      "[data-bo-metric-value] i{width:6px;height:6px;border-radius:50%;background:var(--bo-fg-3);flex:none;display:block;}",
+      "[data-bo-metric][data-tone=\"ok\"] [data-bo-metric-value] i{background:var(--bo-ok);}",
+      "[data-bo-metric][data-tone=\"warn\"] [data-bo-metric-value] i{background:var(--bo-warn);}",
+      "[data-bo-metric][data-tone=\"err\"] [data-bo-metric-value] i{background:var(--bo-err);}",
+      "[data-bo-metric-value] span{overflow:hidden;text-overflow:ellipsis;}",
+      "[data-bo-card]{",
+      "  border:1px solid var(--bo-line);border-radius:10px;",
+      "  background:var(--bo-surface);overflow:hidden;",
+      "}",
+      "[data-bo-card-head]{",
+      "  display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;",
+      "  padding:11px 16px;border-bottom:1px solid var(--bo-line);",
+      "  background:var(--bo-surface-2);",
+      "}",
+      "[data-bo-card-title]{font-size:13px;font-weight:600;line-height:20px;}",
+      "[data-bo-card-desc]{font-size:12px;line-height:18px;color:var(--bo-fg-3);}",
+      "[data-bo-card-body]{padding:2px 16px 8px;}",
+      "[data-bo-logfold]{margin:8px 0;}",
+      "[data-bo-logfold-head]{",
+      "  display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;",
+      "  border:1px solid var(--bo-line);border-radius:6px;background:var(--bo-input);",
+      "  font-size:12px;color:var(--bo-fg-2);cursor:pointer;text-align:left;",
+      "  font-family:inherit;transition:background .12s;}",
+      "[data-bo-logfold-head]:hover{background:var(--bo-surface-2);}",
+      "[data-bo-logfold-caret]{flex:none;font-size:10px;color:var(--bo-fg-3);width:10px;}",
+      "[data-bo-logfold-label]{flex:none;font-weight:500;}",
+      "[data-bo-logfold-desc]{flex:1;min-width:0;color:var(--bo-fg-3);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}",
+      "[data-bo-logfold-hint]{flex:none;margin-left:auto;color:var(--bo-fg-3);font-size:11px;}",
+      "/* ══ 预格式块（日志 / 报告） ══════════════════════════════════════════════ */",
+      "[data-bo-pre]{",
+      "  margin:4px 0 10px;padding:10px 12px;border-radius:8px;",
+      "  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;",
+      "  font-size:11px;line-height:17px;",
+      "  white-space:pre-wrap;word-break:break-word;",
+      "  max-height:220px;overflow:auto;",
+      "  background:var(--bo-input);color:var(--bo-fg-2);",
+      "  border:1px solid var(--bo-line);",
+      "}",
+      "[data-bo-fold]{",
+      "  display:flex;align-items:center;gap:8px;width:100%;",
+      "  padding:11px 16px;margin:0;",
+      "  font-family:inherit;font-size:13px;font-weight:600;line-height:20px;",
+      "  color:var(--bo-fg);text-align:left;cursor:pointer;",
+      "  background:var(--bo-surface-2);border:0;border-bottom:1px solid transparent;",
+      "  transition:background .12s ease;",
+      "}",
+      "[data-bo-fold]:hover{background:var(--bo-hover);}",
+      "[data-bo-fold][data-open]{border-bottom-color:var(--bo-line);}",
+      "[data-bo-fold] [data-bo-chev]{",
+      "  flex:none;width:10px;height:10px;color:var(--bo-fg-3);",
+      "  transition:transform .15s ease;",
+      "}",
+      "[data-bo-fold][data-open] [data-bo-chev]{transform:rotate(90deg);}",
+      "[data-bo-fold] [data-bo-fold-extra]{",
+      "        --bo-accent:#2563eb; --bo-accent-2:#1d4ed8;",
+      "        --bo-fg:var(--dsw-alias-label-primary); --bo-fg-2:var(--dsw-alias-label-secondary); --bo-fg-3:var(--dsw-alias-label-secondary);",
+      "        --bo-line:var(--dsw-alias-border-l1); --bo-line-2:var(--dsw-alias-border-l2);",
+      "        --bo-hover:var(--dsw-alias-bg-layer-2); --bo-surface:var(--dsw-alias-bg-layer-1); --bo-surface-2:var(--dsw-alias-bg-layer-2);",
+      "        --bo-ok:#2ea043; --bo-warn:#d29922; --bo-err:#f85149;",
+].join("\n");
 
     const inject = ["slots", "layout"];
     const NS = "bili-one";
@@ -153,25 +297,103 @@ window.__ModuleLoader__.load({
       return next;
     }
 
-    /* ── 小组件（scroll 的交互件 + whale 的行式布局） ── */
+    /* ══ 组件库：逐字取自 dsh-bili-pond client.js:449-541（R-06 F1，bd→bo） ══ */
+    function Chevron() {
+      return h('svg', {
+        'data-bo-chev': '', viewBox: '0 0 10 10', width: 10, height: 10,
+        fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6,
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      }, h('path', { d: 'M3.5 1.5L7 5l-3.5 3.5' }))
+    }
+
     function Switch({ on, onChange, disabled }) {
-      return h(
-        "label",
-        { className: "bo-switch", style: { display: "inline-flex", alignItems: "center", gap: 8, cursor: disabled ? "default" : "pointer" } },
-        h("input", { type: "checkbox", role: "switch", "aria-checked": Boolean(on), checked: Boolean(on), disabled: Boolean(disabled), onChange: (e) => onChange(e.target.checked), style: { accentColor: "var(--dsw-alias-brand-primary)", width: 16, height: 16, margin: 0 } }),
-        h("span", { style: { fontSize: 12.5 } }, on ? "开" : "关"),
-      );
+      return h('button', {
+        'data-bo-sw': '',
+        'data-on': on ? '' : undefined,
+        disabled: Boolean(disabled),
+        role: 'switch',
+        'aria-checked': on ? 'true' : 'false',
+        title: on ? '已开启' : '已关闭',
+        onClick: () => { if (!disabled) onChange(!on) },
+      }, h('i'))
     }
-    function Row({ label, hint, control }) {
-      return h(
-        "div",
-        { className: "bo-row" },
-        h("div", null, h("div", { className: "bo-label" }, label), hint ? h("div", { className: "bo-hint" }, hint) : null),
-        control,
-      );
+
+    /**
+     * 标签区：`hint` 并到标签同一行（灰、12px），`desc` 才是独占第二行的那句。
+     * ⭐ 2026-10-25：设置页一行原来固定 ~60px 高，一半是「说明独占一行」撑出来的。
+     *    短说明（「0 = 不限」「硬顶 10」这种）改走 hint，行高落到 ~38px。
+     */
+    function rowLabel(label, hint, desc) {
+      return h('div', { 'data-bo-row-main': '' },
+        h('div', { 'data-bo-row-label': '' },
+          label,
+          hint ? h('span', { 'data-bo-row-hint': '' }, ` · ${hint}`) : null),
+        desc ? h('div', { 'data-bo-row-desc': '' }, desc) : null)
     }
-    function ToggleRow({ label, note, on, onChange, disabled }) {
-      return h(Row, { label, hint: note, control: h(Switch, { on, onChange, disabled }) });
+
+    /** 一行：左标签/说明，右控件 */
+    function Row({ label, desc, hint, children }) {
+      return h('div', { 'data-bo-row': '' },
+        rowLabel(label, hint, desc),
+        children ? h('div', { 'data-bo-row-ctl': '' }, children) : null)
+    }
+
+    /** 一行：开关型 */
+    function SwitchRow({ label, desc, hint, on, onChange, disabled }) {
+      return h(Row, { label, desc, hint },
+        h(Switch, { on, onChange, disabled }))
+    }
+
+    /** 一行：长控件占满（textarea / 日志等） */
+    function StackRow({ label, desc, hint, children }) {
+      return h('div', { 'data-bo-row': '', 'data-bo-stack': '' },
+        (label || hint || desc) ? rowLabel(label, hint, desc) : null,
+        h('div', { 'data-bo-row-ctl': '' }, children))
+    }
+
+    /** 两列并排：把「每轮 X / 每天 Y」这种成对的短行合成一行 */
+    function Pair({ children }) {
+      return h('div', { 'data-bo-pair': '' }, children)
+    }
+
+    /** 分组分隔线（高级设置里把几组分开用，不是空 div 拼的） */
+    function Divider() {
+      return h('div', { 'data-bo-divider': '', role: 'separator' })
+    }
+
+    /** 分组卡片：标题栏 + 正文 */
+    function Card({ title, desc, children, wide }) {
+      return h('div', { 'data-bo-card': '', 'data-bo-wide': wide ? '' : undefined },
+        (title || desc) ? h('div', { 'data-bo-card-head': '' },
+          title ? h('div', { 'data-bo-card-title': '' }, title) : null,
+          desc ? h('div', { 'data-bo-card-desc': '' }, desc) : null) : null,
+        h('div', { 'data-bo-card-body': '' }, children))
+    }
+
+    /**
+     * ⭐ 可折叠日志块（2026-10-20）
+     *    安装日志 / 转写日志都是原始终端输出，默认收起来 —— 平时不看，出问题才展开。
+     *    保持 <pre> 原样显示（不做 markdown 渲染：日志里的 * | # 会被误解析）。
+     */
+    function LogFold({ label, desc, text, open, onToggle }) {
+      if (!text) return null
+      return h('div', { 'data-bo-logfold': '' },
+        h('button', {
+          'data-bo-logfold-head': '', 'data-open': open ? '' : undefined,
+          onClick: onToggle,
+        },
+          h('span', { 'data-bo-logfold-caret': '' }, open ? '▾' : '▸'),
+          h('span', { 'data-bo-logfold-label': '' }, label),
+          desc ? h('span', { 'data-bo-logfold-desc': '' }, desc) : null,
+          h('span', { 'data-bo-logfold-hint': '' }, open ? '收起' : '展开')),
+        open ? h('pre', { 'data-bo-pre': '' }, text) : null)
+    }
+
+    /** 指标格 */
+    function Metric({ label, value, tone }) {
+      return h('div', { 'data-bo-metric': '', 'data-tone': tone || undefined },
+        h('div', { 'data-bo-metric-label': '' }, label),
+        h('div', { 'data-bo-metric-value': '' }, h('i'), h('span', null, value)))
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
@@ -845,31 +1067,73 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function BiliOnePage() {
-      const { st, err, refresh } = useBiliStatus();
-      const dot = boDot(st);
-      const used = st ? `${st.count}/${st.perDay}` : "…";
-      const mode = st ? (st.autoMode === "off" ? "手动" : st.autoMode === "valley" ? "谷时" : String(st.autoMode)) : "…";
+        const PANEL_TABS = [
+      { key: "feed", label: "动态" },
+      { key: "history", label: "历史" },
+      { key: "fav", label: "收藏" },
+      { key: "inbox", label: "消息" },
+      { key: "settings", label: "设置" },
+    ];
+
+    function BiliOnePanel() {
+      const st = useBiliStatus();
+      const stObj = st && typeof st === "object" ? st : {};
+      const stat = stObj.st;
+      const [tab, setTab] = React.useState("feed");
       return h(
         "div",
-        { className: "bo bo-page" },
-        h("h2", { className: "bo-title" }, "刷B站"),
+        { "data-bo-panel": "" },
         h(
           "div",
-          { className: "bo-status" },
-          h("span", { className: "bo-dot", style: { background: dot.c } }),
-          h("span", { className: "bo-status-t" }, dot.t),
-          h("span", { className: "bo-status-m" }, `今日 ${used} · ${mode}`),
-          h("span", { style: { flex: 1 } }),
-          h("button", { className: "bo-btn2 bo-btn", style: { height: 26 }, onClick: refresh }, "刷新"),
+          { "data-bo-panel-head": "" },
+          h(BiliIcon),
+          h("span", { "data-bo-panel-title": "" }, "B站"),
+          stat ? boDot(stat) : null,
+          h(
+            "button",
+            { "data-bo-panel-refresh": "", onClick: () => { try { stObj.refresh && stObj.refresh(); } catch {} } },
+            "刷新",
+          ),
         ),
-        err ? h("div", { className: "bo-status-err" }, "状态读取：", err) : null,
-        /* WatchTab 不再嵌入面板（主人 2026-12-05 路径单一性裁决）：侧栏「刷B站」=控制台，
-         * 会话顶部「刷过的视频」tab=看历史，scroll 同款分工，两入口不再指向同一内容 */
+        h(
+          "div",
+          { "data-bo-tabs": "", role: "tablist" },
+          PANEL_TABS.map((t) =>
+            h(
+              "button",
+              {
+                key: t.key,
+                "data-bo-tab": "",
+                "data-active": tab === t.key ? "" : undefined,
+                role: "tab",
+                "aria-selected": tab === t.key ? "true" : "false",
+                onClick: () => setTab(t.key),
+              },
+              t.label,
+            ),
+          ),
+        ),
+        h(
+          "div",
+          { "data-bo-tab-body": "" },
+          tab === "feed"
+            ? h("div", { "data-bo-empty": "" }, "切换上面的推荐 / 热门 / 排行 / 每周")
+            : null,
+          tab === "history"
+            ? h("div", { "data-bo-empty": "" }, "还没刷过")
+            : null,
+          tab === "fav"
+            ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
+            : null,
+          tab === "inbox"
+            ? h("div", { "data-bo-empty": "" }, "暂无未读")
+            : null,
+          tab === "settings" ? h(BiliOneSection) : null,
+        ),
       );
     }
 
-    // 账号卡数据：GET /me（后端 5min 缓存；前端 5min 轮询，两次轮询最多一次真打 B 站 API）
+
     function useBiliMe() {
       const [res, setRes] = useState(null);
       useEffect(() => {
@@ -1015,7 +1279,7 @@ window.__ModuleLoader__.load({
         console.error("[bili-one] sidebar.panellist 注入失败:", e && e.message);
       }
       try {
-        disposes.push(ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "bili-one" }, () => h(BiliOnePage))));
+        disposes.push(ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "bili-one" }, () => h(BiliOnePanel))));
       } catch (e) {
         console.error("[bili-one] main 面板注入失败:", e && e.message);
       }
