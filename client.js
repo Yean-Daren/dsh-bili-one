@@ -82,6 +82,7 @@ window.__ModuleLoader__.load({
       ".bo-status-m{font-size:12px;color:var(--dsw-alias-label-tertiary)}",
       ".bo-status-err{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-bottom:8px}",
       ".bo-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}",
+      "[data-bo-dot]{display:inline-flex;align-items:center;font-size:11.5px;line-height:1.4;white-space:nowrap}",
       // 账号卡对齐宿主侧栏标准卡片（sidebar-account :53-88 dsa-card 逐属性）：wrap 占满 + space-between + margin 0 2px 6px + radius/字号/字色用宿主变量——v0.4.6 排布规整整改（主人 2026-12-04 点名不规整）
       ".bo-wrap{width:100%;display:block}",
       ".bo-chip{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;margin:0 2px 6px;padding:6px 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;line-height:16px;cursor:pointer;transition:border-color .15s ease,background .15s ease}",
@@ -857,7 +858,7 @@ window.__ModuleLoader__.load({
                     key: k,
                     label,
                     hint,
-                    control: h("input", {
+                    children: h("input", {
                       className: "bo-input bo-wide",
                       type: "password",
                       value: cookie[k],
@@ -882,7 +883,7 @@ window.__ModuleLoader__.load({
               h(Row, {
                 label: "这一轮往哪刷",
                 hint: "留空=让子代理自己挑；点名某个主题就往那边刷",
-                control: h("input", { className: "bo-input bo-wide", type: "text", value: direction, placeholder: "例如：DSH 插件 / 鬼畜 / 猫咪", onChange: (e) => setDirection(e.target.value) }),
+                children: h("input", { className: "bo-input bo-wide", type: "text", value: direction, placeholder: "例如：DSH 插件 / 鬼畜 / 猫咪", onChange: (e) => setDirection(e.target.value) }),
               }),
               h("div", { className: "bo-field" },
                 h("label", { className: "bo-label" }, "「看过的视频」限定工作区"),
