@@ -281,6 +281,19 @@ window.__ModuleLoader__.load({
       "[data-bo-cover]{display:block;width:100%;aspect-ratio:16/9;height:auto;object-fit:cover;}",
       "[data-bo-player]{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}",
       "[data-bo-player-frame]{position:absolute;inset:0;width:100%;height:100%;border:0}",
+  // ══ T3 悬浮播放窗（吸收自 dsh-bili-widget/lib/client.js 的 .dy-win/.dy-dragbar/.dy-resize）
+  // widget 1173 行是完整播放器（队列/自动连播/历史/迷你专注）；这里只搬「可拖可缩的浮窗壳」，
+  // 播放交给 B 站官方 iframe —— 不重写播放逻辑，也不抢主面板。
+  "[data-bo-fab]{position:fixed;right:20px;bottom:20px;width:44px;height:44px;border-radius:50%;border:0;background:var(--bo-accent,#2563eb);color:#fff;font-size:16px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 8px 22px rgba(0,0,0,.28);z-index:2147483000;}",
+  "[data-bo-win]{position:fixed;z-index:2147483001;background:var(--dsw-alias-bg-layer-1,#16181c);border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));border-radius:12px;overflow:hidden;box-shadow:0 18px 48px rgba(0,0,0,.42);display:flex;flex-direction:column;min-width:320px;min-height:200px;}",
+  "[data-bo-win-bar]{height:32px;flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--dsw-alias-bg-layer-2,#1c1f24);color:var(--dsw-alias-label-secondary,inherit);font-size:12px;cursor:move;touch-action:none;user-select:none;}",
+  "[data-bo-win-title]{pointer-events:none;}",
+  "[data-bo-win-close]{margin-left:auto;background:transparent;border:0;color:inherit;font:inherit;font-size:14px;line-height:1;padding:2px 6px;border-radius:6px;cursor:pointer;}",
+  "[data-bo-win-close]:hover{background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.18));}",
+  "[data-bo-win-body]{flex:1 1 auto;min-height:0;position:relative;background:#000;}",
+  "[data-bo-win-frame]{position:absolute;inset:0;width:100%;height:100%;border:0;}",
+  "[data-bo-win-resize]{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:se-resize;touch-action:none;}",
+  "[data-bo-win-resize]::after{content:\"\";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid rgba(255,255,255,.45);border-bottom:2px solid rgba(255,255,255,.45);}",
       "[data-bo-item-body]{display:flex;flex-direction:column;gap:4px;padding:9px 11px;min-width:0;}",
       "[data-bo-item-t]{font-size:13px;line-height:18px;font-weight:600;",
       "color:var(--dsw-alias-label-primary,inherit);",
@@ -1427,6 +1440,7 @@ window.__ModuleLoader__.load({
         sub && sub.message ? h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u89c6\u9891\u6ca1\u6709\u5b57\u5e55") :
         sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
+        h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.__boFloatPlay && window.__boFloatPlay(v.bvid) }, "悬浮播放"),
         h("div", { "data-bo-note": "" }, busy ? "\u8bc4\u8bba\u52a0\u8f7d\u4e2d\u2026" : err ? ("\u8bc4\u8bba\u5931\u8d25\uff1a" + err) : null),
         cmts && cmts.length ? h("div", null, cmts.map((c, i) => h(CommentRow, { key: c.rpid || i, c }))) : null,
         cmts && !cmts.length && !busy ? h("div", { "data-bo-empty": "" }, "\u8fd8\u6ca1\u6709\u8bc4\u8bba") : null,
@@ -1702,6 +1716,122 @@ window.__ModuleLoader__.load({
 
     // 对照 dsh-bilibili-radio（client.js:2846 footer MiniPlayer wide 双形态）：
     // wide=宽栏全 chip；窄轨（!wide）只渲染 24px 头像+状态角标，防侧栏折叠溢出。
+// ══ T3 悬浮播放窗（吸收自 dsh-bili-widget/lib/client.js 的 .dy-win / .dy-dragbar / .dy-resize）
+// widget 1173 行是完整播放器（队列、自动连播、历史、迷你专注）；这里只搬「可拖可缩的浮窗壳」，
+// 播放交给 B 站官方 iframe —— 不重写播放逻辑，也不抢主面板。
+const BO_FLOAT_KEY = "bo-float"
+function boFloatLoad() {
+  try {
+    const o = JSON.parse(localStorage.getItem(BO_FLOAT_KEY) || "{}")
+    return {
+      on: !!o.on,
+      bvid: typeof o.bvid === "string" ? o.bvid : "",
+      x: typeof o.x === "number" ? o.x : null,
+      y: typeof o.y === "number" ? o.y : null,
+      w: typeof o.w === "number" && o.w >= 320 ? o.w : 480,
+      h: typeof o.h === "number" && o.h >= 200 ? o.h : 286,
+    }
+  } catch {
+    return { on: false, bvid: "", x: null, y: null, w: 480, h: 286 }
+  }
+}
+function BiliFloat() {
+  const [st, setSt] = React.useState(boFloatLoad)
+  const stRef = React.useRef(st)
+  stRef.current = st
+  const save = React.useCallback((patch) => {
+    setSt((prev) => {
+      const nx = Object.assign({}, prev, patch)
+      try {
+        localStorage.setItem(BO_FLOAT_KEY, JSON.stringify(nx))
+      } catch {
+        /* 隐私模式写不进去，忽略 */
+      }
+      return nx
+    })
+  }, [])
+  React.useEffect(() => {
+    window.__boFloatPlay = (bvid) => {
+      if (!bvid) return
+      const cur = stRef.current
+      const vw = window.innerWidth || 1280
+      const vh = window.innerHeight || 800
+      save({
+        on: true,
+        bvid,
+        x: cur.x == null ? Math.max(16, vw - (cur.w || 480) - 24) : cur.x,
+        y: cur.y == null ? Math.max(60, vh - (cur.h || 286) - 24) : cur.y,
+      })
+    }
+    return () => {
+      try {
+        delete window.__boFloatPlay
+      } catch {
+        window.__boFloatPlay = null
+      }
+    }
+  }, [save])
+  const dragRef = React.useRef(null)
+  function onBarDown(e) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    const s = stRef.current
+    dragRef.current = { mode: "move", sx: e.clientX, sy: e.clientY, ox: s.x ?? 40, oy: s.y ?? 40, ow: s.w, oh: s.h }
+    if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function onResizeDown(e) {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const s = stRef.current
+    dragRef.current = { mode: "resize", sx: e.clientX, sy: e.clientY, ox: s.x ?? 40, oy: s.y ?? 40, ow: s.w, oh: s.h }
+    if (e.currentTarget.setPointerCapture) e.currentTarget.setPointerCapture(e.pointerId)
+  }
+  function onMove(e) {
+    const d = dragRef.current
+    if (!d) return
+    const dx = e.clientX - d.sx
+    const dy = e.clientY - d.sy
+    if (d.mode === "move") {
+      const vw = window.innerWidth || 1280
+      const vh = window.innerHeight || 800
+      save({ x: Math.max(0, Math.min(vw - 80, d.ox + dx)), y: Math.max(0, Math.min(vh - 40, d.oy + dy)) })
+    } else {
+      save({ w: Math.max(320, d.ow + dx), h: Math.max(200, d.oh + dy) })
+    }
+  }
+  function onUp() {
+    dragRef.current = null
+  }
+  if (!st.bvid) return null
+  if (!st.on) return h("button", { "data-bo-fab": "", title: "继续看", onClick: () => save({ on: true }) }, "▷")
+  const vw = window.innerWidth || 1280
+  const vh = window.innerHeight || 800
+  const x = st.x == null ? Math.max(16, vw - st.w - 24) : st.x
+  const y = st.y == null ? Math.max(60, vh - st.h - 24) : st.y
+  return h(
+    "div",
+    { "data-bo-win": "", style: { left: x + "px", top: y + "px", width: st.w + "px", height: st.h + "px" } },
+    h(
+      "div",
+      { "data-bo-win-bar": "", onPointerDown: onBarDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp },
+      h("span", { "data-bo-win-title": "" }, "悬浮播放"),
+      h("button", { "data-bo-win-close": "", title: "收起到小圆点", onClick: () => save({ on: false }) }, "—"),
+    ),
+    h(
+      "div",
+      { "data-bo-win-body": "" },
+      h("iframe", {
+        "data-bo-win-frame": "",
+        src: "https://player.bilibili.com/player.html?bvid=" + encodeURIComponent(st.bvid) + "&autoplay=0&high_quality=1&danmaku=1",
+        scrolling: "no",
+        allowFullScreen: true,
+        allow: "autoplay; fullscreen",
+      }),
+    ),
+    h("div", { "data-bo-win-resize": "", onPointerDown: onResizeDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }),
+  )
+}
     function BiliFooterChip(props) {
       const wide = !!(props && props.wide);
       const statusRes = useBiliStatus();
@@ -1844,6 +1974,13 @@ window.__ModuleLoader__.load({
       } catch (e) {
         console.error("[bili-one] sidebar.footer.action 注入失败:", e && e.message);
       }
+
+    // T3：悬浮播放窗挂 shell.overlay（widget 同一挂载点），不放 main、不抢面板
+    try {
+        disposes.push(ctx.slots.inject("shell.overlay", () => ctx.slots.register({ name: "shell.overlay", id: "bili-one-float", order: 1000 }, () => h(BiliFloat))));
+    } catch (e) {
+        console.error("[bili-one] shell.overlay 注入失败:", e && e.message);
+    }
       if (disposes.length) console.info("[bili-one] 已登记 " + disposes.length + " 个可撤销注入（宿主卸载时调用 dispose）"); // 2026-12-04 修复：原在 apply 外层作用域引用局部变量 disposes → ReferenceError 使 bundle load 失败（浏览器 importErrors 抓出）
     }
     return { inject, apply };
