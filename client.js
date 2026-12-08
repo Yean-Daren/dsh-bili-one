@@ -1430,7 +1430,7 @@ window.__ModuleLoader__.load({
         h("div", { "data-bo-item-t": "", style: { marginTop: 8 } }, v.title || "no title"),
         h("div", { "data-bo-meta": "" }, v.author || "", stats.map((s, i) => h("span", { key: i }, s))),
         h("div", { "data-bo-item-n": "" }, v.desc || ""),
-        sub && typeof sub.text === "string" && sub.text.trim() ? h(LogFold,
+        sub && typeof sub.text === "string" && sub.text.trim() ? h(React.Fragment, null,
         h("div", { "data-bo-sub-tools": "" },
           h("button", { "data-bo-chip": "", onClick: () => (asr && asr.segs ? setAsr(null) : loadAsr()) }, asr && asr.loading ? "转写中…" : asr && asr.segs ? "收起逐句" : "逐句看画面"),
           asr && asr.err ? h("div", { "data-bo-note": "" }, "转写失败：" + asr.err) : null,
@@ -1441,7 +1441,8 @@ window.__ModuleLoader__.load({
             h("button", { "data-bo-frame-btn": "", onClick: () => grabFrame(seg.start != null ? seg.start : seg.begin) }, "画面"),
             frames[seg.start != null ? seg.start : seg.begin] ? (frames[seg.start != null ? seg.start : seg.begin].loading ? h("span", { "data-bo-note": "" }, "抽帧中…") : frames[seg.start != null ? seg.start : seg.begin].err ? h("span", { "data-bo-note": "" }, frames[seg.start != null ? seg.start : seg.begin].err) : h("span", { "data-bo-frame-text": "" }, frames[seg.start != null ? seg.start : seg.begin].text)) : null
           ))) : null
-        ), { label: "\u5b57\u5e55", desc: (sub.language || "") + " \u00b7 " + (sub.segments || 0) + " \u6bb5", text: sub.text, open: subOpen, onToggle: () => setSubOpen(!subOpen) }) :
+        ),
+        h(LogFold, { label: "\u5b57\u5e55", desc: (sub.language || "") + " \u00b7 " + (sub.segments || 0) + " \u6bb5", text: sub.text, open: subOpen, onToggle: () => setSubOpen(!subOpen) })) :
         sub && sub.message ? h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u89c6\u9891\u6ca1\u6709\u5b57\u5e55") :
         sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
