@@ -48,6 +48,8 @@ import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/c
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
+import { transcribe as asrTranscribe, asrReady } from './lib/asr.mjs'
+import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili } from './lib/bili.mjs'
@@ -445,6 +447,54 @@ function applyInner(ctx, config) {
       return call('bili_subtitle', { bvid: String(args.bvid ?? '') })
     },
   })
+
+  tool({
+    name: 'bili_asr',
+    description: '把一个视频里「说了什么」转成文字（语音转写）。字幕为空的视频靠它兜底。两路自动降级：A 路=远程 ASR（DSH_ASR_BASE_URL + DSH_ASR_API_KEY）；B 路=本地 whisper（deps/.venv-asr）。返回 segments 逐句时间戳，可配合 bili_ocr 的 at 参数抽那一秒的画面。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      lang: { type: 'string', description: '语言（默认 zh）' },
+    },
+    async execute(args) {
+      return asrTranscribe(String(args.bvid ?? ''), { lang: args.lang ? String(args.lang) : undefined })
+    },
+  })
+
+  tool({
+    name: 'bili_asr_ready',
+    description: '查 ASR 就绪状态：A 路（远程）和 B 路（本地 whisper）各配了什么、缺什么。',
+    parameters: {},
+    async execute() {
+      return asrReady()
+    },
+  })
+
+  tool({
+    name: 'bili_ocr',
+    description: '读视频画面里的字（OCR）。给 at=秒数 抽那一秒的单帧（配合 bili_asr 的字幕时间戳用）；不给 at 就整段抽帧读（默认 8 帧）。返回逐帧识别文本。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      at: { type: 'number', description: '抽第几秒的单帧（T6：字幕句 → 那一秒画面）' },
+      frames: { type: 'number', description: '整段抽几帧（默认 8，最多 30）' },
+    },
+    async execute(args) {
+      return ocrReadFrames({
+        bvid: String(args.bvid ?? ''),
+        ...(args.at != null ? { at: Number(args.at) } : {}),
+        ...(args.frames != null ? { frames: Number(args.frames) } : {}),
+      })
+    },
+  })
+
+  tool({
+    name: 'bili_ocr_ready',
+    description: '查 OCR 就绪状态：rapidocr 的 python 在不在、在哪。',
+    parameters: {},
+    async execute() {
+      return ocrReady()
+    },
+  })
+
 
   tool({
     name: 'bili_watch',
@@ -1912,8 +1962,11 @@ async function coverFor(req, res, bv, u) {
   const OP_HTTP = new Set([
     'bili_help', 'bili_status', 'bili_me',
     'bili_hot', 'bili_recommend', 'bili_rank', 'bili_weekly', 'bili_buzzwords',
+    'bili_search', // T5 兴趣轴：前端按兴趣词去搜，只读
     'bili_history',
     'bili_comments', 'bili_subtitle',
+    'bili_asr', 'bili_asr_ready', // R-16 T1：语音转写（只读）
+    'bili_ocr', 'bili_ocr_ready', // R-16 T2/T6：画面读字（只读）
     'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
     'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',
   ])

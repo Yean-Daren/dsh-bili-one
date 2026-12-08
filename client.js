@@ -333,6 +333,17 @@ window.__ModuleLoader__.load({
       "[data-bo-tab]{flex:1;min-width:0;cursor:pointer;font:inherit;font-size:13px;padding:7px 10px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);}",
       "[data-bo-tab]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
       "[data-bo-tab][aria-selected=true]{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.18));color:var(--dsw-alias-label-primary,inherit);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12);}",
+      // T5 兴趣 chips：胶囊小按钮，选中填品牌色。「全部」也走同一套，不特殊化。
+      "[data-bo-interests]{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px;}",
+      "[data-bo-interest]{appearance:none;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;line-height:1;padding:5px 10px;border-radius:999px;cursor:pointer;}",
+      // chip 的强调色用 --bo-accent（#2563eb），不用 --dsw-alias-brand-primary —— 这个宿主主题下它是 #f9fafb（近白），
+      // 选中态会变成白底白字（2026-12-08 3100 实机抓到的）
+      "[data-bo-interest]:hover{border-color:var(--bo-accent,#2563eb);color:var(--bo-accent,#2563eb);}",
+      "[data-bo-interest][aria-selected=\"true\"]{background:var(--bo-accent,#2563eb);border-color:var(--bo-accent,#2563eb);color:#fff;}",
+      // 侧栏图标的可点击外壳（R-15 排障时加的，当时漏了样式）
+      "[data-bo-nav]{display:inline-flex;align-items:center;justify-content:center;border-radius:6px;padding:2px;}",
+      "[data-bo-nav]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
+      "[data-bo-nav]:focus-visible{outline:2px solid var(--bo-accent);outline-offset:1px;}",
 ].join("\n");
 
     const inject = ["slots", "layout"];
@@ -478,6 +489,7 @@ window.__ModuleLoader__.load({
       { group: "刷站", kind: "select", path: ["autoMode"], label: "刷站模式", hint: "valley=只在谷时段自动刷；manual=手动；always=任何时候都自动", options: ["manual", "valley", "always"] },
       { group: "刷站", kind: "number", path: ["perScan"], label: "每轮挑几条", hint: "一轮扫描候选池吃几条视频" },
       { group: "刷站", kind: "number", path: ["gapMin"], label: "两轮间隔（分钟）", hint: "自动刷两轮之间至少隔多久" },
+      { group: "挑片", kind: "list", path: ["interests"], label: "兴趣方向", hint: "逗号分隔，如 单机游戏, 动画（吸收自 dsh-bili-jar 的兴趣轴；今日页按这些词过滤推荐流，留空=不过滤）" },
       { group: "挑片", kind: "number", path: ["minViews"], label: "播放量下限", hint: "低于这个播放量的视频跳过（0=不限）" },
       { group: "挑片", kind: "number", path: ["candMinViews"], label: "候选池入池门槛", hint: "被动沉淀候选条的最低播放量（默认 10000）" },
       { group: "挑片", kind: "number", path: ["minAgeDays"], label: "最旧可挑天数", hint: "只挑最近 N 天内发布的（0=不限）" },
@@ -1158,6 +1170,21 @@ window.__ModuleLoader__.load({
     ];
 
     function HomePane({ st, openDetail }) { // r12: 蓝图13 §二 唯一新建页，纵向三段
+      const [interest, setInterest] = useState(""); // T5: 兴趣过滤，空=全部
+      // T5：兴趣词来自 GET /config 的 cfg.interests（设置页配）。自己拉一次，不走 prop ——
+      // Panel 层不持 cfg（只有 status），设置页才拉 /config；这页一天挂一次，多一个请求可接受。
+      const [interests, setInterests] = useState([]);
+      useEffect(() => {
+        let alive = true;
+        (async () => {
+          try {
+            const c = await api("GET", "/config");
+            if (!alive) return;
+            setInterests(Array.isArray(c && c.config && c.config.interests) ? c.config.interests : []);
+          } catch { if (alive) setInterests([]); }
+        })();
+        return () => { alive = false; };
+      }, []);
       const [next, setNext] = useState(null);
       useEffect(() => {
         let alive = true;
@@ -1179,13 +1206,21 @@ window.__ModuleLoader__.load({
         h("div", { "data-bo-item-body": "" },
           h("div", { "data-bo-item-t": "" }, v.title || "no title"),
           h("div", { "data-bo-item-n": "" }, v.author || "")));
+      const recs = (next && next.list) || [];
+      const recsShown = interest ? recs.filter((v) => ((v.title || "") + " " + (v.author || "")).includes(interest)) : recs;
       return h(React.Fragment, null,
+        // T5：兴趣 chips —— 「全部」+ interests 每一项；不配兴趣时不渲染这行，不留空壳
+        Array.isArray(interests) && interests.length ? h("div", { "data-bo-interests": "", role: "tablist" },
+          [""].concat(interests).map((w) => h("button", {
+            key: w || "__all__", "data-bo-interest": "", "aria-selected": interest === w ? "true" : "false",
+            onClick: () => setInterest(w),
+          }, w || "全部"))) : null,
         ran > 0 ? note(`今天刷了 ${ran} 条 · 上次 ${last}`) : null, // T5: 空态收敛，主提示交给 FeedPane
         next && next.err ? note("读取失败：" + next.err) : null,
-        next && next.list && next.list.length ? [
-          h("div", { key: "l", "data-bo-list": "" }, next.list.map(card)),
+        recsShown.length ? [
+          h("div", { key: "l", "data-bo-list": "" }, recsShown.map(card)),
         ] : null, // T5: 推荐空态由下方 FeedPane 的分类条+空态表达，不在这里复读
-        h(FeedPane, { openDetail }));
+        h(FeedPane, { openDetail, interest }));
     }
     // T2 2026-12-08：B 站样式分页条（自创：21 材料无现成分页组件，pagination/pager 零命中）
     // 形态：1 2 3 4 5 …（… 可点输入跳页）；当前页实心蓝小钮；API 不返回 total，右端省略号=跳页入口
@@ -1203,7 +1238,7 @@ window.__ModuleLoader__.load({
           : h("button", { key: c, "data-bo-pg": "", "data-cur": c === page ? "" : undefined, onClick: () => onPage(c) }, String(c))),
         h("button", { "data-bo-pg": "", onClick: () => onPage(page + 1) }, "下一页"));
     }
-    function FeedPane({ openDetail }) {
+    function FeedPane({ openDetail, interest }) { // T5: interest 来自 HomePane 的兴趣 chips，空=不过滤
       const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"], ["buzzwords", "\u70ed\u641c\u8bcd"]];
       const [sec, setSec] = useState("recommend");
       const [page, setPage] = useState(1); // T2: 分页 state
@@ -1231,7 +1266,35 @@ window.__ModuleLoader__.load({
       const note = (t) => h("div", { "data-bo-note": "" }, t);
       const secBar = h("div", { "data-bo-tabs": "", role: "tablist" },
         SECS.map(([k, label]) => h("button", { key: k, "data-bo-tab": "", "aria-selected": k === sec ? "true" : "false", onClick: () => { setSec(k); setPage(1); } }, label)));
-      if (st && st.err) return h(React.Fragment, null, secBar, secBar, note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err));
+      // T5：兴趣轴 —— 选中 chip 时去 B 站搜（不是拿推荐流筛：20 条推荐里命中「单机游戏」的常常是 0，等于没做）
+      const [srch, setSrch] = useState(null);
+      useEffect(() => {
+        if (!interest) { setSrch(null); return; }
+        let alive = true;
+        setSrch({ loading: true });
+        (async () => {
+          try {
+            const r = await api("POST", "/op", { op: "bili_search", keyword: interest, num: 30 });
+            if (!alive) return;
+            if (!r || r.ok === false) { setSrch({ err: (r && (r.error || r.why)) || "load failed" }); return; }
+            setSrch({ list: (r.videos || r.list || []).filter(Boolean) });
+          } catch (e) { if (alive) setSrch({ err: String((e && e.message) || e) }); }
+        })();
+        return () => { alive = false; };
+      }, [interest]);
+      if (interest) {
+        if (!srch || srch.loading) return note("\u6309\u300c" + interest + "\u300d\u641c\u4e2d\u2026");
+        if (srch.err) return note("\u8bfb\u53d6\u5931\u8d25\uff1a" + srch.err);
+        if (!srch.list.length) return note("\u300c" + interest + "\u300d\u641c\u4e0d\u5230\u4e1c\u897f");
+        return h("div", { "data-bo-list": "" },
+          srch.list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, srch.list) },
+            i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+            h("div", { "data-bo-item-body": "" },
+              h("div", { "data-bo-item-t": "" }, v.title || "no title"),
+              h("div", { "data-bo-item-n": "" },
+                [v.author, v.play != null ? "play " + v.play : "", v.duration || ""].filter(Boolean).join(" \u00b7 "))))));
+      }
+      if (st && st.err) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err));
       if (st && st.loading) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u4e2d\u2026"));
       if (st && st.words) return h(React.Fragment, null, secBar, h("div", { "data-bo-list": "" },
         st.words.map((w, i) => {
