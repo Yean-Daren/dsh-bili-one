@@ -100,6 +100,14 @@ export const OP_INFO = {
   login_poll:    ['sys',   '轮询扫码结果',  'key'],
   setup:         ['sys',   '装 Python 环境', '（无参数）'],
   config:        ['sys',   '读写设置',      'patch'],
+
+  // ── 转写与读画面（2026-12-08 R-16/R-17 新增，此前漏登记）────────────────
+  asr:           ['read',  '转成文字',      'bvid / lang（字幕空时兜底：远程 ASR 或本地 whisper）'],
+  asr_ready:     ['sys',   '转写环境就绪没', '（无参数）'],
+  ocr:           ['read',  '读画面里的字',  'bvid / at / timestamps / frames / strategy'],
+  ocr_ready:     ['sys',   'OCR 环境就绪没', '（无参数）'],
+  feedback:      ['write', '记一条反馈',    'bvid / action（like|dislike|skip|none）'],
+  feedback_state:['read',  '看反馈状态',    'days（无感窗口天数，默认 14）'],
 }
 
 /** 兜底栏：没登记过的 op 落这儿。 */
