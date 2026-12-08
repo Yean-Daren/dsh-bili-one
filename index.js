@@ -1469,7 +1469,10 @@ function applyInner(ctx, config) {
       }
       const _g = requireReason('bili_send_message', args); if (_g) return _g
       // Python 侧参数名是 receiver_uid，不是 uid（pydantic 会报 Field required）
-      return call('bili_send_message', { receiver_uid: uid, text: String(args.text ?? '') }, { write: true, kind: 'dm' })
+      const _reason = String(args.reason || '').trim()
+      const _r = await call('bili_send_message', { receiver_uid: uid, text: String(args.text ?? '') }, { write: true, kind: 'dm' })
+      if (_r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_send_message', _reason)) } catch {} }
+      return _r
     },
   })
 
@@ -1525,6 +1528,8 @@ function applyInner(ctx, config) {
       d.dynCount = (d.dynCount | 0) + 1
       d.dynAt = Date.now()
       atomicWriteJson(paths.state, d)
+      // 与 reply/favorite/triple 一致：带 reason 的成功写操作记一条 bili_note，否则「为什么发」只活在调用方上下文里
+      if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_send_dynamic', _reason)) } catch {} }
       return r
     },
   })
