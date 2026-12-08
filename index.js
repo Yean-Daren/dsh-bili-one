@@ -49,7 +49,9 @@ import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { transcribe as asrTranscribe, asrReady } from './lib/asr.mjs'
+import { assessSubtitle } from './lib/credibility.mjs'
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
+import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili } from './lib/bili.mjs'
@@ -439,12 +441,28 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_subtitle',
-    description: '取一个视频的字幕（AI 字幕）全文。**判断内容就靠它** —— 没有字幕的，直接跳过这条。',
+    description: '取一个视频的字幕（AI 字幕）全文。**判断内容就靠它** —— 没有字幕的，直接跳过这条。返回带 credibility（语速/关键词可信度）与 suspect（诱饵视频标注及画面核对结果）。',
     parameters: { bvid: { type: 'string', description: 'BV号' } },
     async execute(args) {
       const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_subtitle', { bvid: String(args.bvid ?? '') })
+      const r = await call('bili_subtitle', { bvid: String(args.bvid ?? '') })
+      // R-17 A：字幕可信度三判据（lib/credibility.mjs，来源 21 材料仓 look.mjs）。
+      // 算不了不挡字幕返回：任何异常都只降级为不带 credibility 字段。
+      if (r && r.ok) {
+        try {
+          const text = r.text || r.subtitle || (Array.isArray(r.segments) ? r.segments.map((s) => s?.text || '').join(' ') : '')
+          if (text && text.length > 40) {
+            const v = { title: r.title, owner: r.owner?.name || r.owner, dur: r.duration || r.dur }
+            const assess = await assessSubtitle(String(args.bvid ?? ''), text, v, cfg, { noFrames: !v.dur })
+            r.credibility = assess.credibility
+            r.suspect = assess.suspect
+            r.suspectReasons = assess.reasons
+            if (assess.frames) r.suspectFrames = assess.frames
+          }
+        } catch { /* 可信度计算失败不挡字幕 */ }
+      }
+      return r
     },
   })
 
@@ -466,6 +484,31 @@ function applyInner(ctx, config) {
     parameters: {},
     async execute() {
       return asrReady()
+    },
+  })
+
+  tool({
+    name: 'bili_feedback',
+    description: '给一条视频记「赞 / 踩 / 无感 / 撤销」。写进 feedback.jsonl（追加日志）；无感会在 N 天内不再推这条（默认 14 天），赞/踩计入熟人名单。吸收自 dsh-bili-jar 的反馈学习（只搬折算与窗口，不搬它的 LLM 轴打分）。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      action: { type: 'string', description: 'like=赞 / dislike=踩 / skip=无感 / none=撤销' },
+    },
+    async execute(args) {
+      const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
+      return recordFeedback(feedbackFile(dir), { bvid: args.bvid, action: args.action })
+    },
+  })
+
+  tool({
+    name: 'bili_feedback_state',
+    description: '读反馈状态：每条视频当前是赞/踩/无感，以及无感窗口内该过滤掉的 bvid 列表（前端卡片用它滤）。',
+    parameters: {
+      days: { type: 'number', description: '无感窗口天数（默认 14）' },
+    },
+    async execute(args) {
+      const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
+      return feedbackState(feedbackFile(dir), { days: args.days != null ? Number(args.days) : 14 })
     },
   })
 
@@ -1966,6 +2009,7 @@ async function coverFor(req, res, bv, u) {
     'bili_history',
     'bili_comments', 'bili_subtitle',
     'bili_asr', 'bili_asr_ready', // R-16 T1：语音转写（只读）
+    'bili_feedback', 'bili_feedback_state', // R-17 D：反馈（写本地 feedback.jsonl，不触 B 站）
     'bili_ocr', 'bili_ocr_ready', // R-16 T2/T6：画面读字（只读）
     'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
     'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',

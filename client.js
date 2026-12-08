@@ -295,6 +295,7 @@ window.__ModuleLoader__.load({
   "[data-bo-win-resize]{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:se-resize;touch-action:none;}",
   "[data-bo-win-resize]::after{content:\"\";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid rgba(255,255,255,.45);border-bottom:2px solid rgba(255,255,255,.45);}",
   "[data-bo-qbar]{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 2px 2px;border-top:1px solid var(--bo-line,rgba(127,127,127,.18));margin-top:6px;font-size:12px;}",
+  "[data-bo-fb]{font-size:12px;color:var(--bo-accent,#2563eb);padding-left:2px;}",
   "[data-bo-qbtn]{appearance:none;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;line-height:1;padding:5px 10px;border-radius:8px;cursor:pointer;}",
   "[data-bo-qbtn]:disabled{opacity:.4;cursor:not-allowed;}",
   "[data-bo-qbtn]:not(:disabled):hover{border-color:var(--bo-accent,#2563eb);color:var(--bo-accent,#2563eb);}",
@@ -1367,6 +1368,15 @@ window.__ModuleLoader__.load({
     }
 
     function DetailPane({ v, onBack, queue, qIndex, onNav, onMode, playMode }) {
+      // R-17 D：反馈（吸收自 dsh-bili-jar/lib/feedback.mjs）—— 赞/踩计入熟人名单，无感 14 天内不再推
+      const [fb, setFb] = useState("");
+      const sendFb = useCallback(async (action) => {
+        try {
+          const r = await api("POST", "/op", { op: "bili_feedback", bvid: v.bvid, action });
+          if (r && r.ok) setFb(action === "none" ? "已撤销" : action === "like" ? "已赞" : action === "dislike" ? "已踩" : "已标无感");
+          else setFb((r && (r.error || r.why)) || "没成功");
+        } catch (e) { setFb(String((e && e.message) || e)); }
+      }, [v.bvid]);
       const [cmts, setCmts] = useState(null);
       const [busy, setBusy] = useState(false);
       const [err, setErr] = useState(null);
@@ -1447,6 +1457,10 @@ window.__ModuleLoader__.load({
         sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.__boFloatPlay && window.__boFloatPlay(v.bvid) }, "悬浮播放"),
+        h("button", { "data-bo-panel-refresh": "", onClick: () => sendFb("like") }, "👍 赞"),
+        h("button", { "data-bo-panel-refresh": "", onClick: () => sendFb("dislike") }, "👎 踩"),
+        h("button", { "data-bo-panel-refresh": "", onClick: () => sendFb("skip") }, "😐 无感"),
+        fb ? h("span", { "data-bo-fb": "" }, fb) : null,
         h("div", { "data-bo-qbar": "" },
           h("button", { "data-bo-qbtn": "", disabled: !queue || !queue.length, onClick: () => onNav && onNav(-1) }, "‹ 上一条"),
           h("span", { "data-bo-qpos": "" }, queue && queue.length ? ((qIndex || 0) + 1) + " / " + queue.length : "— / —"),
