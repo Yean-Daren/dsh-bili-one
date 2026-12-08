@@ -456,6 +456,20 @@ function applyInner(ctx, config) {
           const text = r.text || r.subtitle || (Array.isArray(r.segments) ? r.segments.map((s) => s?.text || '').join(' ') : '')
           if (text && text.length >= 20) {
             const v = { title: r.title, owner: r.owner?.name || r.owner, dur: r.duration || r.dur }
+            // R-18：call('bili_subtitle') 只回 {bvid,title,language,segments,text}，没有 duration/owner，
+            // 导致 credibility.speed.rate 恒 null、标题党信号永不触发（2026-12-08 3100 实测）。
+            // 这里补一次 view 接口；拿不到不影响字幕，语速判据会自己跳过。
+            if (!v.dur) {
+              try {
+                const vi = await bili.videoInfo(String(args.bvid ?? ''))
+                console.error('[R-18] vi.ok=', vi && vi.ok, 'duration=', vi && vi.data && vi.data.duration)
+                if (vi && vi.ok && vi.data) {
+                  v.dur = vi.data.duration || v.dur
+                  v.owner = v.owner || vi.data.owner?.name
+                  v.title = v.title || vi.data.title
+                }
+              } catch (e) { console.error('[R-18] videoInfo 抛错:', (e && e.message) || e) }
+            }
             const assess = await assessSubtitle(String(args.bvid ?? ''), text, v, cfg, { noFrames: !v.dur })
             r.credibility = assess.credibility
             r.suspect = assess.suspect
@@ -1051,6 +1065,7 @@ function applyInner(ctx, config) {
       + '⚠️ 回复别人的评论时正文里**不要手打 @** —— B站会自己加「回复 @某某」。\n'
       + '🔴 自己发新评论（不带 rpid）：正文末尾**必须亲手带上「@要 @ 谁」** —— 新评论不会自动加 @。',
     parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       bvid: { type: 'string', description: 'BV号' },
       text: { type: 'string', description: '评论正文（短、干净、纯文本）' },
       rpid: { type: 'number', description: '要回复的评论 id（0/不填 = 发新评论）' },
@@ -1167,6 +1182,7 @@ function applyInner(ctx, config) {
       '把这个视频收进指定收藏夹（不传 folder 就用默认收藏夹）。'
       + '只想「记住这条」用 note/memory；这个是真把视频塞进 B站 收藏夹。',
     parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       bvid: { type: 'string', description: 'BV号' },
       folder: { type: 'number', description: '收藏夹 ID（favlists 能查到）；不填 = 默认收藏夹' },
       remove: { type: 'boolean', description: '传 true 就是从该收藏夹移出' },
@@ -1270,6 +1286,7 @@ function applyInner(ctx, config) {
       '给一个视频点赞 / 投币 / 收藏 / 一键三连。\n'
       + '不传 bvid 就是「最近一次刷站里最值得的那条」。投币会**花账号里的硬币**，点过的会跳过。',
     parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       bvid: { type: 'string', description: 'BV号；不填 = 本轮最值得的那条' },
       mode: { type: 'string', description: 'like / coin / fav / like_fav / triple；不填 = 按设置' },
       coinNum: { type: 'number', description: '投币枚数 1 或 2' },
@@ -1372,7 +1389,9 @@ function applyInner(ctx, config) {
         // 不在这里清 uncertainWrites：force 只是越过「点过就不再点」的记账，
         // 不能当成「主人已经核对过」来抹掉「结果不确定」—— 那条只在上面拿到授权时才清。
         try {
-          const r = await call('bili_triple', { bvid, mode: m, coinNum }, { write: true })
+          const r = await call('bili_triple', { bvid, mode: m, coinNum,
+            // 自动刷没有「人」在场，但理由不能空：写清触发条件，bili_note 里能看出来是谁让它点的
+            reason: `谷时自动刷 · ${m} · 每日 ${cfg.perDay} 条内` }, { write: true })
           if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_triple', _reason)) } catch {} }
           results.push({ mode: m, r, uncertain: r?.ok === false && UNCERTAIN.test(String(r?.why ?? '')) })
         } catch (e) {
@@ -1434,6 +1453,7 @@ function applyInner(ctx, config) {
       '给某人发 B 站私信。用于「只私信 / 评论+私信」模式。\n'
       + '⚠️ 私信是写给「人」看的：干净的人话，别出现设置名/内部术语；实测 500 字符就顶。',
     parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       text: { type: 'string', description: '私信正文（干净人话，500 字内）' },
       uid: { type: 'number', description: '发给谁（不填用设置里的 dmUid）' },
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过投递方式的闸' },
@@ -1447,6 +1467,7 @@ function applyInner(ctx, config) {
       if (cfg.dmMode === 'off' && !args.force) {
         return { ok: false, blocked: true, why: '投递方式是 off', hint: '本人当场让你发就带 force:true' }
       }
+      const _g = requireReason('bili_send_message', args); if (_g) return _g
       // Python 侧参数名是 receiver_uid，不是 uid（pydantic 会报 Field required）
       return call('bili_send_message', { receiver_uid: uid, text: String(args.text ?? '') }, { write: true, kind: 'dm' })
     },
@@ -1459,6 +1480,7 @@ function applyInner(ctx, config) {
       + '拿真刷到的东西 + 自己的看法写：具体、有 BV 号、像人说的话，别写成公告。\n'
       + '🔴 安全闸：设置里「允许发公开动态」开着才能发；本人当场让你发才传 force。',
     parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       text: { type: 'string', description: '动态正文（人话；可带 BV 号、[doge] 这类表情）' },
       images: { type: 'string', description: '可选：配图，本地路径或 http(s)，多个用换行/逗号分隔，最多 9 张' },
       topicId: { type: 'number', description: '可选：话题 id' },
