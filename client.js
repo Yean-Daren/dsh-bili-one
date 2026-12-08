@@ -294,6 +294,11 @@ window.__ModuleLoader__.load({
   "[data-bo-win-frame]{position:absolute;inset:0;width:100%;height:100%;border:0;}",
   "[data-bo-win-resize]{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:se-resize;touch-action:none;}",
   "[data-bo-win-resize]::after{content:\"\";position:absolute;right:3px;bottom:3px;width:8px;height:8px;border-right:2px solid rgba(255,255,255,.45);border-bottom:2px solid rgba(255,255,255,.45);}",
+  "[data-bo-qbar]{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 2px 2px;border-top:1px solid var(--bo-line,rgba(127,127,127,.18));margin-top:6px;font-size:12px;}",
+  "[data-bo-qbtn]{appearance:none;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;line-height:1;padding:5px 10px;border-radius:8px;cursor:pointer;}",
+  "[data-bo-qbtn]:disabled{opacity:.4;cursor:not-allowed;}",
+  "[data-bo-qbtn]:not(:disabled):hover{border-color:var(--bo-accent,#2563eb);color:var(--bo-accent,#2563eb);}",
+  "[data-bo-qpos]{color:var(--dsw-alias-label-secondary,inherit);font-variant-numeric:tabular-nums;}",
       "[data-bo-item-body]{display:flex;flex-direction:column;gap:4px;padding:9px 11px;min-width:0;}",
       "[data-bo-item-t]{font-size:13px;line-height:18px;font-weight:600;",
       "color:var(--dsw-alias-label-primary,inherit);",
@@ -1221,7 +1226,7 @@ window.__ModuleLoader__.load({
       const note = (t) => h("div", { "data-bo-note": "" }, t);
       const ran = st ? (st.count ?? 0) : 0;
       const last = st && st.lastRunAt ? new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false }) : "还没跑过";
-      const card = (v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v) }, // card DOM same as FeedPane
+      const card = (v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, recsShown) }, // T4：把整页列表一起交给队列条，否则详情屏只有单条、上下条是死的（card DOM same as FeedPane）
         i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
         h("div", { "data-bo-item-body": "" },
           h("div", { "data-bo-item-t": "" }, v.title || "no title"),
@@ -1361,7 +1366,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function DetailPane({ v, onBack, queue, qIndex }) {
+    function DetailPane({ v, onBack, queue, qIndex, onNav, onMode, playMode }) {
       const [cmts, setCmts] = useState(null);
       const [busy, setBusy] = useState(false);
       const [err, setErr] = useState(null);
@@ -1441,6 +1446,12 @@ window.__ModuleLoader__.load({
         sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.__boFloatPlay && window.__boFloatPlay(v.bvid) }, "悬浮播放"),
+        h("div", { "data-bo-qbar": "" },
+          h("button", { "data-bo-qbtn": "", disabled: !queue || !queue.length, onClick: () => onNav && onNav(-1) }, "‹ 上一条"),
+          h("span", { "data-bo-qpos": "" }, queue && queue.length ? ((qIndex || 0) + 1) + " / " + queue.length : "— / —"),
+          h("button", { "data-bo-qbtn": "", disabled: !queue || !queue.length, onClick: () => onNav && onNav(1) }, "下一条 ›"),
+          h("button", { "data-bo-qbtn": "", title: "播放模式", onClick: () => onMode && onMode() }, playMode === "one" ? "单集循环" : playMode === "list" ? "列表循环" : playMode === "shuffle" ? "随机" : "顺序"),
+        ),
         h("div", { "data-bo-note": "" }, busy ? "\u8bc4\u8bba\u52a0\u8f7d\u4e2d\u2026" : err ? ("\u8bc4\u8bba\u5931\u8d25\uff1a" + err) : null),
         cmts && cmts.length ? h("div", null, cmts.map((c, i) => h(CommentRow, { key: c.rpid || i, c }))) : null,
         cmts && !cmts.length && !busy ? h("div", { "data-bo-empty": "" }, "\u8fd8\u6ca1\u6709\u8bc4\u8bba") : null,
@@ -1639,6 +1650,21 @@ window.__ModuleLoader__.load({
           setQIndex(i < 0 ? 0 : i);
         }
       }, []);
+
+      // T4 队列条：吸收 dsh-bilibili-radio/client.js:1462-1464 的播放模式轮换 + :1449 的随机取一条
+      const goNav = useCallback((step) => {
+        setQIndex((cur) => {
+          const n = queue.length;
+          if (!n) return cur;
+          const i = playMode === "shuffle" ? Math.floor(Math.random() * n) : (cur + step + n) % n;
+          const nx = queue[i];
+          if (nx) setDetail(nx);
+          return i;
+        });
+      }, [queue, playMode]);
+      const cycleMode = useCallback(() => {
+        setPlayMode((m) => (m === "seq" ? "one" : m === "one" ? "list" : "shuffle"));
+      }, []);
       return h(
         "div",
         { "data-bo-panel": "" },
@@ -1680,7 +1706,7 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { "data-bo-tab-body": "" },
-          detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null), queue, qIndex }) : null,
+          detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null), queue, qIndex, playMode, onNav: goNav, onMode: cycleMode }) : null,
           !detail && tab === "home" ? h(HomePane, { st, openDetail: openDetail }) : null,
           !detail && tab === "history" ? h(HistoryPane, { openDetail: openDetail }) : null,
           !detail && tab === "fav" ? h(FavPane, { openDetail: openDetail }) : null,
