@@ -83,6 +83,13 @@ window.__ModuleLoader__.load({
       ".bo-status-err{color:var(--dsw-alias-label-tertiary);font-size:12px;margin-bottom:8px}",
       ".bo-dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}",
       "[data-bo-dot]{display:inline-flex;align-items:center;font-size:11.5px;line-height:1.4;white-space:nowrap}",
+      "[data-bo-sub-tools]{margin:10px 0 4px;display:flex;flex-direction:column;gap:6px}",
+      "[data-bo-sub-timeline]{display:flex;flex-direction:column;gap:4px;margin-top:6px}",
+      "[data-bo-sub-row]{display:flex;align-items:baseline;gap:8px;padding:4px 6px;border-radius:6px;background:rgba(127,127,127,.08)}",
+      "[data-bo-sub-t]{font-variant-numeric:tabular-nums;font-size:11.5px;opacity:.7;min-width:44px}",
+      "[data-bo-sub-text]{font-size:12.5px;line-height:1.5;flex:1}",
+      "[data-bo-frame-btn]{font-size:11px;padding:1px 8px;border-radius:5px;border:1px solid currentColor;background:transparent;cursor:pointer;opacity:.75}",
+      "[data-bo-frame-text]{font-size:11.5px;opacity:.85;font-style:italic}",
       // 账号卡对齐宿主侧栏标准卡片（sidebar-account :53-88 dsa-card 逐属性）：wrap 占满 + space-between + margin 0 2px 6px + radius/字号/字色用宿主变量——v0.4.6 排布规整整改（主人 2026-12-04 点名不规整）
       ".bo-wrap{width:100%;display:block}",
       ".bo-chip{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;margin:0 2px 6px;padding:6px 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font-size:12px;line-height:16px;cursor:pointer;transition:border-color .15s ease,background .15s ease}",
@@ -1319,6 +1326,12 @@ window.__ModuleLoader__.load({
       h(Pager, { page, onPage: (p) => setPage(p) }));
     }
 
+    function fmtSec(sec) {
+      const n = Number(sec);
+      if (!isFinite(n) || n < 0) return "--:--";
+      const m = Math.floor(n / 60), r = Math.floor(n % 60);
+      return m + ":" + String(r).padStart(2, "0");
+    }
     function nfmt(n) {
       const v = Number(n) || 0;
       return v >= 10000 ? (v / 10000).toFixed(1) + "\u4e07" : String(v);
@@ -1341,6 +1354,27 @@ window.__ModuleLoader__.load({
       const [err, setErr] = useState(null);
       const [sub, setSub] = useState(null); // r13: {text,language,segments}|{message}|{err} - no ok/data wrapper
       const [subOpen, setSubOpen] = useState(false);
+      const [asr, setAsr] = useState(null); // T6: {loading}|{segs}|{msg}|{err}
+      const [frames, setFrames] = useState({}); // T6: at -> {loading}|{text}|{err}
+      const loadAsr = async () => {
+        setAsr({ loading: true });
+        try {
+          const r = await api("POST", "/op", { op: "bili_asr", bvid: v.bvid });
+          if (r && Array.isArray(r.segments) && r.segments.length) setAsr({ segs: r.segments });
+          else if (r && r.hint) setAsr({ msg: r.hint });
+          else if (r && r.error) setAsr({ err: String(r.error) });
+          else setAsr({ msg: "没有返回可用转写" });
+        } catch (e) { setAsr({ err: String((e && e.message) || e) }); }
+      };
+      const grabFrame = async (at) => {
+        setFrames((m) => ({ ...m, [at]: { loading: true } }));
+        try {
+          const r = await api("POST", "/op", { op: "bili_ocr", bvid: v.bvid, at: at });
+          const fr = r && Array.isArray(r.frames) && r.frames.length ? r.frames[0] : null;
+          const t = fr ? (fr.text || "(这一帧没有可读文字)") : (r && r.error ? String(r.error) : "(空响应)");
+          setFrames((m) => ({ ...m, [at]: (r && r.error) ? { err: String(r.error) } : { text: t } }));
+        } catch (e) { setFrames((m) => ({ ...m, [at]: { err: String((e && e.message) || e) } })); }
+      };
       useEffect(() => {
         let alive = true;
         (async () => {
@@ -1378,7 +1412,18 @@ window.__ModuleLoader__.load({
         h("div", { "data-bo-item-t": "", style: { marginTop: 8 } }, v.title || "no title"),
         h("div", { "data-bo-meta": "" }, v.author || "", stats.map((s, i) => h("span", { key: i }, s))),
         h("div", { "data-bo-item-n": "" }, v.desc || ""),
-        sub && typeof sub.text === "string" && sub.text.trim() ? h(LogFold, { label: "\u5b57\u5e55", desc: (sub.language || "") + " \u00b7 " + (sub.segments || 0) + " \u6bb5", text: sub.text, open: subOpen, onToggle: () => setSubOpen(!subOpen) }) :
+        sub && typeof sub.text === "string" && sub.text.trim() ? h(LogFold,
+        h("div", { "data-bo-sub-tools": "" },
+          h("button", { "data-bo-chip": "", onClick: () => (asr && asr.segs ? setAsr(null) : loadAsr()) }, asr && asr.loading ? "转写中…" : asr && asr.segs ? "收起逐句" : "逐句看画面"),
+          asr && asr.err ? h("div", { "data-bo-note": "" }, "转写失败：" + asr.err) : null,
+          asr && asr.msg ? h("div", { "data-bo-note": "" }, asr.msg) : null,
+          asr && asr.segs ? h("div", { "data-bo-sub-timeline": "" }, asr.segs.slice(0, 80).map((seg, i) => h("div", { key: i, "data-bo-sub-row": "" },
+            h("span", { "data-bo-sub-t": "" }, fmtSec(seg.start != null ? seg.start : seg.begin)),
+            h("span", { "data-bo-sub-text": "" }, seg.text || seg.content || ""), 
+            h("button", { "data-bo-frame-btn": "", onClick: () => grabFrame(seg.start != null ? seg.start : seg.begin) }, "画面"),
+            frames[seg.start != null ? seg.start : seg.begin] ? (frames[seg.start != null ? seg.start : seg.begin].loading ? h("span", { "data-bo-note": "" }, "抽帧中…") : frames[seg.start != null ? seg.start : seg.begin].err ? h("span", { "data-bo-note": "" }, frames[seg.start != null ? seg.start : seg.begin].err) : h("span", { "data-bo-frame-text": "" }, frames[seg.start != null ? seg.start : seg.begin].text)) : null
+          ))) : null
+        ), { label: "\u5b57\u5e55", desc: (sub.language || "") + " \u00b7 " + (sub.segments || 0) + " \u6bb5", text: sub.text, open: subOpen, onToggle: () => setSubOpen(!subOpen) }) :
         sub && sub.message ? h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u89c6\u9891\u6ca1\u6709\u5b57\u5e55") :
         sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
