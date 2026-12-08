@@ -57,6 +57,7 @@ import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/w
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili } from './lib/bili.mjs'
 import { McpClient } from './lib/mcp.mjs'
+import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { createHumanity } from './lib/humanity.mjs'
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -262,6 +263,29 @@ function applyInner(ctx, config) {
       }
     }
     return mcp.call(name, args)
+  }
+
+  // R-19：直播 MCP（vendor/bili-live/live_mcp.py，16 工具）。
+  // 家目录与 mcp_server.py 共用 CRED_BASE（live_mcp.py CRED_FILE = HOME/bili_credential.json）。
+  // 惰性启动：不进 apply 热路径，第一次 liveCall() 才 spawn。
+  const liveMcp = createLiveMcp({ pythonPath: pickPython, homeDir: CRED_BASE, log })
+
+  /** 调直播工具统一入口：白名单在 live-mcp.mjs 内收口，写闸与 call() 同构走 traffic */
+  async function liveCall(name, args = {}, { write = false } = {}) {
+    if (!LIVE_TOOLS.includes(name)) return { ok: false, why: `未知直播工具：${name}` }
+    if (write) {
+      const id = traffic.beforeWrite({ url: `live://${name}`, body: args, kind: 'write' })
+      try {
+        const r = await liveMcp.call(name, args)
+        traffic.markSent(id)
+        return r
+      } catch (e) {
+        // 与 call() 同规则：响应丢失一律按不确定处理，不许自动重发
+        traffic.markUncertain(id)
+        throw e
+      }
+    }
+    return liveMcp.call(name, args)
   }
 
   // -------------------------------------------------------------------------
@@ -495,6 +519,245 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       return asrTranscribe(String(args.bvid ?? ''), { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
+    },
+  })
+
+  // -------------------------------------------------------------------------
+  // 1b. 直播（R-19：vendor/bili-live/live_mcp.py 16 工具 + op 层 doctor）
+  //    读类直接过；写类（send/audio_start/watch_start/allow 非 list/stop 类）
+  //    走 traffic 闸；bili_live_send 额外要求 reason（guard.mjs）。
+  //    live_mcp.py 自己还有放行名单 + dryRun/confirm 双闸 + 节流，op 层只管传参。
+  // -------------------------------------------------------------------------
+  const asRoom = (v) => { const s = v == null ? '' : String(v).trim(); return s }
+  const needRoom = (args, ...names) => {
+    for (const n of names) {
+      if (asRoom(args?.[n]) === '') return { ok: false, why: `缺参数：${n}（房间号 / UP主昵称 / UID）` }
+    }
+    return null
+  }
+
+  tool({
+    name: 'bili_live_info',
+    description: '看一个直播间的当前状态：标题/UP主/在线人数/开播与否，外加最近的弹幕快照。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号 / UP主昵称 / UID' },
+      history_size: { type: 'number', description: '弹幕快照条数（默认 10）' },
+    },
+    async execute(args) {
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      return liveCall('bili_live_info', { room_id: asRoom(args.room_id), history_size: Number(args.history_size ?? 10) || 10 })
+    },
+  })
+
+  tool({
+    name: 'bili_live_feed',
+    description: '在一个直播间里「坐一会儿」：收 seconds 秒的实时事件流（弹幕/礼物/SC/互动），返回合并摘要。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号 / UP主昵称 / UID' },
+      seconds: { type: 'number', description: '听多久（默认 20，别超过 60）' },
+      max_items: { type: 'number', description: '最多收多少条（默认 40）' },
+    },
+    async execute(args) {
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      const seconds = Number(args.seconds ?? 20) || 20
+      if (seconds < 1 || seconds > 60) return { ok: false, why: `seconds=${seconds} 超界（1~60）：坐太久会占住通道` }
+      return liveCall('bili_live_feed', { room_id: asRoom(args.room_id), seconds, max_items: Number(args.max_items ?? 40) || 40 })
+    },
+  })
+
+  tool({
+    name: 'bili_live_send',
+    description: '在直播间发一条弹幕。🔴 写操作：要有 reason；live_mcp 还有放行名单 + confirm 双闸 + 节流，被拒时把它的理由原样带回。',
+    parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得说' },
+      room_id: { type: 'string', description: '房间号 / UP主昵称 / UID' },
+      text: { type: 'string', description: '弹幕正文（短、干净、纯文本）' },
+      confirm: { type: 'boolean', description: 'live_mcp 的二次确认闸（默认 false=dryRun 预检）' },
+    },
+    async execute(args) {
+      const _g = requireReason('bili_live_send', args); if (_g) return _g
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      const text = String(args.text ?? '').trim()
+      if (!text) return { ok: false, why: 'text 是空的：不发空白弹幕' }
+      return liveCall('bili_live_send', { room_id: asRoom(args.room_id), text, confirm: Boolean(args.confirm) }, { write: true })
+    },
+  })
+
+  tool({
+    name: 'bili_live_log',
+    description: '读直播间弹幕的历史落盘日志（谁在什么时候说了什么）。',
+    parameters: {
+      num: { type: 'number', description: '读最近几条（默认 20）' },
+      room_id: { type: 'string', description: '不填 = 全部房间的日志混着读' },
+    },
+    async execute(args) {
+      return liveCall('bili_live_log', { num: Number(args.num ?? 20) || 20, room_id: asRoom(args.room_id) })
+    },
+  })
+
+  tool({
+    name: 'bili_live_allow',
+    description: '管理「允许进入的直播间」名单。action=list 查看；add/remove 增删（要 anchor）；这是门禁，只有人能真正开门。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号（action=add/remove 时必填）' },
+      action: { type: 'string', description: 'list（默认）/ add / remove' },
+      anchor: { type: 'string', description: 'UP主昵称（add 时用于展示）' },
+      until_offline: { type: 'boolean', description: 'add 时：下播后自动移出名单' },
+      expires_in_hours: { type: 'number', description: 'add 时：几小时后过期（0=不过期）' },
+    },
+    async execute(args) {
+      const action = String(args.action ?? 'list').trim() || 'list'
+      if (action !== 'list') {
+        const rd = needRoom(args, 'room_id'); if (rd) return rd
+        return liveCall('bili_live_allow', {
+          room_id: asRoom(args.room_id), action, anchor: String(args.anchor ?? ''),
+          until_offline: Boolean(args.until_offline), expires_in_hours: Number(args.expires_in_hours ?? 0) || 0,
+        }, { write: true })
+      }
+      return liveCall('bili_live_allow', { action: 'list' })
+    },
+  })
+
+  tool({
+    name: 'bili_live_request',
+    description: '向人申请进入一个还没放行的直播间（放行由人在设置页里点，我自己开不了门）。',
+    parameters: {
+      room_id: { type: 'string', description: '想进的房间号' },
+      reason: { type: 'string', description: '为什么要进（会展示给人）' },
+      until_offline: { type: 'boolean', description: '下播后自动失效（默认 true）' },
+    },
+    async execute(args) {
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      return liveCall('bili_live_request', { room_id: asRoom(args.room_id), reason: String(args.reason ?? ''), until_offline: args.until_offline !== false })
+    },
+  })
+
+  tool({
+    name: 'bili_live_watching',
+    description: '我此刻在看的直播间有哪些（放行名单 + 每个房间开没开播 + 最近在里面说过什么）。',
+    parameters: {},
+    async execute() { return liveCall('bili_live_watching', {}) },
+  })
+
+  tool({
+    name: 'bili_live_watch_start',
+    description: '给一个直播间装上「眼睛」：后台收弹幕/礼物/SC 事件流并落盘，可用于触发提醒（webhook）。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号 / UP主昵称 / UID' },
+      webhook: { type: 'string', description: '事件回调 URL（可空）' },
+      wake_cooldown: { type: 'number', description: '两次唤醒最小间隔秒（默认 90）' },
+      judge_sec: { type: 'number', description: '判定窗口秒（默认 60）' },
+      max_wakes_per_hour: { type: 'number', description: '每小时最多唤醒几次（默认 30）' },
+    },
+    async execute(args) {
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      return liveCall('bili_live_watch_start', {
+        room_id: asRoom(args.room_id), webhook: String(args.webhook ?? ''),
+        wake_cooldown: Number(args.wake_cooldown ?? 90) || 90, judge_sec: Number(args.judge_sec ?? 60) || 60,
+        max_wakes_per_hour: Number(args.max_wakes_per_hour ?? 30) || 30,
+      }, { write: true })
+    },
+  })
+
+  tool({
+    name: 'bili_live_watch_status',
+    description: '看「眼睛」的状态：哪些房间在收事件流、跑了多久、各收了多少条。',
+    parameters: { room_id: { type: 'string', description: '不填 = 全部' } },
+    async execute(args) { return liveCall('bili_live_watch_status', { room_id: asRoom(args.room_id) }) },
+  })
+
+  tool({
+    name: 'bili_live_watch_stop',
+    description: '把某个房间（或不填=全部）的「眼睛」摘下来，停止收事件流。',
+    parameters: { room_id: { type: 'string', description: '不填 = 全部停' } },
+    async execute(args) { return liveCall('bili_live_watch_stop', { room_id: asRoom(args.room_id) }, { write: true }) },
+  })
+
+  tool({
+    name: 'bili_live_audio_start',
+    description: '给一个已放行的直播间装上「耳朵」：后台把直播声音转成带时间戳的文字（只转写不发弹幕）。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号 / UP主昵称 / UID' },
+      model: { type: 'string', description: '识别模型 tiny/base/small/medium（默认 small，越大越准越慢）' },
+      device: { type: 'string', description: 'auto（先试 GPU）/ cpu / cuda' },
+      window: { type: 'number', description: '每段音频秒数（默认 15，越小延迟越低越吃 CPU）' },
+      overlap: { type: 'number', description: '段间重叠秒（默认自动）' },
+      keep: { type: 'number', description: 'audio.jsonl 缓存保留秒数（默认 300）' },
+      engine: { type: 'string', description: '转写引擎（默认 auto）' },
+    },
+    async execute(args) {
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      return liveCall('bili_live_audio_start', {
+        room_id: asRoom(args.room_id),
+        model: String(args.model ?? 'small'), device: String(args.device ?? 'auto'),
+        window: Number(args.window ?? 15) || 15, keep: Number(args.keep ?? 300) || 300,
+        engine: String(args.engine ?? 'auto'),
+        ...(args.overlap != null ? { overlap: Number(args.overlap) } : {}),
+      }, { write: true })
+    },
+  })
+
+  tool({
+    name: 'bili_live_audio_stop',
+    description: '摘掉某个房间（或不填=全部）的「耳朵」，停止语音转写。',
+    parameters: { room_id: { type: 'string', description: '不填 = 全部停' } },
+    async execute(args) { return liveCall('bili_live_audio_stop', { room_id: asRoom(args.room_id) }, { write: true }) },
+  })
+
+  tool({
+    name: 'bili_live_audio_status',
+    description: '看「耳朵」的状态：哪些房间在转写、缓存里有多少句、进程活没活。',
+    parameters: { room_id: { type: 'string', description: '不填 = 全部' } },
+    async execute(args) { return liveCall('bili_live_audio_status', { room_id: asRoom(args.room_id) }) },
+  })
+
+  tool({
+    name: 'bili_live_transcript',
+    description: '读某个直播间最近的语音转写（带时间戳）。只读；只保留最近 keep 秒缓存。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号 / UP主昵称 / UID' },
+      last: { type: 'number', description: '读最近几句（默认 20）' },
+    },
+    async execute(args) {
+      const rd = needRoom(args, 'room_id'); if (rd) return rd
+      return liveCall('bili_live_transcript', { room_id: asRoom(args.room_id), last: Number(args.last ?? 20) || 20 })
+    },
+  })
+
+  tool({
+    name: 'bili_live_asr_probe',
+    description: '体检「耳朵」的语音环境：whisper 模型在不在、GPU 能不能用、一段静音能不能转出字。',
+    parameters: {},
+    async execute() { return liveCall('bili_live_asr_probe', {}) },
+  })
+
+  tool({
+    name: 'bili_highlights',
+    description: '查已经离线算好的「直播高光时间点」：哪天几点弹幕突然变密、为什么算高光、现场说了什么。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号（不填 = 所有有记录的房间）' },
+      date: { type: 'string', description: '日期 YYYY-MM-DD（不填 = 最近）' },
+      candidate_id: { type: 'string', description: '候选批次 id（精确查某一次计算）' },
+      keyword: { type: 'string', description: '按关键词过滤高光片段' },
+      limit: { type: 'number', description: '最多返回几条（默认 5）' },
+    },
+    async execute(args) {
+      return liveCall('bili_highlights', {
+        room_id: asRoom(args.room_id), date: String(args.date ?? ''), candidate_id: String(args.candidate_id ?? ''),
+        keyword: String(args.keyword ?? ''), limit: Number(args.limit ?? 5) || 5,
+      })
+    },
+  })
+
+  tool({
+    name: 'bili_live_doctor',
+    description: '直播链路体检：live_mcp.py 脚本在不在、凭证文件在不在、16 个工具注册了几个、通道活没活。不动任何东西。',
+    parameters: {},
+    async execute() {
+      const d = liveMcp.doctor()
+      if (!d.ok) return { ok: false, ...d, why: !d.script ? 'live_mcp.py 不存在（vendor/bili-live/）' : '凭证文件不存在：先跑 bili_setup / bili_login' }
+      const rd = await liveMcp.ready()
+      return { ok: rd.ok, ...d, why: rd.ok ? undefined : rd.why }
     },
   })
 

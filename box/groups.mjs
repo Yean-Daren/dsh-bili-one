@@ -109,6 +109,26 @@ export const OP_INFO = {
   ocr_ready:     ['sys',   'OCR 环境就绪没', '（无参数）'],
   feedback:      ['write', '记一条反馈',    'bvid / action（like|dislike|skip|none）'],
   feedback_state:['read',  '看反馈状态',    'days（无感窗口天数，默认 14）'],
+
+  // ── 播·直播 MCP（2026-12-08 R-19：vendor/bili-live/live_mcp.py 16 工具 + doctor）──
+  // 旧 live_status/live/live_history 是 REST 直读面；这批走 live_mcp.py（放行名单+双闸）。
+  bili_live_info:      ['live', '看直播间状态+弹幕快照', 'room_id / history_size'],
+  bili_live_feed:      ['live', '坐进直播间听一会儿',   'room_id / seconds(1~60) / max_items'],
+  bili_live_send:      ['live', '发直播间弹幕（写，reason+双闸）', 'reason / room_id / text / confirm'],
+  bili_live_log:       ['live', '读弹幕落盘日志',       'num / room_id'],
+  bili_live_allow:     ['live', '管放行名单（门禁）',   'action=list/add/remove / room_id / anchor'],
+  bili_live_request:   ['live', '向人申请进房间',       'room_id / reason / until_offline'],
+  bili_live_watching:  ['live', '我此刻在看的房间',     '（无参数）'],
+  bili_live_watch_start:   ['live', '给房间装「眼睛」收事件流', 'room_id / webhook / wake_cooldown'],
+  bili_live_watch_status:  ['live', '看「眼睛」状态',   'room_id（不填=全部）'],
+  bili_live_watch_stop:    ['live', '摘「眼睛」',       'room_id（不填=全部停）'],
+  bili_live_audio_start:   ['live', '给房间装「耳朵」转语音', 'room_id / model / device / window'],
+  bili_live_audio_stop:    ['live', '摘「耳朵」',       'room_id（不填=全部停）'],
+  bili_live_audio_status:  ['live', '看「耳朵」状态',   'room_id（不填=全部）'],
+  bili_live_transcript:['live', '读最近的语音转写',     'room_id / last'],
+  bili_highlights:     ['live', '查直播高光时间点',     'room_id / date / keyword / limit'],
+  bili_live_asr_probe: ['live', '语音环境体检',         '（无参数）'],
+  bili_live_doctor:    ['sys',  '直播链路体检',         '（无参数：脚本/凭证/16 工具注册数）'],
 }
 
 /** 兜底栏：没登记过的 op 落这儿。 */
