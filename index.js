@@ -448,17 +448,20 @@ function applyInner(ctx, config) {
       if (!ready.ok) return { ok: false, why: ready.why }
       const r = await call('bili_subtitle', { bvid: String(args.bvid ?? '') })
       // R-17 A：字幕可信度三判据（lib/credibility.mjs，来源 21 材料仓 look.mjs）。
-      // 算不了不挡字幕返回：任何异常都只降级为不带 credibility 字段。
+      // 门槛未过时也带 credibility（ok:false+why）：下游要能区分「没算」和「不可信」。
       if (r && r.ok) {
         try {
           const text = r.text || r.subtitle || (Array.isArray(r.segments) ? r.segments.map((s) => s?.text || '').join(' ') : '')
-          if (text && text.length > 40) {
+          if (text && text.length >= 20) {
             const v = { title: r.title, owner: r.owner?.name || r.owner, dur: r.duration || r.dur }
             const assess = await assessSubtitle(String(args.bvid ?? ''), text, v, cfg, { noFrames: !v.dur })
             r.credibility = assess.credibility
             r.suspect = assess.suspect
             r.suspectReasons = assess.reasons
             if (assess.frames) r.suspectFrames = assess.frames
+          } else if (text) {
+            r.credibility = { ok: false, why: `字幕过短（${text.length} 字 < 20），未评估` }
+            r.suspect = false
           }
         } catch { /* 可信度计算失败不挡字幕 */ }
       }
