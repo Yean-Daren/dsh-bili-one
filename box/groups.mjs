@@ -47,6 +47,7 @@ export const OP_INFO = {
   uservideos:    ['read',  '看某人投过什么', 'uid / page / order'],
   favlists:      ['read',  '看我的收藏夹',  'uid'],
   favcontent:    ['read',  '看收藏夹里有什么', 'media_id / page'],
+  fav_create:    ['write', '新建收藏夹',      'title / privacy'],
   history:       ['read',  '看观看历史', 'num / direction / max / viewAt'],
   source:        ['read',  '拉一条源材料原样详情', 'source_kind=bvid/dynamic/comment / id（comment 另带 bvid）'],
   crawl:         ['read',  '按关键词批量抓', 'keyword / max_videos / with_subtitles'],
