@@ -44,7 +44,7 @@ import { fileURLToPath } from 'node:url'
 import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
-import { DEFAULTS, makeConfig, saveConfig, normalize } from './lib/config.mjs'
+import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
@@ -148,11 +148,16 @@ function applyInner(ctx, config) {
   }
 
   function refreshCfg() {
+    // ⭐ 2026-12-08（3100 试验场实测）：原实现只读 `config`（启动快照）+ ctx.settings，
+    // 从不重读 config.json —— 而 saveConfig 在 settings 不可用时会写 config.json。
+    // 结果：设置页点「保存」提示成功、磁盘也确实改了，但运行时 cfg 一直是旧的，
+    // 用户以为改了、行为没变。现在每次都从文件重读，loadConfig 内部仍是
+    // 「文件打底 + settings 覆盖 + normalize 验货」，语义不变。
     try {
-      const fromSettings = ctx.settings?.get?.() ?? {}
-      cfg = normalize({ ...(config ?? {}), ...fromSettings })
+      const dir = cfg?.dataDir || join(DSH_HOME, 'bili-one')
+      cfg = loadConfig(ctx.settings, join(dir, 'config.json'))
     } catch {
-      /* 设置层不可用就用上一份 */
+      /* 读失败就用上一份，不许把插件炸掉 */
     }
     return cfg
   }
