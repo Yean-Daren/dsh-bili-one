@@ -1089,9 +1089,17 @@ window.__ModuleLoader__.load({
     let CTX = null;
 
     function boOpenPanel() {
+      // 2026-12-08：原来 catch {} 把 selectPanel 的「main key 未注册」吞了，面板点了没反应、控制台一个字都没有。
+      // 现在至少把它吐到控制台，不再静默。
       try {
-        if (CTX && CTX.layout && CTX.layout.selectPanel) CTX.layout.selectPanel("bili-one");
-      } catch {}
+        if (!CTX || !CTX.layout || typeof CTX.layout.selectPanel !== "function") {
+          console.warn("[bili-one] layout.selectPanel 不可用", { hasCTX: !!CTX, hasLayout: !!(CTX && CTX.layout) });
+          return;
+        }
+        CTX.layout.selectPanel("bili-one");
+      } catch (e) {
+        console.error("[bili-one] selectPanel('bili-one') 抛错（多半是 main key 没注册成功）:", (e && e.message) || e);
+      }
     }
 
     function useBiliStatus() {
@@ -1497,6 +1505,20 @@ window.__ModuleLoader__.load({
       const [queue, setQueue] = useState([]); // R-15: playlist skeleton, data only (UI in R-16)
       const [qIndex, setQIndex] = useState(0);
       const [playMode, setPlayMode] = useState("seq"); // 'seq'|'one'|'list'
+      // 2026-12-08 修：R-15 把 openDetail 从 Panel 内部挪走时只删了定义、没删调用，
+      // 于是 BiliOnePanel 里 openDetail 是未声明标识符 → ReferenceError，
+      // 整个 main slot 被 error boundary 替换成空的 data-slot-error。3100 实测日志：
+      //   ReferenceError: openDetail is not defined at BiliOnePanel
+      // 这里把定义补回 Panel 层（队列也只有在这一层才能和 setDetail 一起改）。
+      const openDetail = useCallback((v, list) => {
+        setDetail(v);
+        const q = Array.isArray(list) ? list.filter(Boolean) : [];
+        if (q.length) {
+          const i = q.findIndex((x) => x && x.bvid === v.bvid);
+          setQueue(q);
+          setQIndex(i < 0 ? 0 : i);
+        }
+      }, []);
       return h(
         "div",
         { "data-bo-panel": "" },
@@ -1692,7 +1714,17 @@ window.__ModuleLoader__.load({
         console.error("[bili-one] conversation.view 注入失败:", e && e.message);
       }
       try {
-        disposes.push(ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: "bili-one", order: 6, label: () => "刷B站" }, (owner) => h(BiliIcon, { size: (owner && owner.size) || 16 }))));
+        // 2026-12-08 修：侧栏图标原本只画 SVG、不给点击，宿主点了只 pin 不导航，主区永远空白。
+        // 参考 dsh-bili-pond/client.js:2860 的姿势——panellist 注册完要自己调 layout.selectPanel(id)。
+        disposes.push(ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: "bili-one", order: 6, label: () => "刷B站" }, (owner) => h("div", {
+          "data-bo-nav": "",
+          role: "button",
+          tabIndex: 0,
+          title: "打开刷B站面板",
+          onClick: boOpenPanel,
+          onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); boOpenPanel(); } },
+          style: { display: "inline-flex", alignItems: "center", justifyContent: "center", cursor: "pointer" },
+        }, h(BiliIcon, { size: (owner && owner.size) || 16 })))));
       } catch (e) {
         console.error("[bili-one] sidebar.panellist 注入失败:", e && e.message);
       }
