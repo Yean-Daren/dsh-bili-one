@@ -51,6 +51,7 @@ import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from '.
 import { transcribe as asrTranscribe, asrReady } from './lib/asr.mjs'
 import { assessSubtitle } from './lib/credibility.mjs'
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
+import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
@@ -533,18 +534,40 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_ocr',
-    description: '读视频画面里的字（OCR）。给 at=秒数 抽那一秒的单帧（配合 bili_asr 的字幕时间戳用）；不给 at 就整段抽帧读（默认 8 帧）。返回逐帧识别文本。',
+    description: '读视频画面里的字（OCR）。三种给法：① at=秒数 抽那一秒（配合 bili_asr 的字幕时间戳用）；'
+      + '② timestamps=[12,45,78] 一次抽多帧，每帧带 at 与识别文本回来；'
+      + '③ 都不给 → 按关键帧算法自动挑 8 帧（场景信号优先、最大空档回填、均匀兜底，任意两帧间隔 >5 秒），'
+      + '不会全挤在片头。想要原来「整段拼一张分镜图」的行为，传 strategy="sheet"。',
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
       at: { type: 'number', description: '抽第几秒的单帧（T6：字幕句 → 那一秒画面）' },
-      frames: { type: 'number', description: '整段抽几帧（默认 8，最多 30）' },
+      timestamps: { type: 'array', items: { type: 'number' }, description: '一次抽多帧：给一串秒数（如 [12,45,78]），每帧带 at 与识别文本回来' },
+      frames: { type: 'number', description: '不给 at/timestamps 时自动选几帧（默认 8，最多 30）' },
+      strategy: { type: 'string', description: "抽帧方式：auto（默认，按关键帧算法挑秒数）/ sheet（整段拼一张分镜图）" },
     },
     async execute(args) {
-      return ocrReadFrames({
-        bvid: String(args.bvid ?? ''),
-        ...(args.at != null ? { at: Number(args.at) } : {}),
-        ...(args.frames != null ? { frames: Number(args.frames) } : {}),
-      })
+      const bvid = String(args.bvid ?? '')
+      // 显式给了时间点就直接抽
+      if (Array.isArray(args.timestamps) && args.timestamps.length) {
+        return ocrReadFrames({ bvid, timestamps: args.timestamps.map(Number) })
+      }
+      if (args.at != null) return ocrReadFrames({ bvid, at: Number(args.at) })
+      // sheet 模式保留原行为（整段拼一张分镜大图）
+      if (String(args.strategy || '') === 'sheet') {
+        return ocrReadFrames({ bvid, ...(args.frames != null ? { frames: Number(args.frames) } : {}) })
+      }
+      // 默认：按关键帧算法挑秒数再逐帧抽（吸收自 dsh-bilibili/lib/keyframes.js）
+      // 需要 duration，拿不到就退回原整段抽帧，不因为一次 view 请求失败就让功能不可用
+      let dur = 0
+      try {
+        const vi = await bili.videoInfo(bvid)
+        if (vi && vi.ok && vi.data) dur = Number(vi.data.duration) || 0
+      } catch { /* 拿不到时长就走兜底 */ }
+      if (!(dur > 0)) {
+        return ocrReadFrames({ bvid, ...(args.frames != null ? { frames: Number(args.frames) } : {}) })
+      }
+      const plan = selectKeyframeTimestamps([], dur, Number(args.frames) || 8)
+      return ocrReadFrames({ bvid, timestamps: plan.map((x) => x.time) })
     },
   })
 
