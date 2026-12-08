@@ -1991,5 +1991,66 @@ async def bili_fav_deal(bvid: str, folder_id: int, add: bool = True) -> str:
     }, ensure_ascii=False)
 
 
+# ========== Tool: 新建收藏夹 ==========
+
+@tool()
+async def bili_fav_create(title: str, intro: str = "", privacy: int = 1, cover: str = "") -> str:
+    """
+    新建一个收藏夹
+
+    Args:
+        title: 收藏夹名字（1-20 字）
+        intro: 简介（可空）
+        privacy: 0=公开 1=私密（默认私密，和 B 站网页默认一致）
+        cover: 封面图 URL（可空，空则 B 站填默认）
+
+    Returns:
+        JSON：{ok, code, message, folder:{id, title, privacy, attr}}
+    """
+    cred = get_cred()
+    title = str(title or "").strip()
+    if not title:
+        return json.dumps({"ok": False, "message": "缺 title"}, ensure_ascii=False)
+    if len(title) > 20:
+        return json.dumps({"ok": False, "message": "title 超过 20 字（B 站限制）"}, ensure_ascii=False)
+    if not (cred.bili_jct or ""):
+        return json.dumps({"ok": False, "message": "缺 bili_jct（CSRF），请重新登录"}, ensure_ascii=False)
+
+    # 与 bili_fav_deal 同一条路子：bilibili_api 的 favorite 模块偏读取，
+    # 建收藏夹直接打原生接口更可控，也不用跟着它的版本变。
+    import aiohttp
+    cookies = {"SESSDATA": cred.sessdata or "", "bili_jct": cred.bili_jct or ""}
+    if getattr(cred, "dedeuserid", None):
+        cookies["DedeUserID"] = str(cred.dedeuserid)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        "Referer": "https://www.bilibili.com/",
+        "Origin": "https://www.bilibili.com",
+    }
+    payload = {
+        "title": title,
+        "intro": str(intro or "")[:200],
+        "privacy": 1 if int(privacy) else 0,
+        "cover": str(cover or ""),
+        "csrf": cred.bili_jct,
+    }
+    async with aiohttp.ClientSession(cookies=cookies) as session:
+        async with session.post("https://api.bilibili.com/x/v3/fav/folder/add", data=payload, headers=headers) as resp:
+            j = await resp.json(content_type=None)
+    code = j.get("code")
+    d = j.get("data") or {}
+    return json.dumps({
+        "ok": code == 0,
+        "code": code,
+        "message": j.get("message") or "",
+        "folder": {
+            "id": d.get("id"),
+            "title": d.get("title"),
+            "privacy": int(d.get("attr") or 0) & 1,
+            "attr": d.get("attr"),
+        } if code == 0 else None,
+    }, ensure_ascii=False)
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")
