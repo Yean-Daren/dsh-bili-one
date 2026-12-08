@@ -272,6 +272,8 @@ window.__ModuleLoader__.load({
       "border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));",
       "color:var(--dsw-alias-label-primary,inherit);}",
       "[data-bo-cover]{display:block;width:100%;aspect-ratio:16/9;height:auto;object-fit:cover;",
+      "[data-bo-player]{position:relative;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:#000}",
+      "[data-bo-player-frame]{position:absolute;inset:0;width:100%;height:100%;border:0}",
       "background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.1));}",
       "[data-bo-item-body]{display:flex;flex-direction:column;gap:4px;padding:9px 11px;min-width:0;}",
       "[data-bo-item-t]{font-size:13px;line-height:18px;font-weight:600;",
@@ -1238,7 +1240,7 @@ window.__ModuleLoader__.load({
       if (!list.length) return h(React.Fragment, null, secBar, note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9"));
       return h(React.Fragment, null,
       h("div", { "data-bo-list": "" },
-        list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v) },
+        list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, list.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
           i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
           h("div", { "data-bo-item-body": "" },
             h("div", { "data-bo-item-t": "" }, v.title || "no title"),
@@ -1264,7 +1266,7 @@ window.__ModuleLoader__.load({
       );
     }
 
-    function DetailPane({ v, onBack }) {
+    function DetailPane({ v, onBack, queue, qIndex }) {
       const [cmts, setCmts] = useState(null);
       const [busy, setBusy] = useState(false);
       const [err, setErr] = useState(null);
@@ -1298,7 +1300,12 @@ window.__ModuleLoader__.load({
       ].filter(Boolean);
       return h("div", { "data-bo-detail": "" },
         h("button", { "data-bo-chip": "", onClick: onBack }, "\u2190 \u8fd4\u56de"),
-        cover ? h("img", { "data-bo-cover": "", src: cover, alt: "", style: { width: "100%" } }) : null,
+        v.bvid ? h("div", { "data-bo-player": "", style: cover ? { backgroundImage: "url(" + cover + ")", backgroundSize: "cover", backgroundPosition: "center" } : null },
+          h("iframe", {
+            src: "https://player.bilibili.com/player.html?bvid=" + encodeURIComponent((queue && queue[qIndex] && queue[qIndex].bvid) || v.bvid) + "&autoplay=0&high_quality=1&danmaku=1",
+            scrolling: "no", frameborder: "0", allowfullscreen: "true", allow: "autoplay; fullscreen",
+            "data-bo-player-frame": "",
+          })) : null,
         h("div", { "data-bo-item-t": "", style: { marginTop: 8 } }, v.title || "no title"),
         h("div", { "data-bo-meta": "" }, v.author || "", stats.map((s, i) => h("span", { key: i }, s))),
         h("div", { "data-bo-item-n": "" }, v.desc || ""),
@@ -1345,7 +1352,7 @@ window.__ModuleLoader__.load({
           shown.map((x, i) => h("div", {
               key: (x.bvid || "") + ":" + (x.watched_at || "") + ":" + i,
               "data-bo-item": "", "data-bo-clickable": "", 
-              onClick: () => x.bvid && openDetail(x),
+              onClick: () => x.bvid && openDetail(x, shown.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))),
             },
             i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : null,
             h("div", { "data-bo-item-body": "" },
@@ -1471,7 +1478,7 @@ window.__ModuleLoader__.load({
         h("button", { "data-bo-chip": "", onClick: () => { setFid(0); setPage(1); setKw(null); setKwInput(""); } }, "\u2190 \u8fd4\u56de\u6536\u85cf\u5939"),
         h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
         medias && medias.length ? h("div", { "data-bo-list": "" },
-          medias.map((x, i) => h("div", { key: (x.bvid || "x") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => x.bvid && openDetail(x) },
+          medias.map((x, i) => h("div", { key: (x.bvid || "x") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => x.bvid && openDetail(x, medias.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
             i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
@@ -1487,6 +1494,9 @@ window.__ModuleLoader__.load({
       const stat = stObj.st;
       const [tab, setTab] = React.useState("home");
       const [detail, setDetail] = React.useState(null);
+      const [queue, setQueue] = useState([]); // R-15: playlist skeleton, data only (UI in R-16)
+      const [qIndex, setQIndex] = useState(0);
+      const [playMode, setPlayMode] = useState("seq"); // 'seq'|'one'|'list'
       return h(
         "div",
         { "data-bo-panel": "" },
@@ -1528,10 +1538,10 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { "data-bo-tab-body": "" },
-          detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null) }) : null,
-          !detail && tab === "home" ? h(HomePane, { st, openDetail: setDetail }) : null,
-          !detail && tab === "history" ? h(HistoryPane, { openDetail: setDetail }) : null,
-          !detail && tab === "fav" ? h(FavPane, { openDetail: setDetail }) : null,
+          detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null), queue, qIndex }) : null,
+          !detail && tab === "home" ? h(HomePane, { st, openDetail: openDetail }) : null,
+          !detail && tab === "history" ? h(HistoryPane, { openDetail: openDetail }) : null,
+          !detail && tab === "fav" ? h(FavPane, { openDetail: openDetail }) : null,
           !detail && tab === "fav"
             ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
             : null,
