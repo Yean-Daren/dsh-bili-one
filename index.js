@@ -474,7 +474,7 @@ function applyInner(ctx, config) {
       lang: { type: 'string', description: '语言（默认 zh）' },
     },
     async execute(args) {
-      return asrTranscribe(String(args.bvid ?? ''), { lang: args.lang ? String(args.lang) : undefined })
+      return asrTranscribe(String(args.bvid ?? ''), { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
     },
   })
 
