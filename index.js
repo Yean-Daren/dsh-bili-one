@@ -449,7 +449,9 @@ function applyInner(ctx, config) {
       const r = await call('bili_subtitle', { bvid: String(args.bvid ?? '') })
       // R-17 A：字幕可信度三判据（lib/credibility.mjs，来源 21 材料仓 look.mjs）。
       // 门槛未过时也带 credibility（ok:false+why）：下游要能区分「没算」和「不可信」。
-      if (r && r.ok) {
+      // R-17 A 修复：call() 的返回没有 ok 字段（mcp_server.py 只给 bvid/title/language/segments/text），
+      // 原来写 if (r && r.ok) 导致整块永远跳过 —— 2026-12-08 3100 实测 credibility 恒 null 的原因。
+      if (r && !r.error && !r.message) {
         try {
           const text = r.text || r.subtitle || (Array.isArray(r.segments) ? r.segments.map((s) => s?.text || '').join(' ') : '')
           if (text && text.length >= 20) {
