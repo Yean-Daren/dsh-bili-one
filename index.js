@@ -593,6 +593,17 @@ function applyInner(ctx, config) {
   const routeDown = (r) => Boolean(r) && r.ok === false && ROUTE_DOWN.test(String(r.why ?? r.error ?? r.message ?? ''))
   const onlyDigits = (s) => /^\d+$/.test(String(s ?? '').trim())
 
+  /** 弹幕直连路（m11490）：MCP 不通时用。cid 从 view 的 pages 拿，弹幕走 comment.bilibili.com 明文 XML。 */
+  async function danmakuDirect(bvid, num, mcpWhy) {
+    const vi = await reader.video(bvid, readCred())
+    const cid = vi?.data?.pages?.[0]?.cid
+    if (!cid) {
+      return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api 拿不到 cid（${vi?.why ?? 'view 无 pages'}）` }
+    }
+    const d = await reader.danmaku(cid, num)
+    return d.ok ? { ...d.data, via: 'api' } : { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api=${d.why}` }
+  }
+
   tool({
     name: 'bili_live_info',
     description: '看一个直播间的当前状态：标题/UP主/在线人数/开播与否，外加最近的弹幕快照。',
@@ -1245,9 +1256,14 @@ function applyInner(ctx, config) {
       num: { type: 'number', description: '取多少条（默认 100，上限 500）' },
     },
     async execute(args) {
+      const bvid = String(args.bvid ?? '')
+      const num = Math.min(500, Number(args.num) || 100)
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_danmaku', { bvid: String(args.bvid ?? ''), num: Math.min(500, Number(args.num) || 100) })
+      if (!ready.ok) return danmakuDirect(bvid, num, ready.why)
+      const r = await call('bili_danmaku', { bvid, num })
+      if (r && !r.error && !r.message) return r
+      // MCP 通了但回空/报错 → 再试直连（m11490）
+      return danmakuDirect(bvid, num, String(r?.error ?? r?.message ?? 'mcp 空返回'))
     },
   })
 
