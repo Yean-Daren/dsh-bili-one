@@ -1555,6 +1555,14 @@ function applyInner(ctx, config) {
       const _reason = String(args.reason || '').trim()
       const bvid = String(args.bvid ?? '').trim()
       if (!bvid) return { ok: false, why: '缺 bvid' }
+      // 写回开关：加入收藏夹要 enableFavoriteWrites；移除（remove）不花钱，不受开关限制。
+      // 之前这里只查 reason，导致单独调 bili_favorite 能绕过开关（bili_triple 里的 fav 分支查了，这条没查）。
+      if (!args.remove) {
+        refreshCfg()
+        if (!cfg.enableFavoriteWrites) {
+          return { ok: false, blocked: true, why: 'enableFavoriteWrites 是关的（设置页 → 互动闸 → 允许收藏写回）。要收藏请主人在设置页打开，force 不能替你打开。' }
+        }
+      }
       const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
       let folder = Number(args.folder) || 0
