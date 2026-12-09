@@ -533,7 +533,8 @@ function applyInner(ctx, config) {
             // 这里补一次 view 接口；拿不到不影响字幕，语速判据会自己跳过。
             if (!v.dur) {
               try {
-                const vi = await bili.videoInfo(String(args.bvid ?? ''))
+                let vi = await reader.video(String(args.bvid ?? ''), readCred())
+                if (!vi?.ok) vi = await bili.videoInfo(String(args.bvid ?? '')) // 未登录/签名失败 → 回退不签名
                 if (vi && vi.ok && vi.data) {
                   v.dur = vi.data.duration || v.dur
                   v.owner = v.owner || vi.data.owner?.name
@@ -869,7 +870,8 @@ function applyInner(ctx, config) {
       // 需要 duration，拿不到就退回原整段抽帧，不因为一次 view 请求失败就让功能不可用
       let dur = 0
       try {
-        const vi = await bili.videoInfo(bvid)
+        let vi = await reader.video(bvid, readCred())
+        if (!vi?.ok) vi = await bili.videoInfo(bvid) // 未登录/签名失败 → 回退不签名
         if (vi && vi.ok && vi.data) dur = Number(vi.data.duration) || 0
       } catch { /* 拿不到时长就走兜底 */ }
       if (!(dur > 0)) {
