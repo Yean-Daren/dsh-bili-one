@@ -483,9 +483,9 @@ function applyInner(ctx, config) {
       const kw = String(args.keyword ?? '')
       // 直连优先（lib/bili.mjs 分层设计兑现）：searchVideos 不传 mcp 即走原生 fetch，
       // 失败再回退 MCP 桥 —— 没装 venv 也能搜视频（施工单 A）
-      const dr = await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), mcp: null })
+      const dr = await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), mcp: null, api })
       let raw = null
-      if (dr.ok && dr.via === 'direct') {
+      if (dr.ok && (dr.via === 'direct' || dr.via === 'signed')) { // signed 路返回同形状 data.result（2026-12-10 签名迁移）
         // 归一化：search/type 返回 data.result[]，转成 MCP 的 {videos:[...]} 形状
         //（下游 minViews/minAgeDays 门槛过滤与子代理提示词都吃这个形状）
         const items = Array.isArray(dr.data && dr.data.result) ? dr.data.result : []
@@ -1327,7 +1327,7 @@ function applyInner(ctx, config) {
       const wantSub = args.withSubtitles !== false
       const cred = readCred()
 
-      const s = await searchVideos(keyword, { cred, num: Math.max(max, 10) })
+      const s = await searchVideos(keyword, { cred, num: Math.max(max, 10), api })
       const raw = s?.data
       const hits = Array.isArray(raw) ? raw : (raw?.result ?? [])
       const list = hits.filter((v) => v && v.bvid).slice(0, max)
