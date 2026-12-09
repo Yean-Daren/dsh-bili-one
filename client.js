@@ -605,6 +605,7 @@ window.__ModuleLoader__.load({
       const [cfg, setCfg] = useState(null);
       const [defaults, setDefaults] = useState({});
       const [status, setStatus] = useState(null);
+      const [inst, setInst] = useState(null); // null | "busy" | {venv,deps,selfCheck,python,hint}
       const [msg, setMsg] = useState("");
       const [err, setErr] = useState("");
       const [busy, setBusy] = useState("");
@@ -733,6 +734,32 @@ window.__ModuleLoader__.load({
           setCookie({ sessdata: "", bili_jct: "", buvid3: "", dedeuserid: "" });
           load();
         } catch (e) {
+          setErr(String(e.message || e));
+        } finally {
+          setBusy("");
+        }
+      };
+
+      // 「安装环境」：调 bili_setup。新装机缺这一步，65 个 op 全废（execute 里 mcpReady 前置）。
+      // venv/deps/selfCheck 三态只在 setup 的返回里有，/status 没有这些字段。
+      const doSetup = async () => {
+        setBusy("setup");
+        setErr("");
+        setMsg("");
+        setInst("busy");
+        try {
+          const r = await api("POST", "/op", { op: "bili_setup" });
+          if (r && r.ok === false) {
+            setInst(null);
+            setErr(`安装失败：${r.error || r.why || ""}`);
+            return;
+          }
+          const d = (r && (r.result || r.data)) || r || {};
+          setInst({ venv: d.venv, deps: d.deps, selfCheck: d.selfCheck, python: d.python, hint: d.hint });
+          setMsg(d.selfCheck === "ok" ? "环境就绪，去账号页扫码登录。" : "装完了但自检没过，看下面那行。");
+          load();
+        } catch (e) {
+          setInst(null);
           setErr(String(e.message || e));
         } finally {
           setBusy("");
@@ -944,8 +971,13 @@ window.__ModuleLoader__.load({
               h(
                 "div",
                 { className: "bo-actions" },
+                h("button", { className: "bo-btn bo-btn2", disabled: busy === "setup", onClick: doSetup }, busy === "setup" ? "安装中…" : "安装环境"),
                 h("button", { className: "bo-btn", disabled: busy === "run", onClick: doRun }, busy === "run" ? "派出中…" : "派一轮"),
               ),
+              inst && inst !== "busy"
+                ? h("div", { className: inst.selfCheck === "ok" ? "bo-ok" : "bo-err", style: { marginTop: 8, fontSize: 12 } },
+                    `venv: ${inst.venv || "?"} · deps: ${inst.deps || "?"} · 自检: ${inst.selfCheck || "?"}`)
+                : null,
               h("div", { className: "bo-hint", style: { marginTop: 10 } }, "装完先点「扫码登录」（账号页），再回来「派一轮」：搜到 → 读字幕 → 抽一张分镜 → 写手账，四段都通了才算真能用。"),
               st.lastTopBvid ? h("div", { className: "bo-hint" }, `上一个看完的：${st.lastTopBvid}`) : null,
             )
