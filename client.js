@@ -1261,7 +1261,8 @@ window.__ModuleLoader__.load({
       const ran = st ? (st.count ?? 0) : 0;
       const last = st && st.lastRunAt ? new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false }) : "还没跑过";
       const card = (v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, recsShown) }, // T4：把整页列表一起交给队列条，否则详情屏只有单条、上下条是死的（card DOM same as FeedPane）
-        v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+        v.bvid ? h("img", { "data-bo-cover": "", src: v.pic || (API + "/cover?bv=" + v.bvid), loading: "lazy", alt: "",
+            onError: (e) => { const im = e.currentTarget; if (im.dataset.fb) return; im.dataset.fb = "1"; im.src = API + "/cover?bv=" + v.bvid } }) : null, // 直链优先（pic 补 https:），代理兜底防死循环（2026-12-10 封面全灰根因②）
         h("div", { "data-bo-item-body": "" },
           h("div", { "data-bo-item-t": "" }, v.title || "no title"),
           h("div", { "data-bo-item-n": "" }, v.author || "")));
@@ -1347,7 +1348,8 @@ window.__ModuleLoader__.load({
         if (!srch.list.length) return note("\u300c" + interest + "\u300d\u641c\u4e0d\u5230\u4e1c\u897f");
         return h("div", { "data-bo-list": "" },
           srch.list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, srch.list) },
-            v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+            v.bvid ? h("img", { "data-bo-cover": "", src: v.pic || (API + "/cover?bv=" + v.bvid), loading: "lazy", alt: "",
+            onError: (e) => { const im = e.currentTarget; if (im.dataset.fb) return; im.dataset.fb = "1"; im.src = API + "/cover?bv=" + v.bvid } }) : null, // 直链优先（pic 补 https:），代理兜底防死循环（2026-12-10 封面全灰根因②）
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, v.title || "no title"),
               h("div", { "data-bo-item-n": "" },
@@ -1369,7 +1371,8 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
       h("div", { "data-bo-list": "" },
         list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, list.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
-          v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+          v.bvid ? h("img", { "data-bo-cover": "", src: v.pic || (API + "/cover?bv=" + v.bvid), loading: "lazy", alt: "",
+            onError: (e) => { const im = e.currentTarget; if (im.dataset.fb) return; im.dataset.fb = "1"; im.src = API + "/cover?bv=" + v.bvid } }) : null, // 直链优先（pic 补 https:），代理兜底防死循环（2026-12-10 封面全灰根因②）
           h("div", { "data-bo-item-body": "" },
             h("div", { "data-bo-item-t": "" }, v.title || "no title"),
             h("div", { "data-bo-item-n": "" },
@@ -1552,7 +1555,8 @@ window.__ModuleLoader__.load({
               "data-bo-item": "", "data-bo-clickable": "", 
               onClick: () => x.bvid && openDetail(x, shown.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))),
             },
-            x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : null,
+            x.bvid ? h("img", { "data-bo-cover": "", src: x.pic || (API + "/cover?bv=" + x.bvid), loading: "lazy", alt: "",
+            onError: (e) => { const im = e.currentTarget; if (im.dataset.fb) return; im.dataset.fb = "1"; im.src = API + "/cover?bv=" + x.bvid } }) : null, // 直链优先（pic 补 https:），代理兜底防死循环（2026-12-10 封面全灰根因②）
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
               h("div", { "data-bo-item-n": "" }, (x.up || "\u672a\u77e5UP") + " \u00b7 " + (x.watched_at || "") + (x.duration_text ? " \u00b7 " + x.duration_text : "")),
@@ -1677,7 +1681,8 @@ window.__ModuleLoader__.load({
         h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
         medias && medias.length ? h("div", { "data-bo-list": "" },
           medias.map((x, i) => h("div", { key: (x.bvid || "x") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => x.bvid && openDetail(x, medias.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
-            x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
+            x.bvid ? h("img", { "data-bo-cover": "", src: x.pic || (API + "/cover?bv=" + x.bvid), loading: "lazy", alt: "",
+            onError: (e) => { const im = e.currentTarget; if (im.dataset.fb) return; im.dataset.fb = "1"; im.src = API + "/cover?bv=" + x.bvid } }) : h("div", { "data-bo-item-ph": "" }),
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
               h("div", { "data-bo-item-n": "" }, (x.author || "\u672a\u77e5UP") + (x.duration ? " \u00b7 " + x.duration : "")),
