@@ -242,6 +242,18 @@ function applyInner(ctx, config) {
     }
   }
 
+  /**
+   * 业务错也要过风控账：mcp_server.py 把 B 站返回原样包成 {ok,code,message}，
+   * 不是 isError，所以 mcp.call 不会抛。风控码（-412/-352/-799/-509/-10403）
+   * 要退避，验证码（12015/-105）要停手 —— 只在写闸之后调，读请求不该污染退避状态。
+   */
+  function guardBizCode(r) {
+    if (!r || typeof r !== 'object') return
+    const code = typeof r.code === 'number' ? r.code : Number(r.code)
+    if (!Number.isFinite(code) || code === 0) return
+    traffic.penalize(code, r.message || r.why || '')
+  }
+
   /** 调 MCP 统一入口：写操作前面挂闸门 */
   async function call(name, args = {}, { write = false, kind = 'write' } = {}) {
     const ready = await mcpReady()
@@ -255,6 +267,9 @@ function applyInner(ctx, config) {
       try {
         const r = await mcp.call(name, args)
         traffic.markSent(id)
+        // B 站业务错（ok:false / code≠0）是**正常 JSON 返回**，mcp.call 不抛错。
+        // 风控码要退避、验证码要停手 —— 这里不过一遍，penalize 永远不触发。
+        guardBizCode(r)
         return r
       } catch (e) {
         // 搞不清是"没发出去"还是"发出去了但响应丢了" —— 一律按不确定处理，不许自动重发
@@ -278,6 +293,7 @@ function applyInner(ctx, config) {
       try {
         const r = await liveMcp.call(name, args)
         traffic.markSent(id)
+        guardBizCode(r)
         return r
       } catch (e) {
         // 与 call() 同规则：响应丢失一律按不确定处理，不许自动重发
