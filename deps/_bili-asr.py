@@ -235,7 +235,13 @@ def main() -> int:
     model = None
     if want == "cuda":
         try:
-            model = WhisperModel(args.model, device="cuda", compute_type="float16")
+            try:
+                model = WhisperModel(args.model, device="cuda", compute_type="float16")
+            except Exception as e:
+                msg = str(e)
+                if any(k in msg.lower() for k in ('max retries', 'timed out', 'certificate', 'connection')):
+                    raise SystemExit('[asr] 模型下载失败（不是转写失败）：HF 直连被墙/证书吊销检查拦截，完整手动下载命令见 bili_asr_ready 返回的 hint 字段。原始错误：'+msg)
+                raise
             print("[asr] 已启用 GPU（float16）", file=sys.stderr)
         except Exception as e:  # noqa: BLE001
             # 显存不足 / cuDNN 缺失 / 驱动太旧，都可能在这里炸——回落 CPU 继续跑，别让整条链断掉
