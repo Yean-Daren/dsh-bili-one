@@ -2690,7 +2690,11 @@ async function coverFor(req, res, bv, u) {
     'GET /session-scope': route('GET', '/session-scope', async (body, q) => {
       const want = String(cfg.workspace || '').trim()
       if (!want) return { ok: true, match: true, reason: 'workspace unset, unrestricted' }
-      const sid = String(q?.get('session') || '')
+      /* route() 第二参是 req（IncomingMessage），不是 URLSearchParams —— q.get 不存在，
+         之前 q?.get(...) 会抛 TypeError（`?.` 只防 q 为 null，不防 q.get 缺失）。与 /history 同款修正。 */
+      let sp = null
+      try { sp = new URL(q.url, 'http://x').searchParams } catch {}
+      const sid = String(sp?.get('session') || '')
       try {
         const reg = ctx.get('workspaceRegistry')
         const hit = (reg?.list?.() || []).find((w) => w && (w.path === sid || w.id === sid || String(w.path || '').endsWith(sid)))
