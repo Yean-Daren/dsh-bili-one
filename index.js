@@ -1643,6 +1643,8 @@ function applyInner(ctx, config) {
       const dryRun = args.dryRun === undefined ? true : Boolean(args.dryRun)
       const force = Boolean(args.force)
       if (!dryRun && !force) return { ok: false, error: '真投稿需 force:true（当前 dryRun=false 且未给 force）' }
+      // 真投是写操作里最重的一刀（投出去撤不回），与 comment/favorite/reply 同等要求 reason；dryRun 预览不要求。
+      if (!dryRun) { const _g = requireReason('bili_upload', args); if (_g) return _g }
       const chk = uploadCheck(biliupPath)
       if (!chk.ok) return chk
       const tags = Array.isArray(args.tags) ? args.tags.map(String) : []
