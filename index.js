@@ -1377,11 +1377,15 @@ function applyInner(ctx, config) {
       order: { type: 'string', description: 'pubdate=最新 / click=播放 / stow=收藏' },
       keyword: { type: 'string', description: '只找标题里带这个词的' },
     },
-    // 2026-12-09 备注：直连 /x/space/wbi/arc/search 需要 wbi 签名基建（lib/bili.mjs 现只有 acc/info 免签接口），
-    // 本刀不硬造直连——MCP 挂时给可执行的替代路径。
+    // 2026-12-09 大肥鱼刀单 m09896：MCP 挂时走 reader.userVideos 直连（wbi 签名，SIGNED_PATHS 已含 arc/search）。
     async execute(args) {
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why + '（替代：bili_search 用关键词搜该UP主，或等 MCP 恢复）' }
+      if (!ready.ok) {
+        const mid = String(args.mid ?? '').trim()
+        if (!mid) return { ok: false, why: ready.why + '（且缺 mid，无法直连兜底）' }
+        const r = await reader.userVideos(mid, { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 30) }, readCred())
+        return r.ok ? { ok: true, via: 'direct', ...r.data } : { ok: false, why: ready.why + '；直连兜底也失败：' + r.why }
+      }
       const p = { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 30) }
       if (Number(args.uid)) p.uid = Number(args.uid)
       if (args.order) p.order = String(args.order)
