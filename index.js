@@ -121,6 +121,18 @@ export function apply(ctx, config = {}) {
 
 
 // ══════ §1 applyInner · 激活流程总装（凭证→工具→定时器→HTTP→门面） ══════
+/* B站视频分区 tid 表（吸收自 vendor/bilibili-mcp/mcp_server.py:1098 bili_video_zones()）
+   —— 静态常量，不需要网络也不需要 Python，直接内联，venv 挂了也照样能用。 */
+const BILI_ZONES = {
+  科技: { 188: '科技资讯', 122: '野生技术协会', 95: '数码', 208: '科技', 209: '手工' },
+  知识: { 201: '科学', 124: '社科·法律·心理', 207: '财经商业', 228: '人文历史', 36: '科技(知识)' },
+  生活: { 21: '日常', 160: '生活记录', 230: '其他', 231: '美食', 234: '健身', 161: '搞笑' },
+  游戏: { 17: '单机游戏', 171: '电子竞技', 172: '手机游戏', 65: '网络游戏' },
+  影视: { 183: '影视杂谈', 138: '搞笑', 182: '影视剪辑' },
+  动画: { 32: '完结动画', 33: '连载动画', 51: 'MAD·AMV' },
+  音乐: { 28: '原创音乐', 31: '翻唱', 59: '演奏' },
+};
+
 function applyInner(ctx, config) {
   /* log rotate (absorbed from bili-scroll index.js:2604-2609 rotateLogIfBig: >2MB -> .1) */
   try {
@@ -1315,7 +1327,11 @@ function applyInner(ctx, config) {
     name: 'bili_zones',
     description: '看B站有哪些分区和子分区。想在某个区里找东西、或者想知道某个 tid 是什么意思时用。',
     parameters: {},
-    execute: simpleCall('bili_video_zones'),
+    async execute() {
+      // 吸收（m11852）：分区是静态常量表，直接内联 —— 不再依赖 venv / MCP / 网络。
+      // 源：vendor/bilibili-mcp/mcp_server.py:1098 bili_video_zones()，逐条搬入。
+      return { ok: true, via: 'inline', zones: BILI_ZONES }
+    },
   })
 
   tool({
@@ -1346,8 +1362,17 @@ function applyInner(ctx, config) {
       uid: { type: 'number', description: '谁的收藏夹；不填 = 自己' },
     },
     async execute(args) {
+      const cred = readCred()
+      const uid = Number(args.uid) || Number(cred?.dedeuserid) || 0
+      // 多路（m11490）：created/list-all 不需要 wbi，直连先走。
+      if (uid) {
+        try {
+          const d = await api.get('/x/v3/fav/folder/created/list-all', { up_mid: uid }, cred)
+          if (d) return { ok: true, via: 'direct', uid, ...((typeof d === 'object' && !Array.isArray(d)) ? d : { list: d }) }
+        } catch (e) { log(`favlists 直连失败：${e?.message ?? e}`) }
+      }
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
+      if (!ready.ok) return { ok: false, why: uid ? `直连与 MCP 都不通：${ready.why}` : `${ready.why}（未登录时直连也拿不到自己的收藏夹）` }
       return call('bili_favorite_lists', Number(args.uid) ? { uid: Number(args.uid) } : {})
     },
   })
@@ -1386,9 +1411,15 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       if (!args.mediaId) return { ok: false, error: '缺 mediaId：先用 bili_favlists 取收藏夹 id' }
+      const page = Math.max(1, Number(args.page) || 1)
+      // 多路（m11490）：resource/list 不需要 wbi，直连先走。
+      try {
+        const d = await api.get('/x/v3/fav/resource/list', { media_id: Number(args.mediaId) || 0, pn: page, ps: 20 }, readCred())
+        if (d) return { ok: true, via: 'direct', page, ...((typeof d === 'object' && !Array.isArray(d)) ? d : { medias: d }) }
+      } catch (e) { log(`favcontent 直连失败：${e?.message ?? e}`) }
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const p = { media_id: Number(args.mediaId) || 0, page: Math.max(1, Number(args.page) || 1) }
+      if (!ready.ok) return { ok: false, why: `直连与 MCP 都不通：${ready.why}` }
+      const p = { media_id: Number(args.mediaId) || 0, page }
       if (args.keyword) p.keyword = String(args.keyword)
       return call('bili_favorite_content', p)
     },
