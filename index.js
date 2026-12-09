@@ -362,12 +362,19 @@ function applyInner(ctx, config) {
       const h = H()
       if ((args.action || 'list') === 'list') return h.notes(args.limit)
       if (!args.text) return { ok: false, why: 'text 是空的：手账得写点什么' }
-      return h.note({
+      const saved = h.note({
         bvid: args.bvid,
         title: args.title,
         text: args.text,
         thoughts: args.thoughts,
       })
+      // 写完入队「人格积累审阅」（原 dsh-bili-humanism 的 review 链路）。
+      // 审阅是增值动作：排队失败只记在 review 字段里，不能把手账本身判成失败。
+      try {
+        return { ...saved, review: h.reviewQueue(saved.id) }
+      } catch (e) {
+        return { ...saved, review: { ok: false, why: String(e?.message || e) } }
+      }
     },
   })
 
