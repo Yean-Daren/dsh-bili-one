@@ -1009,9 +1009,27 @@ function applyInner(ctx, config) {
       num: { type: 'number', description: '取几条（默认 30）' },
     },
     async execute(args) {
+      const bvid = String(args.bvid ?? '')
+      const num = Math.min(50, Number(args.num) || 30)
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_comments', { bvid: String(args.bvid ?? ''), num: Math.min(50, Number(args.num) || 30) })
+      if (!ready.ok) {
+        // 多路（m11490）：MCP 挂 → 直连（view 拿 aid，reply 拿评论）。不需要 venv。
+        const vi = await reader.video(bvid, readCred())
+        if (!vi.ok || !vi.data?.aid) {
+          return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api 拿不到 aid（${vi.why ?? 'view 无 aid'}）` }
+        }
+        const cr = await reader.comments(vi.data.aid, readCred(), { ps: num })
+        return cr.ok ? { ...cr.data, via: 'api' } : { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api=${cr.why}` }
+      }
+      const r = await call('bili_comments', { bvid, num })
+      // MCP 通了但回空/报错，再试一次直连（B 站评论接口偶发只对某条路返回）。
+      if (r && !r.error && !r.message) return r
+      const vi = await reader.video(bvid, readCred())
+      if (vi.ok && vi.data?.aid) {
+        const cr = await reader.comments(vi.data.aid, readCred(), { ps: num })
+        if (cr.ok) return { ...cr.data, via: 'api', fellBackFrom: String(r?.error ?? r?.message ?? 'mcp 空返回') }
+      }
+      return r
     },
   })
 
