@@ -1416,10 +1416,14 @@ function applyInner(ctx, config) {
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
       rpid: { type: 'number', description: '要撤回的评论 id（必须是自己的）' },
+      reason: { type: 'string', description: '为什么撤回（写进日记，方便事后复盘）' },
     },
     async execute(args, exec) {
       const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
+      /* 撤回不可逆（描述里自己写着「删了就是删了」），必须给理由——
+         体检抓出：它当时只有 traffic 写闸、没有 reason 闸，比 bili_reply 还松 */
+      const _g = requireReason('bili_del', args); if (_g) return _g
       const bvid = String(args.bvid ?? '')
       const rpid = Number(args.rpid) || 0
       if (!bvid || !rpid) return { ok: false, why: '缺 bvid 或 rpid' }
@@ -2355,6 +2359,9 @@ async function coverFor(req, res, bv, u) {
     'bili_ocr', 'bili_ocr_ready', // R-16 T2/T6：画面读字（只读）
     'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
     'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',
+    /* 安装与账号：设置页「运行」tab 必须能点得动，否则新装机永远没法初始化
+       （体检抓出：bili_setup 只在 MCP 工具层暴露，前端没有入口，全链路死锁） */
+    'bili_setup', 'bili_login_start', 'bili_login_poll', 'bili_whoami', 'bili_quota',
   ])
   let _opSpec = null
   const opSpec = () => (_opSpec ||= box.toolSpec())
