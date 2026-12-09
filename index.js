@@ -508,13 +508,12 @@ function applyInner(ctx, config) {
             if (!v.dur) {
               try {
                 const vi = await bili.videoInfo(String(args.bvid ?? ''))
-                console.error('[R-18] vi.ok=', vi && vi.ok, 'duration=', vi && vi.data && vi.data.duration)
                 if (vi && vi.ok && vi.data) {
                   v.dur = vi.data.duration || v.dur
                   v.owner = v.owner || vi.data.owner?.name
                   v.title = v.title || vi.data.title
                 }
-              } catch (e) { console.error('[R-18] videoInfo 抛错:', (e && e.message) || e) }
+              } catch { /* view 拿不到不影响字幕，语速判据会自己跳过 */ }
             }
             const assess = await assessSubtitle(String(args.bvid ?? ''), text, v, cfg, { noFrames: !v.dur })
             r.credibility = assess.credibility
