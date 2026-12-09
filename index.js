@@ -520,9 +520,30 @@ function applyInner(ctx, config) {
     description: '取一个视频的字幕（AI 字幕）全文。**判断内容就靠它** —— 没有字幕的，直接跳过这条。返回带 credibility（语速/关键词可信度）与 suspect（诱饵视频标注及画面核对结果）。',
     parameters: { bvid: { type: 'string', description: 'BV号' } },
     async execute(args) {
+      const bvid = String(args.bvid ?? '')
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_subtitle', { bvid: String(args.bvid ?? '') })
+      let r = null
+      if (ready.ok) {
+        const m = await call('bili_subtitle', { bvid })
+        if (m && !m.error && !m.message) r = m
+      }
+      if (!r) {
+        // 多路（m11490）：MCP 挂/回错 → 直连 /x/player/v2（要登录 cookie，不需要 venv）。
+        const vi = await reader.video(bvid, readCred())
+        const cid = vi?.data?.pages?.[0]?.cid
+        const mcpWhy = ready.ok ? 'MCP 回空/报错' : String(ready.why ?? 'MCP 未就绪')
+        if (!cid) {
+          return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api 拿不到 cid（${vi?.why ?? 'view 无 pages'}）` }
+        }
+        const sub = await reader.subtitle(bvid, cid, readCred())
+        if (!sub.ok) {
+          return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api=${sub.why}` }
+        }
+        if (!sub.data) {
+          return { ok: true, bvid, via: 'api', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false }
+        }
+        r = { bvid, ...sub.data, via: 'api', fellBackFrom: mcpWhy }
+      }
       // R-17 A：字幕可信度三判据（lib/credibility.mjs，来源 21 材料仓 look.mjs）。
       // 门槛未过时也带 credibility（ok:false+why）：下游要能区分「没算」和「不可信」。
       // R-17 A 修复：call() 的返回没有 ok 字段（mcp_server.py 只给 bvid/title/language/segments/text），
