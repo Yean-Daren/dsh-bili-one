@@ -1316,15 +1316,43 @@ function applyInner(ctx, config) {
       commentsPer: { type: 'number', description: '每个视频抓多少评论（默认 20）' },
       withSubtitles: { type: 'boolean', description: '要不要连字幕一起拿（默认 true）' },
     },
+    // 2026-12-09 大肥鱼施工单（m09825）：纯编排，三零件（searchVideos/commentsDirect/subtitleDirect）都已有直连，
+    // 不再依赖 MCP 存活。单条失败不拖死整批（commentsError/subtitleError 单条记），via 透传来源。
     async execute(args) {
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_crawl', {
-        keyword: String(args.keyword ?? ''),
-        max_videos: Math.min(20, Number(args.maxVideos) || 5),
-        comments_per_video: Math.min(50, Number(args.commentsPer) || 20),
-        get_subtitles: args.withSubtitles !== false,
-      })
+      refreshCfg()
+      const keyword = String(args.keyword ?? '').trim()
+      if (!keyword) return { ok: false, why: '缺 keyword' }
+      const max = Math.min(20, Number(args.maxVideos) || 5)
+      const per = Math.min(50, Number(args.commentsPer) || 20)
+      const wantSub = args.withSubtitles !== false
+      const cred = readCred()
+
+      const s = await searchVideos(keyword, { cred, num: Math.max(max, 10) })
+      const raw = s?.data
+      const hits = Array.isArray(raw) ? raw : (raw?.result ?? [])
+      const list = hits.filter((v) => v && v.bvid).slice(0, max)
+      if (!list.length) return { ok: false, why: '搜「' + keyword + '」没结果', via: s?.via }
+
+      const out = []
+      for (const v of list) {
+        let c = { ok: false, why: 'skipped' }
+        try { c = await commentsDirect(v.bvid, cred, { ps: per }) } catch (e) { c = { ok: false, why: String(e?.message ?? e) } }
+        let sub = null
+        if (wantSub) {
+          try { sub = await subtitleDirect(v.bvid, undefined, cred) } catch (e) { sub = { ok: false, why: String(e?.message ?? e) } }
+        }
+        out.push({
+          bvid: v.bvid,
+          title: v.title,
+          author: v.author,
+          play: Number(v.play ?? (v.stat && v.stat.view) ?? 0) || 0,
+          comments: c.ok ? (c.comments ?? []) : [],
+          commentsError: c.ok ? undefined : c.why,
+          subtitle: sub && sub.ok ? { n: sub.segments?.length ?? 0, text: sub.text } : undefined,
+          subtitleError: sub && !sub.ok ? sub.why : undefined,
+        })
+      }
+      return { ok: true, keyword, n: out.length, videos: out, via: s?.via }
     },
   })
 
@@ -1349,9 +1377,11 @@ function applyInner(ctx, config) {
       order: { type: 'string', description: 'pubdate=最新 / click=播放 / stow=收藏' },
       keyword: { type: 'string', description: '只找标题里带这个词的' },
     },
+    // 2026-12-09 备注：直连 /x/space/wbi/arc/search 需要 wbi 签名基建（lib/bili.mjs 现只有 acc/info 免签接口），
+    // 本刀不硬造直连——MCP 挂时给可执行的替代路径。
     async execute(args) {
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
+      if (!ready.ok) return { ok: false, why: ready.why + '（替代：bili_search 用关键词搜该UP主，或等 MCP 恢复）' }
       const p = { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 30) }
       if (Number(args.uid)) p.uid = Number(args.uid)
       if (args.order) p.order = String(args.order)
