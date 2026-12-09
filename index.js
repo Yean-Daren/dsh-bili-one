@@ -1198,7 +1198,7 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       refreshCfg()
-      const room = String(args.room ?? '').trim()
+      const room = String(args.room ?? args.room_id ?? '').trim()
       if (!room) return { ok: false, error: '缺 room（房间号，纯数字）' }
       const limit = Math.min(100, Number(args.limit) || 30)
       const r = await liveHistory(room, limit, readCred())
@@ -1223,7 +1223,7 @@ function applyInner(ctx, config) {
       room: { type: 'string', description: '房间号（纯数字）' },
     },
     async execute(args) {
-      const room = String(args.room || '').trim()
+      const room = String(args.room || args.room_id || '').trim()
       if (!room) return { ok: false, why: '缺 room（房间号，纯数字）' }
       const r = await liveInfo(room, readCred())
       // 多路（m11490）：api.live 不通就换 live_mcp，反过来同理。只有「路不通」才换。
@@ -1248,7 +1248,7 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       refreshCfg()
-      const room = String(args.room ?? '').trim()
+      const room = String(args.room ?? args.room_id ?? '').trim()
       const msg = String(args.msg ?? '').trim()
       if (!room || !msg) return { ok: false, error: '缺 room 或 msg' }
       const dryRun = args.dryRun === undefined ? true : Boolean(args.dryRun)
@@ -1384,9 +1384,9 @@ function applyInner(ctx, config) {
       page: { type: 'number', description: '第几页（默认 1）' },
       keyword: { type: 'string', description: '只找标题里带这个词的' },
     },
-        async execute(args) {
+    async execute(args) {
       if (!args.mediaId) return { ok: false, error: '缺 mediaId：先用 bili_favlists 取收藏夹 id' }
-  const ready = await mcpReady()
+      const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
       const p = { media_id: Number(args.mediaId) || 0, page: Math.max(1, Number(args.page) || 1) }
       if (args.keyword) p.keyword = String(args.keyword)
@@ -2153,7 +2153,7 @@ function applyInner(ctx, config) {
     },
     async execute(args, exec) {
       refreshCfg()
-      const parent = ctx.agents?.currentInitiator?.()
+      const parent = svc('agents')?.currentInitiator?.()
       if (!parent) return { ok: false, error: '没拿到发起刷 B 站的会话（要在对话里用）' }
       const bvid = String(args.bvid ?? '').trim()
       const prompt = bvid ? buildWatchPrompt(bvid) : buildScanPrompt(String(args.direction ?? ''), cfg.perScan)
@@ -2710,7 +2710,7 @@ async function coverFor(req, res, bv, u) {
 
     'POST /run': route('POST', '/run', async (body) => {
       refreshCfg()
-      const parent = ctx.agents?.currentInitiator?.()
+      const parent = svc('agents')?.currentInitiator?.()
       if (!parent) throw new Error('没有可投递的会话')
       const r = await runSubagent(parent, buildScanPrompt(String(body?.direction || ''), cfg.perScan), {
         direction: body?.direction,
