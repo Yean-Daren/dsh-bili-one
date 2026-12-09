@@ -59,6 +59,8 @@ import { createBili, searchVideos, getJson } from './lib/bili.mjs' // 施工单A
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { createHumanity } from './lib/humanity.mjs'
+import { linkPersonality } from './lib/personality.mjs' // 施工单 B-3：手账写入后把人格参考挂进指令文件
+import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
@@ -125,6 +127,8 @@ function applyInner(ctx, config) {
     const _lp = P('log')
     if (existsSync(_lp) && statSync(_lp).size > 2 * 1024 * 1024) renameSync(_lp, _lp + '.1')
   } catch { /* rotate failure must not break business */ }
+  // 施工单 B-4：启动即补设备指纹（buvid3/buvid4/bili_ticket），失败静默不阻断启动
+  try { Promise.resolve(ensureDevice({ cred: readCred() })).catch(() => {}) } catch { /* 指纹补齐失败不影响本次激活 */ }
   const log = (m) => {
     try {
       const stamp = new Date().toLocaleString('zh-CN', { hour12: false })
@@ -1301,7 +1305,12 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       refreshCfg()
-      return journalAction({ h: H(), args })
+      const r = journalAction({ h: H(), args })
+      // 施工单 B-3：手账写入成功后把人格参考块挂进指令文件（cfg.workspace 配置了才动；幂等，重复写 changed:false）
+      if (args.action === 'write' && r && r.ok && cfg && cfg.workspace) {
+        try { linkPersonality(join(String(cfg.workspace), 'AGENTS.md')) } catch { /* 链接失败不阻断手账 */ }
+      }
+      return r
     },
   })
 
@@ -1438,6 +1447,13 @@ function applyInner(ctx, config) {
       const _reason = String(args.reason || '').trim()
       refreshCfg()
       const isNew = !Number(args.rpid)
+      // 施工单 B-2：发新评论前可选挑互动人格（调用方显式传 personaCandidateId 才触发；审阅未完成不阻断）
+      let personaPick = null
+      if (isNew && args.personaCandidateId) {
+        try {
+          personaPick = H().interactionChoice({ candidateId: args.personaCandidateId, sentence: String(args.personaSentence || _reason || ''), owner: 'bili_reply' })
+        } catch { personaPick = { picked: false, why: '人格选择异常' } }
+      }
       if (isNew && !cfg.autoComment && !args.force) {
         return {
           ok: false,
@@ -1452,8 +1468,11 @@ function applyInner(ctx, config) {
         p.rpid = Number(args.rpid)
         if (Number(args.root)) p.root = Number(args.root)
       }
-      const r = await call('bili_reply', p, { write: true })
+      let r
+      try { r = await call('bili_reply', p, { write: true }) }
+      catch (e) { r = { ok: false, why: String(e?.message || e) } } // 施工单 B-2：call 抛错也落形状，personaPick 不丢
       if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_reply', _reason)) } catch {} }
+      if (personaPick && r && typeof r === 'object') r.personaPick = personaPick // 施工单 B-2：人格选择结果透传
       return r
     },
   })
