@@ -280,6 +280,9 @@ def main() -> int:
             vad_filter=vad_ok,
             vad_parameters={"min_silence_duration_ms": 400},
             beam_size=5,
+            # 2026-12-09 大肥鱼实测（m09708）：small 输出「Deepseak」「我争对了8个」几乎无标点。
+            # initial_prompt 零成本拉回标点；model 档不动（medium 慢一倍，BILI_ASR_MODEL 留主人自调）。
+            initial_prompt="以下是普通话的内容，包含标点符号。",
             condition_on_previous_text=False,
         )
         parts, segs = [], []

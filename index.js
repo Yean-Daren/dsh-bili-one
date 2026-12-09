@@ -536,7 +536,10 @@ function applyInner(ctx, config) {
       const ready = await mcpReady()
       let r = null
       if (ready.ok) {
-        const m = await call('bili_subtitle', { bvid })
+        // 2026-12-09 大肥鱼审出（m09708）：call() 在 isError 时会 throw（lib/mcp.mjs:145），
+        // 不接住的话 MCP 活着但这条业务报错时，下面的直连兜底永远走不到。落成形状再往下判。
+        let m = null
+        try { m = await call('bili_subtitle', { bvid }) } catch (e) { m = { error: String(e?.message ?? e) } }
         if (m && !m.error && !m.message) r = m
       }
       if (!r) {
@@ -1065,8 +1068,10 @@ function applyInner(ctx, config) {
         const cr = await commentsDirect(bvid, readCred(), { ps: num })
         return cr.ok ? { ...cr.data, via: 'api' } : { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api=${cr.why}` }
       }
-      const r = await call('bili_comments', { bvid, num })
-      // MCP 通了但回空/报错，再试一次直连（B 站评论接口偶发只对某条路返回）。
+      // 2026-12-09 大肥鱼审出（m09708）：call() isError 会 throw，不接住则 MCP 业务错时直连兜底走不到。
+      let r = null
+      try { r = await call('bili_comments', { bvid, num }) } catch (e) { r = { error: String(e?.message ?? e) } }
+      // MCP 通了但回空/报错（含 throw 落形），再试一次直连（B 站评论接口偶发只对某条路返回）。
       if (r && !r.error && !r.message) return r
       const vi = await reader.video(bvid, readCred())
       if (vi.ok && vi.data?.aid) {
