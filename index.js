@@ -1151,8 +1151,9 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_live',
-    description: '给直播间发一条弹幕。dryRun 默认 true 只预览不发；真发要 force:true（写操作，双闸）。',
+    description: '给直播间发一条弹幕（HTTP 直连路径，不需要 live_mcp / venv）。dryRun 默认 true 只预览不发；真发要 reason + force:true。与 bili_live_send 是同动作的两条路：那条走 live_mcp（放行名单 + confirm + 节流），这条走 api.live 直连（只剩 B 站自己的风控）。',
     parameters: {
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得说' },
       room: { type: 'string', description: '房间号（纯数字）' },
       msg: { type: 'string', description: '弹幕正文' },
       dryRun: { type: 'boolean', description: 'true=只预览不发（默认）' },
@@ -1166,6 +1167,8 @@ function applyInner(ctx, config) {
       const dryRun = args.dryRun === undefined ? true : Boolean(args.dryRun)
       const force = Boolean(args.force)
       if (!dryRun && !force) return { ok: false, error: '真发弹幕需 force:true（当前 dryRun=false 且未给 force）' }
+      // 与 bili_live_send 对齐：真发要 reason（预览不要求）——此前这条直连路可以完全绕过护栏。
+      if (!dryRun) { const _g = requireReason('bili_live', args); if (_g) return _g }
       return sendLiveDm(room, msg, readCred(), { dryRun, force })
     },
   })
