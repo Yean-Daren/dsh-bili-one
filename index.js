@@ -55,7 +55,7 @@ import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili, searchVideos, getJson } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）
+import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { createHumanity } from './lib/humanity.mjs'
@@ -547,7 +547,7 @@ function applyInner(ctx, config) {
         if (!cid) {
           return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api 拿不到 cid（${vi?.why ?? 'view 无 pages'}）` }
         }
-        const sub = await reader.subtitle(bvid, cid, readCred())
+        const sub = await subtitleDirect(bvid, cid, readCred())
         if (!sub.ok) {
           return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api=${sub.why}` }
         }
@@ -1062,7 +1062,7 @@ function applyInner(ctx, config) {
         if (!vi.ok || !vi.data?.aid) {
           return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api 拿不到 aid（${vi.why ?? 'view 无 aid'}）` }
         }
-        const cr = await reader.comments(vi.data.aid, readCred(), { ps: num })
+        const cr = await commentsDirect(bvid, readCred(), { ps: num })
         return cr.ok ? { ...cr.data, via: 'api' } : { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api=${cr.why}` }
       }
       const r = await call('bili_comments', { bvid, num })
@@ -1070,7 +1070,7 @@ function applyInner(ctx, config) {
       if (r && !r.error && !r.message) return r
       const vi = await reader.video(bvid, readCred())
       if (vi.ok && vi.data?.aid) {
-        const cr = await reader.comments(vi.data.aid, readCred(), { ps: num })
+        const cr = await commentsDirect(bvid, readCred(), { ps: num })
         if (cr.ok) return { ...cr.data, via: 'api', fellBackFrom: String(r?.error ?? r?.message ?? 'mcp 空返回') }
       }
       return r
@@ -1670,9 +1670,18 @@ function applyInner(ctx, config) {
 
       const bvid = String(args.bvid ?? '').trim()
       if (!bvid) return { ok: false, why: 'kind=comment 需要 bvid' }
+      // 多路（m11490）：MCP → 直连（view 拿 aid，reply 拿评论），和 bili_comments op 同一套。
+      // 体检抓出：这里原来只走 call('bili_comments')，MCP 一挂整个 bili_check 就不能用。
       const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const r = await call('bili_comments', { bvid, num: 50 })
+      let r = ready.ok ? await call('bili_comments', { bvid, num: 50 }) : null
+      if (!r || r.error || r.message) {
+        const vi = await reader.video(bvid, readCred())
+        if (vi.ok && vi.data?.aid) {
+          const cr = await commentsDirect(bvid, readCred(), { ps: 50 })
+          if (cr.ok) r = { ...cr.data, via: 'api' }
+        }
+      }
+      if (!r) return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到评论（mcp=${ready.ok ? '空返回' : ready.why}）` }
       const list = pickList(r)
       const mine = list.filter((c) => {
         const who = String(c?.mid ?? c?.user?.mid ?? '')
