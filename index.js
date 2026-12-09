@@ -55,7 +55,7 @@ import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili } from './lib/bili.mjs'
+import { createBili, searchVideos, getJson } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { createHumanity } from './lib/humanity.mjs'
@@ -441,13 +441,34 @@ function applyInner(ctx, config) {
     async execute(args) {
       refreshCfg()
       const num = Math.min(50, Math.max(1, Number(args.num) || 10))
-      const ready = await mcpReady()
-      if (!ready.ok) return { ok: false, why: ready.why }
-      const raw = await call('bili_search', {
-        keyword: String(args.keyword ?? ''),
-        num,
-        order: String(args.order || 'totalrank'),
-      })
+      const kw = String(args.keyword ?? '')
+      // 直连优先（lib/bili.mjs 分层设计兑现）：searchVideos 不传 mcp 即走原生 fetch，
+      // 失败再回退 MCP 桥 —— 没装 venv 也能搜视频（施工单 A）
+      const dr = await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), mcp: null })
+      let raw = null
+      if (dr.ok && dr.via === 'direct') {
+        // 归一化：search/type 返回 data.result[]，转成 MCP 的 {videos:[...]} 形状
+        //（下游 minViews/minAgeDays 门槛过滤与子代理提示词都吃这个形状）
+        const items = Array.isArray(dr.data && dr.data.result) ? dr.data.result : []
+        raw = {
+          ok: true,
+          via: 'direct',
+          videos: items.map((it) => ({
+            bvid: it.bvid,
+            title: String(it.title || '').replace(/<[^>]+>/g, ''),
+            author: it.author,
+            play: it.play,
+            pubdate: it.pubdate,
+            duration: it.duration,
+            tag: it.tag,
+          })),
+        }
+      }
+      if (!raw) {
+        const ready = await mcpReady()
+        if (!ready.ok) return { ok: false, why: ready.why }
+        raw = await call('bili_search', { keyword: kw, num, order: String(args.order || 'totalrank') })
+      }
       // 门槛在工具层滤掉，子代理根本看不到 —— 比在提示词里嘱咐可靠
       const minViews = cfg.minViews | 0
       const minAgeDays = cfg.minAgeDays | 0
@@ -1359,6 +1380,8 @@ function applyInner(ctx, config) {
     harvest: (r, o) => C().harvest(r, o),
     cfgGet: () => cfg,
     trimArrays,
+    getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）
+    readCred, // index.js:186 内部函数，作用域可达
   })
 
   registerMailbox({
