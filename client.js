@@ -288,8 +288,9 @@ window.__ModuleLoader__.load({
   "[data-bo-win]{position:fixed;z-index:2147483001;background:var(--dsw-alias-bg-layer-1,#16181c);border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));border-radius:12px;overflow:hidden;box-shadow:0 18px 48px rgba(0,0,0,.42);display:flex;flex-direction:column;min-width:320px;min-height:200px;}",
   "[data-bo-win-bar]{height:32px;flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--dsw-alias-bg-layer-2,#1c1f24);color:var(--dsw-alias-label-secondary,inherit);font-size:12px;cursor:move;touch-action:none;user-select:none;}",
   "[data-bo-win-title]{pointer-events:none;}",
-  "[data-bo-win-close]{margin-left:auto;background:transparent;border:0;color:inherit;font:inherit;font-size:14px;line-height:1;padding:2px 6px;border-radius:6px;cursor:pointer;}",
-  "[data-bo-win-close]:hover{background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.18));}",
+  "[data-bo-win-min],[data-bo-win-close]{background:transparent;border:0;color:inherit;font:inherit;font-size:14px;line-height:1;padding:2px 6px;border-radius:6px;cursor:pointer;}",
+  "[data-bo-win-min]{margin-left:auto;}",
+  "[data-bo-win-min]:hover,[data-bo-win-close]:hover{background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.18));}",
   "[data-bo-win-body]{flex:1 1 auto;min-height:0;position:relative;background:#000;}",
   "[data-bo-win-frame]{position:absolute;inset:0;width:100%;height:100%;border:0;}",
   "[data-bo-win-resize]{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:se-resize;touch-action:none;}",
@@ -330,7 +331,7 @@ window.__ModuleLoader__.load({
     "[data-bo-panel-head]{display:flex;align-items:center;gap:8px;margin:0 0 10px;flex:none;}",
     "[data-bo-tabs]{display:flex;gap:6px;flex:none;flex-wrap:wrap;}",
     "[data-bo-panel-title]{font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary,inherit);margin:0;}",
-    "[data-bo-panel-refresh]{margin-left:auto;cursor:pointer;font:inherit;font-size:12px;padding:6px 12px;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);}",
+    "[data-bo-panel-refresh]{align-self:flex-start;cursor:pointer;font:inherit;font-size:12px;padding:6px 12px;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,inherit);}",
     "[data-bo-panel-refresh]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
     "[data-bo-tab-body]{margin-top:10px;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;}",
     "/* T2: B 站样式分页条（自创）——居中与列表同宽 */",
@@ -342,7 +343,7 @@ window.__ModuleLoader__.load({
 
     "[data-bo-list]{margin:10px 0 0;max-height:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}",
     "[data-bo-chips]{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}",
-    "[data-bo-chip]{cursor:pointer;white-space:nowrap;font:inherit;font-size:12px;padding:3px 10px;border-radius:999px;",
+    "[data-bo-chip]{align-self:flex-start;cursor:pointer;white-space:nowrap;font:inherit;font-size:12px;padding:3px 10px;border-radius:999px;",
     "border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;",
     "color:var(--dsw-alias-label-secondary,inherit);}",
     "[data-bo-chip]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
@@ -508,7 +509,7 @@ window.__ModuleLoader__.load({
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
-    const GROUPS = ["刷站", "谷时", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
+    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
       { group: "刷站", kind: "switch", path: ["enabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
       { group: "刷站", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
@@ -848,8 +849,8 @@ window.__ModuleLoader__.load({
           [["daily", "日常"], ["account", "账号"], ["run", "运行"]].map(([v, label]) =>
             h("button", { key: v, className: "bo-tab", "aria-selected": tab === v ? "true" : "false", onClick: () => setTab(v) }, label))),
 
-        /* ── 日常（tab 泄漏修复：谷时段+分组只在 daily tab 渲染；保存按钮进 tab 栏右侧，scroll :132 同款） ── */
-        tab === "daily" && h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0, marginTop: 6 } },
+        /* ── 日常（谷时段+分组只在 daily tab 渲染） ── */
+        tab === "daily" && h("div", { style: { marginTop: 6 } },
           h("div", { className: "bo-group" }, "谷时段（可增删 · 可单独关闭）"),
           h(WindowsEditor, { list: windows, onChange: (next) => setCfg((c) => Object.assign({}, c, { windows: next })) }),
         ),
@@ -1228,12 +1229,12 @@ window.__ModuleLoader__.load({
       const ran = st ? (st.count ?? 0) : 0;
       const last = st && st.lastRunAt ? new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false }) : "还没跑过";
       const card = (v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, recsShown) }, // T4：把整页列表一起交给队列条，否则详情屏只有单条、上下条是死的（card DOM same as FeedPane）
-        i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+        v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
         h("div", { "data-bo-item-body": "" },
           h("div", { "data-bo-item-t": "" }, v.title || "no title"),
           h("div", { "data-bo-item-n": "" }, v.author || "")));
       const recs = (next && next.list) || [];
-      const recsShown = interest ? recs.filter((v) => ((v.title || "") + " " + (v.author || "")).includes(interest)) : recs;
+      const recsShown = recs; // T5 改造后兴趣交给 FeedPane 去 B 站搜，这里不再在 3 条推荐里筛（旧逻辑残留会把推荐区筛空）
       return h(React.Fragment, null,
         // T5：兴趣 chips —— 「全部」+ interests 每一项；不配兴趣时不渲染这行，不留空壳
         Array.isArray(interests) && interests.length ? h("div", { "data-bo-interests": "", role: "tablist" },
@@ -1314,11 +1315,11 @@ window.__ModuleLoader__.load({
         if (!srch.list.length) return note("\u300c" + interest + "\u300d\u641c\u4e0d\u5230\u4e1c\u897f");
         return h("div", { "data-bo-list": "" },
           srch.list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, srch.list) },
-            i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+            v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, v.title || "no title"),
               h("div", { "data-bo-item-n": "" },
-                [v.author, v.play != null ? "play " + v.play : "", v.duration || ""].filter(Boolean).join(" \u00b7 "))))));
+                [v.author, v.play != null ? "播放 " + nfmt(v.play) : "", v.duration ? fmtSec(v.duration) : ""].filter(Boolean).join(" \u00b7 "))))));
       }
       if (st && st.err) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err));
       if (st && st.loading) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u4e2d\u2026"));
@@ -1336,11 +1337,11 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
       h("div", { "data-bo-list": "" },
         list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, list.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
-          i < 30 && v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
+          v.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + v.bvid, loading: "lazy", alt: "" }) : null,
           h("div", { "data-bo-item-body": "" },
             h("div", { "data-bo-item-t": "" }, v.title || "no title"),
             h("div", { "data-bo-item-n": "" },
-              [v.author, v.play != null ? "play " + v.play : "", v.duration || "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))),
+              [v.author, v.play != null ? "播放 " + nfmt(v.play) : "", v.duration ? fmtSec(v.duration) : "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))),
       ),
       h(Pager, { page, onPage: (p) => setPage(p) }));
     }
@@ -1453,7 +1454,18 @@ window.__ModuleLoader__.load({
           ))) : null
         ),
         h(LogFold, { label: "\u5b57\u5e55", desc: (sub.language || "") + " \u00b7 " + (sub.segments || 0) + " \u6bb5", text: sub.text, open: subOpen, onToggle: () => setSubOpen(!subOpen) })) :
-        sub && sub.message ? h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u89c6\u9891\u6ca1\u6709\u5b57\u5e55") :
+        sub && sub.message ? h("div", { "data-bo-sub-tools": "" },
+          h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u89c6\u9891\u6ca1\u6709\u5b57\u5e55"),
+          h("button", { "data-bo-chip": "", onClick: () => (asr && asr.segs ? setAsr(null) : loadAsr()) }, asr && asr.loading ? "\u8f6c\u5199\u4e2d\u2026" : asr && asr.segs ? "\u6536\u8d77\u9010\u53e5" : "\u9010\u53e5\u770b\u753b\u9762"),
+          asr && asr.err ? h("div", { "data-bo-note": "" }, "\u8f6c\u5199\u5931\u8d25\uff1a" + asr.err) : null,
+          asr && asr.msg ? h("div", { "data-bo-note": "" }, asr.msg) : null,
+          asr && asr.segs ? h("div", { "data-bo-sub-timeline": "" }, asr.segs.slice(0, 80).map((seg, i) => h("div", { key: i, "data-bo-sub-row": "" },
+            h("span", { "data-bo-sub-t": "" }, fmtSec(seg.start != null ? seg.start : seg.begin)),
+            h("span", { "data-bo-sub-text": "" }, seg.text || seg.content || ""),
+            h("button", { "data-bo-frame-btn": "", onClick: () => grabFrame(seg.start != null ? seg.start : seg.begin) }, "\u753b\u9762"),
+            frames[seg.start != null ? seg.start : seg.begin] ? (frames[seg.start != null ? seg.start : seg.begin].loading ? h("span", { "data-bo-note": "" }, "\u62bd\u5e27\u4e2d\u2026") : frames[seg.start != null ? seg.start : seg.begin].err ? h("span", { "data-bo-note": "" }, frames[seg.start != null ? seg.start : seg.begin].err) : h("span", { "data-bo-frame-text": "" }, frames[seg.start != null ? seg.start : seg.begin].text)) : null
+          ))) : null
+        ) :
         sub && sub.err ? h("div", { "data-bo-note": "" }, "\u5b57\u5e55\u8bfb\u53d6\u5931\u8d25") : null,
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.open("https://www.bilibili.com/video/" + v.bvid, "_blank") }, "\u5728 B \u7ad9\u6253\u5f00"),
         h("button", { "data-bo-panel-refresh": "", onClick: () => v.bvid && window.__boFloatPlay && window.__boFloatPlay(v.bvid) }, "悬浮播放"),
@@ -1477,15 +1489,15 @@ window.__ModuleLoader__.load({
       const [st, setSt] = useState(null); // {loading}|{err}|{list,cursor,done,appending}
       const [tick, setTick] = useState(0); // T4: 手动重试计数
       const [badge, setBadge] = useState("");
-      const load = async (cursor) => {
-        setSt(cursor ? { ...(cur || {}), appending: true } : { loading: true });
+      const load = async (cursor, prev) => {
+        setSt(cursor ? { ...(prev || {}), appending: true } : { loading: true });
         try {
           const qs = new URLSearchParams({ ps: "30", direction: "forward" });
           if (cursor && cursor.max) { qs.set("max", String(cursor.max)); if (cursor.view_at) qs.set("viewAt", String(cursor.view_at)); }
           const r = await api("GET", "/history?" + qs.toString());
           if (!r || r.ok === false) throw new Error((r && (r.error || r.why)) || "load failed");
           const list = Array.isArray(r.list) ? r.list : [];
-          const merged = cursor ? ((cur && cur.list) || []).concat(list) : list;
+          const merged = cursor ? ((prev && prev.list) || []).concat(list) : list;
           setSt({ list: merged, cursor: r.cursor || null, done: !r.cursor || list.length === 0 });
         } catch (e) { setSt({ err: String((e && e.message) || e) }); }
       };
@@ -1508,7 +1520,7 @@ window.__ModuleLoader__.load({
               "data-bo-item": "", "data-bo-clickable": "", 
               onClick: () => x.bvid && openDetail(x, shown.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))),
             },
-            i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : null,
+            x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : null,
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
               h("div", { "data-bo-item-n": "" }, (x.up || "\u672a\u77e5UP") + " \u00b7 " + (x.watched_at || "") + (x.duration_text ? " \u00b7 " + x.duration_text : "")),
@@ -1568,7 +1580,7 @@ window.__ModuleLoader__.load({
       if (fid === 0) {
         return h("div", null,
           loaded && !err && !items.length ? h("div", { "data-bo-empty": "" }, "\u6ca1\u6709\u79c1\u4fe1\u4f1a\u8bdd") : null,
-          err ? h("div", { "data-bo-note": "" }, err + " \u2014\u2014 ", h("button", { "data-bo-chip": "", onClick: () => { setLoaded(false); } }, "\u91cd\u8bd5")) : null,
+          err ? h("div", { "data-bo-note": "" }, err + " \u2014\u2014 ", h("button", { "data-bo-chip": "", onClick: () => { setLoaded(false); loadConvs(); } }, "\u91cd\u8bd5")) : null,
           busy && !loaded ? h("div", { "data-bo-empty": "" }, "\u52a0\u8f7d\u4e2d\u2026") : null,
           h("div", { "data-bo-convs": "" },
             items.map((x, i) => h("div", { key: (x.talker_uid || "u") + ":" + i, "data-bo-conv": "", onClick: () => { const uid = x.talker_uid; setConv({ uid: uid, nick: x.nick || String(uid) }); setFid(uid); setMsgs([]); setLoaded(false); loadLog(uid); } },
@@ -1618,7 +1630,7 @@ window.__ModuleLoader__.load({
         finally { setBusy(false); }
       };
       useEffect(() => { if (!fid) load(0, 1, null); }, [fid]);
-      if (err) return h("div", { "data-bo-note": "" }, err);
+      if (err) return h("div", { "data-bo-note": "" }, err, h("button", { "data-bo-chip": "", style: { marginLeft: 8 }, onClick: () => { setErr(null); load(fid, page, kw); } }, "重试"));
       if (!fid) {
         if (!lists) return h("div", { "data-bo-note": "" }, "\u52a0\u8f7d\u4e2d\u2026");
         if (!lists.length) return h("div", { "data-bo-note": "" }, "\u8fd8\u6ca1\u6709\u6536\u85cf\u5939");
@@ -1633,7 +1645,7 @@ window.__ModuleLoader__.load({
         h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
         medias && medias.length ? h("div", { "data-bo-list": "" },
           medias.map((x, i) => h("div", { key: (x.bvid || "x") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => x.bvid && openDetail(x, medias.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
-            i < 30 && x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
+            x.bvid ? h("img", { "data-bo-cover": "", src: API + "/cover?bv=" + x.bvid, loading: "lazy", alt: "" }) : h("div", { "data-bo-item-ph": "" }),
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
               h("div", { "data-bo-item-n": "" }, (x.author || "\u672a\u77e5UP") + (x.duration ? " \u00b7 " + x.duration : "")),
@@ -1725,9 +1737,6 @@ window.__ModuleLoader__.load({
           !detail && tab === "home" ? h(HomePane, { st, openDetail: openDetail }) : null,
           !detail && tab === "history" ? h(HistoryPane, { openDetail: openDetail }) : null,
           !detail && tab === "fav" ? h(FavPane, { openDetail: openDetail }) : null,
-          !detail && tab === "fav"
-            ? h("div", { "data-bo-empty": "" }, "选一个收藏夹")
-            : null,
           !detail && tab === "inbox" ? h(InboxPane) : null,
           !detail && tab === "settings" ? h(BiliOneSection) : null,
         ),
@@ -1836,20 +1845,25 @@ function BiliFloat() {
     if (d.mode === "move") {
       const vw = window.innerWidth || 1280
       const vh = window.innerHeight || 800
-      save({ x: Math.max(0, Math.min(vw - 80, d.ox + dx)), y: Math.max(0, Math.min(vh - 40, d.oy + dy)) })
+      const nx = Math.max(0, Math.min(vw - st.w - 8, d.ox + dx))
+      const ny = Math.max(0, Math.min(vh - st.h - 8, d.oy + dy))
+      setSt((prev) => Object.assign({}, prev, { x: nx, y: ny }))
     } else {
-      save({ w: Math.max(320, d.ow + dx), h: Math.max(200, d.oh + dy) })
+      const nw = Math.max(320, d.ow + dx)
+      const nh = Math.max(200, d.oh + dy)
+      setSt((prev) => Object.assign({}, prev, { w: nw, h: nh }))
     }
   }
   function onUp() {
+    if (dragRef.current) save({})
     dragRef.current = null
   }
   if (!st.bvid) return null
   if (!st.on) return h("button", { "data-bo-fab": "", title: "继续看", onClick: () => save({ on: true }) }, "▷")
   const vw = window.innerWidth || 1280
   const vh = window.innerHeight || 800
-  const x = st.x == null ? Math.max(16, vw - st.w - 24) : st.x
-  const y = st.y == null ? Math.max(60, vh - st.h - 24) : st.y
+  const x = st.x == null ? Math.max(16, vw - st.w - 24) : Math.max(0, Math.min(vw - st.w - 8, st.x))
+  const y = st.y == null ? Math.max(60, vh - st.h - 24) : Math.max(0, Math.min(vh - st.h - 8, st.y))
   return h(
     "div",
     { "data-bo-win": "", style: { left: x + "px", top: y + "px", width: st.w + "px", height: st.h + "px" } },
@@ -1857,7 +1871,8 @@ function BiliFloat() {
       "div",
       { "data-bo-win-bar": "", onPointerDown: onBarDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp },
       h("span", { "data-bo-win-title": "" }, "悬浮播放"),
-      h("button", { "data-bo-win-close": "", title: "收起到小圆点", onClick: () => save({ on: false }) }, "—"),
+      h("button", { "data-bo-win-min": "", title: "收起到小圆点", onClick: () => save({ on: false }) }, "—"),
+      h("button", { "data-bo-win-close": "", title: "关闭", onClick: () => save({ on: false, bvid: "" }) }, "×"),
     ),
     h(
       "div",
@@ -2023,6 +2038,8 @@ function BiliFloat() {
         console.error("[bili-one] shell.overlay 注入失败:", e && e.message);
     }
       if (disposes.length) console.info("[bili-one] 已登记 " + disposes.length + " 个可撤销注入（宿主卸载时调用 dispose）"); // 2026-12-04 修复：原在 apply 外层作用域引用局部变量 disposes → ReferenceError 使 bundle load 失败（浏览器 importErrors 抓出）
+      // 2026-12-09 修：disposes 只收集不返回 = 宿主卸载时一个都撤不掉，热更新后槽位重复注册。
+      return () => { for (const d of disposes) { try { if (typeof d === "function") d(); } catch {} } };
     }
     return { inject, apply };
   },
