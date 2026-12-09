@@ -1216,7 +1216,7 @@ function applyInner(ctx, config) {
         intro: String(args.intro ?? ''),
         privacy: Number(args.privacy ?? 1) ? 1 : 0,
         cover: String(args.cover ?? ''),
-      })
+      }, { write: true, kind: 'fav' })
     },
   })
 
