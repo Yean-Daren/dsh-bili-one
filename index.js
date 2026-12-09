@@ -465,8 +465,11 @@ function applyInner(ctx, config) {
         }
       }
       if (!raw) {
+        // R-14 第6条：回退报错必须带直连原始原因，不能只报 MCP 那句（误导排查方向）。
+        // getJson 失败形状={ok:false,why:中文人话(-352 风控等)}，searchVideos 透传为 dr.why
+        const directWhy = dr && dr.why ? ('直连失败(' + dr.why + ')') : '直连无结果'
         const ready = await mcpReady()
-        if (!ready.ok) return { ok: false, why: ready.why }
+        if (!ready.ok) return { ok: false, why: directWhy + '，MCP 也不可用(' + ready.why + ')' }
         raw = await call('bili_search', { keyword: kw, num, order: String(args.order || 'totalrank') })
       }
       // 门槛在工具层滤掉，子代理根本看不到 —— 比在提示词里嘱咐可靠
