@@ -708,8 +708,8 @@ function applyInner(ctx, config) {
         if (!onlyDigits(room)) {
           return { ...r, why: `${r.why ?? r.error ?? ''}；api.live 直连只收纯数字房间号（"${room}" 不是），没换成` }
         }
-        // 直连路没有 live_mcp 的放行名单与节流，只剩 B 站自己的风控 —— 换了路要把这点带回去。
-        const d = await sendLiveDm(room, text, readCred(), { force: true })
+        // 直连路没有 live_mcp 的放行名单与节流，confirm 改由 dryRun 表达——不 confirm 就只给预览，真发仍需 force。
+        const d = await sendLiveDm(room, text, readCred(), { dryRun: !args.confirm, force: args.confirm === true })
         if (d && d.ok) return { ...d, via: 'api.live', fellBackFrom: String(r.why ?? r.error ?? '') }
         return { ok: false, tried: ['live_mcp', 'api.live'], liveMcpWhy: String(r.why ?? r.error ?? ''), why: `两条路都没发出去：live_mcp=${r.why ?? r.error ?? '?'}；api.live=${d?.why ?? d?.error ?? '?'}` }
       }
