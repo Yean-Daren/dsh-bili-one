@@ -2650,6 +2650,7 @@ async function coverFor(req, res, bv, u) {
   const OP_HTTP = new Set([
     'bili_help', 'bili_status', 'bili_me',
     'bili_hot', 'bili_recommend', 'bili_rank', 'bili_weekly', 'bili_buzzwords',
+    'bili_zones', // 分区表（内联静态常量，不碰 venv/MCP/网络；040372f 加了 op 但漏了白名单）
     'bili_search', // T5 兴趣轴：前端按兴趣词去搜，只读
     'bili_history',
     'bili_comments', 'bili_subtitle',
