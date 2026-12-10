@@ -2434,11 +2434,12 @@ function applyInner(ctx, config) {
     if (!cfg.inboxWatchOn) return
     const gapMs = Math.max(5, cfg.inboxGapMin | 0) * 60_000
     if (Date.now() - lastInboxCheckAt < gapMs) return
-    lastInboxCheckAt = Date.now()
+    if (Date.now() - lastInboxCheckAt < gapMs) return
     try {
       const ready = await mcpReady()
       if (!ready.ok) return
       const r = await call('bili_unread_messages', {})
+      lastInboxCheckAt = Date.now() // MCP 通了、调用回来了才算检查过（失败动作不记成功时间戳——大肥鱼 R-19 复核，与 watch.mjs 缓存坏文件同类教训）
       // 三候选字段（R-19：vendor mcp_server.py:1492 转发 bilibili-api session.get_unread_messages，
       // 文档字段名=all（总数）；真跑确认后删掉不用的候选）
       const n = Number(r?.unread ?? r?.count ?? r?.all ?? 0) || 0
