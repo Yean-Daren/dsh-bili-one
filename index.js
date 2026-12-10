@@ -535,29 +535,27 @@ function applyInner(ctx, config) {
       const bvid = String(args.bvid ?? '')
       const ready = await mcpReady()
       let r = null
-      if (ready.ok) {
-        // 2026-12-09 大肥鱼审出（m09708）：call() 在 isError 时会 throw（lib/mcp.mjs:145），
-        // 不接住的话 MCP 活着但这条业务报错时，下面的直连兜底永远走不到。落成形状再往下判。
-        let m = null
-        try { m = await call('bili_subtitle', { bvid }) } catch (e) { m = { error: String(e?.message ?? e) } }
-        if (m && !m.error && !m.message) r = m
+      // R-22b（大肥鱼 2026-12-10 实况表）：MCP 解析 344 段字幕慢过 15s，直连 /x/player/v2 秒回——
+      // 顺序倒过来：直连优先 MCP 兜底，不需要 timeoutMs 参数。
+      const cred = readCred()
+      const vi = await reader.video(bvid, cred)
+      const cid = vi?.data?.pages?.[0]?.cid
+      let sub = null
+      if (cid) sub = await subtitleDirect(bvid, cid, cred)
+      if (sub && sub.ok) {
+        if (!sub.data) return { ok: true, bvid, via: 'api', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false }
+        r = { bvid, ...sub.data, via: 'api' }
       }
       if (!r) {
-        // 多路（m11490）：MCP 挂/回错 → 直连 /x/player/v2（要登录 cookie，不需要 venv）。
-        const vi = await reader.video(bvid, readCred())
-        const cid = vi?.data?.pages?.[0]?.cid
-        const mcpWhy = ready.ok ? 'MCP 回空/报错' : String(ready.why ?? 'MCP 未就绪')
-        if (!cid) {
-          return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api 拿不到 cid（${vi?.why ?? 'view 无 pages'}）` }
+        const apiWhy = cid ? `api=${sub?.why ?? '未知'}` : `api 拿不到 cid（${vi?.why ?? 'view 无 pages'}）`
+        if (ready.ok) {
+          // 2026-12-09 大肥鱼审出（m09708）：call() 在 isError 时会 throw（lib/mcp.mjs:145），
+          // 不接住的话 MCP 活着但这条业务报错时，兜底语义会乱。落成形状再往下判。
+          let m = null
+          try { m = await call('bili_subtitle', { bvid }) } catch (e) { m = { error: String(e?.message ?? e) } }
+          if (m && !m.error && !m.message) r = { ...m, via: 'mcp', fellBackFrom: apiWhy }
         }
-        const sub = await subtitleDirect(bvid, cid, readCred())
-        if (!sub.ok) {
-          return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${mcpWhy}；api=${sub.why}` }
-        }
-        if (!sub.data) {
-          return { ok: true, bvid, via: 'api', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false }
-        }
-        r = { bvid, ...sub.data, via: 'api', fellBackFrom: mcpWhy }
+        if (!r) return { ok: false, tried: ['api', 'mcp'], why: `两条路都拿不到：${apiWhy}；mcp=${ready.ok ? 'MCP 回空/报错' : String(ready.why ?? 'MCP 未就绪')}` }
       }
       // R-17 A：字幕可信度三判据（lib/credibility.mjs，来源 21 材料仓 look.mjs）。
       // 门槛未过时也带 credibility（ok:false+why）：下游要能区分「没算」和「不可信」。
