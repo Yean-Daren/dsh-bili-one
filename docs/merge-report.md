@@ -100,3 +100,15 @@ absorb-ledger.md 补：scroll（单独成段，P 刀↔源行号对照表 8 行+
 
 血统：vendor 5 件零修改未动（diff 空）；宿主部署逐个全路径 cp + diff 全空；porcelain 空。
 教训：bad-shape 冒烟 FAIL 是我断言没算 shape 字段（vendor 行为正确），断言先读返回契约再写。
+
+## 2026-12-10 记账（R-18/R-19/G11/G10/now() 五刀，双向审计全绿）
+
+- `42f5045` WATCH_PROMPT/SCAN_PROMPT 四级链（subtitle→asr→ocr→watch，对齐 eyes look.mjs BRIEF_NOTE）+ lib/watch.mjs:185 缓存坏文件 unlinkSync+break（她审出的死循环）。她四级链组件级验证过。
+- `d69bb2b` P1 三修复：notify 注入（env BILI_ONE_NOTIFY/cmd allowlist）/lib/live.mjs 缺 import/anchor 判断+device 惰性+cred 提升。
+- `fdaebe9` crawl 纯编排（uservideos 降级提示）；发现无 Cookie 间歇风控现象（报她判断中）。
+- `c42135e` wbi 三刀：SIGNED_PATHS 补 arc/search/reader.userVideos；uservideos 直连兜底；searchVideos 加重试。搜索真数据 hits:20。
+- `7309be2` asrReady 假阳性修复（READY 实测 modelCached:true）；_bili-asr.py 下载错误点名；candidates strftime。
+- `ae8bbf5` ledger now() 对齐 SQLite datetime 形状（30 天清理恒 false 修复，她 12-10 施工单）+ candidates trimOver 阈值同步空格形状+存量 ISO 迁移 UPDATE（追加修复：now() 改形状后不迁移会反向全删）。验收①形状同形 ✓ ②-31 天 DELETED/-1 天 KEPT ✓。全仓 toISOString 9 处逐条判断：8 处展示/日志不动，candidates.mjs:57 改。
+- 她侧同窗：`7b4e507` OP_HTTP 白名单 bili_zones；`040372f` bili_zones 内联表（复核双过，tid↔名称与官方 API 疑错位待校准小单）；`7168071` commentsDirect/subtitleDirect 直连层（BV 真测 count=1121）。
+- 教训：pool API——createCandidatePool({dir}) 的 dir 是目录（Store mkdirSync(dir)+固定 ledger.sqlite 名）；list({limit,includeConsumed}) 对象参数。python heredoc 内嵌 JS 引号三连炸 → 模板字面量/py raise 简化。
+- G11 bili_audio 施工中（audioDirect AUDIO_QUALITY_IDS=vendor 原值 30216/30232/30280）；G10 双日记互导注释已补；G12 通用站点她裁定缓。
