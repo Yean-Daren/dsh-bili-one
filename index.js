@@ -55,7 +55,7 @@ import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）
+import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { createHumanity } from './lib/humanity.mjs'
@@ -594,6 +594,23 @@ function applyInner(ctx, config) {
         } catch { /* 可信度计算失败不挡字幕 */ }
       }
       return r
+    },
+  })
+
+  // G11 电台缺口（大肥鱼刀单 2026-12-10）：音频流提取+元数据，只读。播放交给调用方（浏览器 <audio> 或转给别的工具），
+  // bili-one 不碰媒体元素、不进 GUARD_OPS；音质映射对齐 vendor 真值（30216=64K/30232=132K/30280=192K，128k 不是 B 站档）。
+  tool({
+    name: 'bili_audio',
+    description: '取一个视频的音频流直连地址（dash 音轨，128k 前后按 64k/132k/192k 选，B 站没有 128k 档默认落 132k）。返回 {url, mime, size, duration, title, author, expireAt}——url 带 deadline 有时效，过期就重新取。只读，播放交给调用方。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号' },
+      quality: { type: 'string', description: '64k/132k/192k（默认 132k）' },
+    },
+    async execute(args) {
+      const bvid = String(args.bvid ?? '')
+      const quality = String(args.quality || '132k')
+      const r = await audioDirect(bvid, quality, { cred: readCred(), api })
+      return r?.ok ? r.data : r
     },
   })
 
@@ -1468,7 +1485,8 @@ function applyInner(ctx, config) {
     name: 'bili_journal',
     description:
       '看片手账（日常流水）：read（默认）取最近 N 篇，write 记一篇，list 同 read。\n'
-      + '与 bili_note 共用同一张 notes 表。**每天最多 2 篇**（上海时区）—— 超限返回 JOURNAL_DAILY_LIMIT 报错，别硬凑，空一天完全正常。',
+      + '与 bili_note 共用同一张 notes 表。**每天最多 2 篇**（上海时区）—— 超限返回 JOURNAL_DAILY_LIMIT 报错，别硬凑，空一天完全正常。\n'
+      + '与 bili_note 的分工（G10 核对，大肥鱼 2026-12-10）：同一张表，这边多了 linkPersonality() 挂 AGENTS.md，那边多了人格审阅入队（reviewQueue）——按内容选入口，不用两边都写。',
     parameters: {
       action: { type: 'string', description: 'read（默认）/ write / list' },
       limit: { type: 'number', description: '[read/list] 取几篇（默认 10，最多 50）' },
@@ -2653,7 +2671,7 @@ async function coverFor(req, res, bv, u) {
     'bili_zones', // 分区表（内联静态常量，不碰 venv/MCP/网络；040372f 加了 op 但漏了白名单）
     'bili_search', // T5 兴趣轴：前端按兴趣词去搜，只读
     'bili_history',
-    'bili_comments', 'bili_subtitle',
+    'bili_comments', 'bili_subtitle', 'bili_audio', // bili_audio=G11 音频流直连（只读，大肥鱼刀单 2026-12-10）
     'bili_asr', 'bili_asr_ready', // R-16 T1：语音转写（只读）
     'bili_feedback', 'bili_feedback_state', // R-17 D：反馈（写本地 feedback.jsonl，不触 B 站）
     'bili_ocr', 'bili_ocr_ready', // R-16 T2/T6：画面读字（只读）
