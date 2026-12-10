@@ -2440,9 +2440,10 @@ function applyInner(ctx, config) {
       if (!ready.ok) return
       const r = await call('bili_unread_messages', {})
       lastInboxCheckAt = Date.now() // MCP 通了、调用回来了才算检查过（失败动作不记成功时间戳——大肥鱼 R-19 复核，与 watch.mjs 缓存坏文件同类教训）
-      // 三候选字段（R-19：vendor mcp_server.py:1492 转发 bilibili-api session.get_unread_messages，
-      // 文档字段名=all（总数）；真跑确认后删掉不用的候选）
-      const n = Number(r?.unread ?? r?.count ?? r?.all ?? 0) || 0
+      // 守评论区语义=互动三箱 sum（大肥鱼 3100 真凭证实测：vendor :1492 转发 bilibili-api get_unread_messages
+      // 返回扁平 11 字段 {at,chat,coin,danmu,favorite,like,recv_like,recv_reply,reply,sys_msg,up}，无 unread/count/all）。
+      // 只算 reply/at/recv_reply；sys_msg（系统）/up（订阅更新天天涨）/like（噪声）不进，chat 私信另有 op 不重复通知。
+      const n = ['reply', 'at', 'recv_reply'].reduce((s, k) => s + (Number(r?.[k] ?? 0) || 0), 0)
       const st = readJson(paths.state, {}) || {}
       const prev = Number(st.inboxLastUnread ?? 0) || 0
       if (n > prev) {
