@@ -509,7 +509,9 @@ function applyInner(ctx, config) {
         const directWhy = dr && dr.why ? ('直连失败(' + dr.why + ')') : '直连无结果'
         const ready = await mcpReady()
         if (!ready.ok) return { ok: false, why: directWhy + '，MCP 也不可用(' + ready.why + ')' }
-        raw = await call('bili_search', { keyword: kw, num, order: String(args.order || 'totalrank') })
+        // m09708 同款（大肥鱼 2026-12-10 再提）：call 在 isError 时会 throw（lib/mcp.mjs:145），
+        // 不接住的话 directWhy 会被 MCP 错误形状盖掉——R-14 第 6 条「带直连原始原因」的语义就没了。
+        try { raw = await call('bili_search', { keyword: kw, num, order: String(args.order || 'totalrank') }) } catch (e) { raw = { error: String(e?.message ?? e) } }
       }
       // 门槛在工具层滤掉，子代理根本看不到 —— 比在提示词里嘱咐可靠
       const minViews = cfg.minViews | 0
