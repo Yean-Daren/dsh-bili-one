@@ -35,6 +35,8 @@ try {
   hostDeps = { z: undefined, defineTool: undefined, notes: [`loadHostDeps 失败：${e?.message ?? e}`] }
 }
 
+import { createHash } from 'node:crypto'
+import { withIdempotency } from './lib/idempotency.mjs'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
@@ -270,8 +272,25 @@ function applyInner(ctx, config) {
     traffic.penalize(code, r.message || r.why || '')
   }
 
-  /** 调 MCP 统一入口：写操作前面挂闸门 */
+  /** P0-b（大肥鱼 2026-12-11）：六个写 op 幂等。requestId 显式优先，否则 op+参数哈希；
+   *  24h 内同键命中返回首次结果不重发（idempotentReplay:true）；del 重放标 alreadyGone:true ——
+   *  删两次第二次本来就该「没有」，不硬重放成「已删除」。bili_note 不参与（跟随主 op 重放跳过）。 */
+  function hashArgs(v) {
+    const s = JSON.stringify(v, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.keys(val).sort().map((k) => [k, val[k]])) : val))
+    return createHash('sha256').update(s).digest('hex').slice(0, 16)
+  }
   async function call(name, args = {}, { write = false, kind = 'write' } = {}) {
+    if (write && name !== 'bili_note') {
+      const reqId = String(args?.requestId || '').trim()
+      const key = `${name}:${reqId || hashArgs(args)}`
+      return withIdempotency(key, () => callRaw(name, args, { write, kind })).then((r) =>
+        (name === 'bili_del' && r && typeof r === 'object' && r.idempotentReplay ? { ...r, alreadyGone: true } : r),
+      )
+    }
+    return callRaw(name, args, { write, kind })
+  }
+  /** 调 MCP 统一入口：写操作前面挂闸门 */
+  async function callRaw(name, args = {}, { write = false, kind = 'write' } = {}) {
     const ready = await mcpReady()
     if (!ready.ok) throw new Error(ready.why)
     if (write) {
