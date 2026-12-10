@@ -2427,6 +2427,36 @@ function applyInner(ctx, config) {
     }
   }
 
+  /** 守评论区：每 inboxGapMin 分钟看一眼未读总数，比上次多就通知一次（R-19）。
+   *  独立于 tick()——tick 的 busy 闸是刷站专用，inbox 检查不能被刷站阻塞。 */
+  let lastInboxCheckAt = 0
+  async function inboxTick() {
+    if (!cfg.inboxWatchOn) return
+    const gapMs = Math.max(5, cfg.inboxGapMin | 0) * 60_000
+    if (Date.now() - lastInboxCheckAt < gapMs) return
+    lastInboxCheckAt = Date.now()
+    try {
+      const ready = await mcpReady()
+      if (!ready.ok) return
+      const r = await call('bili_unread_messages', {})
+      // 三候选字段（R-19：vendor mcp_server.py:1492 转发 bilibili-api session.get_unread_messages，
+      // 文档字段名=all（总数）；真跑确认后删掉不用的候选）
+      const n = Number(r?.unread ?? r?.count ?? r?.all ?? 0) || 0
+      const st = readJson(paths.state, {}) || {}
+      const prev = Number(st.inboxLastUnread ?? 0) || 0
+      if (n > prev) {
+        const delta = n - prev
+        notifier.notify(`B 站有新消息：未读 ${n} 条（比上次多 ${delta}）`, { level: 'info' }).catch(() => {})
+        try { await call('bili_note', reasonNote('inbox_watch', `${delta} 条新未读`)) } catch {}
+      }
+      st.inboxLastUnread = n
+      st.inboxCheckedAt = Date.now()
+      atomicWriteJson(paths.state, st)
+    } catch (e) {
+      log(`inbox 检查失败：${e?.message ?? e}`)
+    }
+  }
+
   /** 自动跑：走子代理（和手动 bili_scan 同一条路），而不是另写一套 */
   async function runScheduledRound() {
     const parent = svc('agents')?.currentInitiator?.()
@@ -2480,6 +2510,7 @@ function applyInner(ctx, config) {
       tick()
         .then(() => health.tick())
         .catch((e) => { health.tickError('uncaught', e); log(`tick 出错：${e?.message ?? e}`) })
+      inboxTick().catch(() => {}) // R-19：与刷站并行，互不阻塞
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
     const boot = setTimeout(() => tick()
