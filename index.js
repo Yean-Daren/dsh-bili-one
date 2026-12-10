@@ -1438,22 +1438,28 @@ function applyInner(ctx, config) {
     description: '新建一个收藏夹（写操作）。名字 1-20 字；默认私密，privacy=0 才公开。建好返回 folder.id，可以直接拿去 bili_favorite 往里塞视频。',
     parameters: {
       title: { type: 'string', description: '收藏夹名字（1-20 字）' },
+      reason: { type: 'string', description: '为什么（护栏 op 必填）：建这个收藏夹做什么' },
       intro: { type: 'string', description: '简介，可空' },
       privacy: { type: 'number', description: '0=公开 1=私密（默认 1）' },
       cover: { type: 'string', description: '封面图 URL，可空' },
     },
     async execute(args) {
+      // R-21（大肥鱼 2026-12-10）：第 10 个写 op——建收藏夹是账号侧真写，与 bili_del/bili_upload 同量级，补 requireReason 护栏。
+      const _g = requireReason('bili_fav_create', args); if (_g) return _g
+      const _reason = String(args.reason || '').trim()
       const title = String(args.title ?? '').trim()
       if (!title) return { ok: false, error: '缺 title' }
       if (title.length > 20) return { ok: false, error: `title 超过 20 字（当前 ${title.length}）` }
       const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
-      return call('bili_fav_create', {
+      const r = await call('bili_fav_create', {
         title,
         intro: String(args.intro ?? ''),
         privacy: Number(args.privacy ?? 1) ? 1 : 0,
         cover: String(args.cover ?? ''),
       }, { write: true, kind: 'fav' })
+      if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_fav_create', _reason)) } catch {} }
+      return r
     },
   })
 
