@@ -1910,7 +1910,7 @@ function applyInner(ctx, config) {
         return { ok: false, blocked: true, why: '三连模式是 off（设置页里选一个再调）' }
       }
       const state = readJson(paths.state, {}) || {}
-      const grantPath = join(paths.dir, 'bili-write-grant.json')
+      const grantPath = paths.grant // R23-1：归口 paths 单点（lib/paths.mjs grant 键）
       const bvid = String(args.bvid || state.lastTopBvid || '').trim()
       if (!bvid) return { ok: false, why: '没有可点的视频：传 bvid，或先跑一轮刷站' }
       // 记账按「每个动作」分别记：点赞过不代表收藏过。
