@@ -854,8 +854,8 @@ window.__ModuleLoader__.load({
         h("span", { key: "l", className: "bo-badge", "data-good": st.loggedIn ? "" : undefined, "data-warn": st.loggedIn ? undefined : "" }, st.loggedIn ? "已登录" : "未登录"),
         h("span", { key: "t", className: "bo-badge" }, `今天 ${st.today || "-"}：已刷 ${st.count ?? 0}/${st.perDay ?? "-"} 轮`),
         h("span", { key: "s", className: "bo-badge", "data-good": st.tickAlive ? "" : undefined }, `调度${st.tickAlive ? "在跑" : "没跑"}`),
-        h("span", { key: "w", className: "bo-badge" }, `写闸门 日${traffic.writeDay ?? 0}/${traffic.writeDaily ?? "-"} 时${traffic.writeHour ?? 0}/${traffic.writeHourly ?? "-"}`),
-        traffic.pausedUntil ? h("span", { key: "p", className: "bo-badge", "data-warn": "" }, `⚠️ 暂停到 ${new Date(traffic.pausedUntil).toLocaleString("zh-CN", { hour12: false })}`) : null,
+        h("span", { key: "w", className: "bo-badge" }, `写闸门 日${traffic.writeDay ?? 0}/${traffic.writeDayMax ?? "-"} 时${traffic.writeHour ?? 0}/${traffic.writeHourMax ?? "-"}`),
+        traffic.coolingFor > 0 ? h("span", { key: "p", className: "bo-badge", "data-warn": "" }, `⚠️ 冷却中 剩 ${traffic.coolingFor} 秒`) : null,
         st.lastRunAt ? h("span", { key: "r", className: "bo-badge" }, `上次 ${new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false })}`) : null,
       ].filter(Boolean);
 
@@ -870,7 +870,7 @@ window.__ModuleLoader__.load({
           "这台机器上原来有三个刷 B站 的插件，这里是它们合起来的那一个 —— 别的入口别再开，会重复操作。",
         ),
         h("div", { className: "bo-badges" }, badges),
-        traffic.pausedUntil ? h("div", { className: "bo-err" }, `暂停原因：${traffic.pauseReason || ""}`) : null,
+        traffic.coolingFor > 0 ? h("div", { className: "bo-err" }, `冷却中（${traffic.coolingFor} 秒后恢复）`) : traffic.manual ? h("div", { className: "bo-err" }, "手动停写") : null,
 
         h("div", { className: "bo-tabs", role: "tablist" },
           [["daily", "日常"], ["account", "账号"], ["run", "运行"]].map(([v, label]) =>
