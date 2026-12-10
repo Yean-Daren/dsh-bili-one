@@ -2532,9 +2532,12 @@ function applyInner(ctx, config) {
       inboxTick().catch(() => {}) // R-19：与刷站并行，互不阻塞
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
-    const boot = setTimeout(() => tick()
+    const boot = setTimeout(() => { tick()
       .then(() => health.tick())
-      .catch((e) => { health.tickError('boot', e); log(`boot tick 出错：${e?.message ?? e}`) }), 8_000)
+      .catch((e) => { health.tickError('boot', e); log(`boot tick 出错：${e?.message ?? e}`) })
+      // 启动即首查一次收件箱，不等首个 60s 轮（大肥鱼观察项采纳）
+      inboxTick().catch(() => {})
+    }, 8_000)
     log('调度器已启动（每 60 秒 tick）')
     return () => {
       clearInterval(tickTimer)
