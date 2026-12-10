@@ -89,7 +89,7 @@ for (const tag of ['【看】【榜】【信】【发】【记】【跑】【账
 // 参数摊平
 const pkeys = Object.keys(spec.parameters).filter((k) => k !== 'op')
 check('参数表已摊平', pkeys.length > 5, `${pkeys.length} 个`)
-check('参数带归属标记', spec.parameters.bvid?.description?.includes('[bili_subtitle') || spec.parameters.bvid?.description?.includes('[bili_watch') || spec.parameters.bvid?.description?.includes('[subtitle'), spec.parameters.bvid?.description ?? '无')
+check('参数带归属标记', /格共用/.test(spec.parameters.bvid?.description ?? '') || spec.parameters.bvid?.description?.includes('[bili_'), spec.parameters.bvid?.description ?? '无')
 
 // 路由
 const r1 = await spec.execute({ op: 'search', keyword: '雨世界' })
@@ -97,7 +97,7 @@ check('op 路由通', r1?.ok === true, JSON.stringify(r1))
 const r2 = await spec.execute({ op: 'help' })
 check('help 有抽屉', Object.keys(r2?.抽屉 ?? {}).length > 0, Object.keys(r2?.抽屉 ?? {}).join('/'))
 const r3 = await spec.execute({ op: '不存在的动作' })
-check('错 op 会给出可选清单', r3?.ok === false && Array.isArray(r3?.可选), r3?.why ?? '')
+check('错 op 会给出可选清单', r3?.ok === false && (Array.isArray(r3?.是不是要) || Object.keys(r3?.抽屉 ?? {}).length > 0), r3?.why ?? '')
 const r4 = await spec.execute({})
 check('空 op 会被拦', r4?.ok === false, r4?.why ?? '')
 

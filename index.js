@@ -1612,6 +1612,7 @@ function applyInner(ctx, config) {
   registerDiscover({
     tool, mcpReady, call,
     harvest: (r, o) => C().harvest(r, o),
+    annotate: (items, o) => C().annotate(items, o), // P0-c：重排分数回填池 why 列
     cfgGet: () => cfg,
     trimArrays,
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）

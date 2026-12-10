@@ -104,14 +104,10 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
       for (const [key, def] of Object.entries(spec.parameters ?? {})) {
         if (!def || typeof def !== 'object') continue
         if (!cells.has(key)) {
-          cells.set(key, { def, desc: `[${spec.op}] ${def.description ?? ''}`.trim(), owners: new Set([spec.op]) })
+          cells.set(key, { def, desc: String(def.description ?? '').trim(), owners: [spec.op] })
         } else {
           const cur = cells.get(key)
-          if (!cur.owners.has(spec.op)) {
-            cur.owners.add(spec.op)
-            const line = `[${spec.op}] ${def.description ?? ''}`.trim()
-            if (line && !cur.desc.includes(line)) cur.desc += `；${line}`
-          }
+          if (!cur.owners.includes(spec.op)) cur.owners.push(spec.op)
         }
       }
     }
@@ -125,7 +121,11 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
       if (!clean.type) clean.type = 'string'
       // 宿主规定：object 类型必须显式写 additionalProperties，不然整只箱子挂不出去
       if (clean.type === 'object' && clean.additionalProperties === undefined) clean.additionalProperties = true
-      clean.description = cell.desc
+      // 常驻描述只留主描述。此前把每个 owner 的完整描述都拼进来，
+      // 87 个参数拼到 17k 字符 —— 每个请求都付一遍。现在只标「谁还共用」。
+      clean.description = cell.owners.length > 1
+        ? `${cell.desc || '（各格含义可能不同，用前查 help）'}（另有 ${cell.owners.length - 1} 格共用）`
+        : cell.desc
       out[key] = clean
     }
     return out
@@ -141,30 +141,67 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
     }
 
     const lines = []
-    lines.push('B站工具箱：一个入口，用 op 选动作。选不到就先 bili({op:"help"}) 拿全量说明书。')
+    lines.push('B站工具箱：一个入口，用 op 选动作。下面是全部动作名（按抽屉分组）。每格要什么参数、返回什么，用 bili({op:"help"}) 查；也可 bili({op:"help", drawer:"评论"}) 只看一栏。')
 
     const order = [...GROUPS.map((g) => g.key)]
     for (const g of order) {
       const ops = byGroup.get(g)
       if (!ops?.length) continue
       const meta = GROUPS.find((x) => x.key === g) ?? FALLBACK_GROUP
-      const cells = ops.map((op) => {
-        const b = briefOf(op)
-        return b ? `${op}=${b}` : op
-      })
-      lines.push(`【${meta.title}】${cells.join(' | ')}`)
+      lines.push(`【${meta.title}】${ops.join(' | ')}`)
     }
     if (byGroup.has(FALLBACK_GROUP.key)) {
       const ops = byGroup.get(FALLBACK_GROUP.key)
       lines.push(`【${FALLBACK_GROUP.title}】${ops.join(' | ')}（未归类，见 box/groups.mjs）`)
     }
 
-    lines.push('参数：只有当前 op 对应的那几个要用，别的留空。help 里能查到每一格要什么。')
+    lines.push('参数：只有当前 op 对应的那几个要用，别的留空。')
     return lines.join('\n')
   }
 
-  /** 全量说明书（op=help 的返回值） */
-  function manual() {
+  /** 抽屉索引：只报名字和格数，不报 op（省常驻 token，细节交给 help） */
+  function drawerIndex() {
+    const out = {}
+    for (const g of [...GROUPS, FALLBACK_GROUP]) {
+      const n = [...OPS.keys()].filter((op) => groupOf(op) === g.key).length
+      if (n) out[g.title] = n
+    }
+    return out
+  }
+
+  /** 打错 op 时给最相近的几个，让模型自己纠正（不靠人教） */
+  function nearestOp(bad) {
+    const q = String(bad ?? '').trim().toLowerCase()
+    const all = [...OPS.keys()]
+    if (!q) return all.slice(0, 8)
+    const hit = all.filter((o) => o.includes(q) || q.includes(o))
+    if (hit.length) return hit.slice(0, 8)
+    const dist = (a, b) => {
+      const m = a.length, n = b.length
+      if (!m) return n
+      if (!n) return m
+      let prev = Array.from({ length: n + 1 }, (_, i) => i)
+      for (let i = 1; i <= m; i++) {
+        const cur = [i]
+        for (let j = 1; j <= n; j++) {
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+        }
+        prev = cur
+      }
+      return prev[n]
+    }
+    return all
+      .map((o) => [o, dist(q, o.toLowerCase())])
+      .filter(([, d]) => d <= Math.max(2, Math.floor(q.length / 3)))
+      .sort((x, y) => x[1] - y[1])
+      .slice(0, 5)
+      .map(([o]) => o)
+  }
+
+  /** 全量说明书（op=help 的返回值）。可带 drawer 只查一栏，省 token。 */
+  function manual(query = {}) {
+    const want = strip(query?.drawer ?? query?.['抽屉'] ?? query?.group ?? '')
+    const keep = (g) => !want || g.title === want || g.key === want
     const doc = {
       tool: BOX_NAME,
       '用法': `bili({ op: '<动作>', ...参数 })`,
@@ -172,17 +209,23 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
       '抽屉': {},
     }
     for (const g of [...GROUPS, FALLBACK_GROUP]) {
+      if (!keep(g)) continue
       const ops = [...OPS.keys()].filter((op) => groupOf(op) === g.key)
       if (!ops.length) continue
       doc['抽屉'][g.title] = ops.map((op) => {
         const spec = OPS.get(op)
         return {
           op,
-          '说明': briefOf(op) || spec.description?.split('\n')[0] || '',
+          '说明': briefOf(op) || spec.description?.split(String.fromCharCode(10))[0] || '',
           '要的参数': needsOf(op) || Object.keys(spec.parameters ?? {}).join(' / ') || '（无）',
           '来源': spec.source,
         }
       })
+    }
+    if (want && !Object.keys(doc['抽屉']).length) {
+      doc.ok = false
+      doc.why = `没有这个抽屉：${want}`
+      doc['可选抽屉'] = drawerIndex()
     }
     return doc
   }
@@ -201,7 +244,7 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
       parameters: {
         op: {
           type: 'string',
-          description: `要做的动作，可选：${[...OPS.keys()].join(' / ')}；help=看完整说明书`,
+          description: '要做的动作：全部动作名见本工具 description 里的抽屉清单；help=按抽屉查说明书（可加 drawer 只查一栏）',
           required: true,
         },
         ...params,
@@ -215,15 +258,19 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
             可选: [...OPS.keys()],
           }
         }
-        if (op === 'help') return manual()
+        if (op === 'help') return manual(args)
 
         const spec = OPS.get(op)
         if (!spec) {
+          const near = nearestOp(op)
           return {
             ok: false,
             why: `没有这个动作：${op}`,
-            可选: [...OPS.keys()],
-            提示: `bili({op:'help'}) 看每一格要什么参数`,
+            ...(near.length ? { '是不是要': near } : {}),
+            '抽屉': drawerIndex(),
+            '提示': near.length
+              ? '用 bili({op:"<上面某个>"})；要参数细节用 bili({op:"help", drawer:"<抽屉名>"})'
+              : 'bili({op:"help"}) 拿全量说明书',
           }
         }
 
