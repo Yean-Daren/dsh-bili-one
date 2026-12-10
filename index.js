@@ -1645,20 +1645,24 @@ function applyInner(ctx, config) {
       const _reason = String(args.reason || '').trim()
       refreshCfg()
       const isNew = !Number(args.rpid)
+      // R23-4 拍 C（大肥鱼 2026-12-10）：闸去掉 isNew 条件——楼中楼回复此前完全绕闸
+      // （autoComment 默认 false 时新评论被拦、回复裸奔），现在统一管「自动评论（含回复）」。
+      // force 语义三道独立：本闸只管 autoComment 开关；requireReason 照旧必填；traffic 写闸不受影响。
+      if (!cfg.autoComment && !args.force) {
+        return {
+          ok: false,
+          blocked: true,
+          why: `自动评论是关着的（设置页 → 自动评论），手动带 force 发这一条。这是${isNew ? '新评论' : '楼中楼回复'}。`,
+          hint: '本人当场让你发的话，带 force:true；要长期开就去设置页打开',
+        }
+      }
       // 施工单 B-2：发新评论前可选挑互动人格（调用方显式传 personaCandidateId 才触发；审阅未完成不阻断）
+      // R23-4：挪到闸之后——开关关着时不该算一次「人格选择」。
       let personaPick = null
       if (isNew && args.personaCandidateId) {
         try {
           personaPick = H().interactionChoice({ candidateId: args.personaCandidateId, sentence: String(args.personaSentence || _reason || ''), owner: 'bili_reply' })
         } catch { personaPick = { picked: false, why: '人格选择异常' } }
-      }
-      if (isNew && !cfg.autoComment && !args.force) {
-        return {
-          ok: false,
-          blocked: true,
-          why: '自动评论是关着的（设置里「刷到后自动评论」没开）',
-          hint: '本人当场让你发的话，带 force:true；要长期开就去设置页打开',
-        }
       }
       const p = { bvid: String(args.bvid ?? ''), text: String(args.text ?? '') }
       p.text = tidyEmotes(p.text) /* P12 刀3 接线（审核 2026-12-05）：表情码全剥最保守，emote.mjs 头注释同款裁决 */
