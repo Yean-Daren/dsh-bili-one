@@ -282,7 +282,9 @@ function applyInner(ctx, config) {
   async function call(name, args = {}, { write = false, kind = 'write' } = {}) {
     if (write && name !== 'bili_note') {
       const reqId = String(args?.requestId || '').trim()
-      const key = `${name}:${reqId || hashArgs(args)}`
+      // 大肥鱼 2026-12-11 漏洞1：键里带操作者身份——多账号池下 A/B 同参数不能互判重放。dedeuserid 取不到用 '-'（单账号行为不变）。
+      const uid = String(readCred()?.dedeuserid ?? args?.uid ?? '-')
+      const key = `${uid}:${name}:${reqId || hashArgs(args)}`
       return withIdempotency(key, () => callRaw(name, args, { write, kind })).then((r) =>
         (name === 'bili_del' && r && typeof r === 'object' && r.idempotentReplay ? { ...r, alreadyGone: true } : r),
       )
