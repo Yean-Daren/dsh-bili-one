@@ -37,6 +37,7 @@ try {
 
 import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
+import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
@@ -300,11 +301,14 @@ function applyInner(ctx, config) {
       // 大肥鱼 2026-12-11 漏洞1：键里带操作者身份——多账号池下 A/B 同参数不能互判重放。dedeuserid 取不到用 '-'（单账号行为不变）。
       const uid = String(readCred()?.dedeuserid ?? args?.uid ?? '-')
       const key = `${uid}:${name}:${reqId || hashArgs(args)}`
-      return withIdempotency(key, () => callRaw(name, args, g)).then((r) =>
-        (name === 'bili_del_reply' && r && typeof r === 'object' && r.idempotentReplay ? { ...r, alreadyGone: true } : r),
-      )
+      return withIdempotency(key, () => callRaw(name, args, g)).then((r) => {
+        const out = classifyResult(r)
+        return name === 'bili_del_reply' && out && typeof out === 'object' && out.idempotentReplay
+          ? { ...out, alreadyGone: true }
+          : out
+      })
     }
-    return callRaw(name, args, g)
+    return classifyResult(await callRaw(name, args, g))
   }
   /** 调 MCP 统一入口：写操作前面挂闸门 */
   async function callRaw(name, args = {}, opts = {}) {
@@ -327,6 +331,13 @@ function applyInner(ctx, config) {
       } catch (e) {
         // 搞不清是"没发出去"还是"发出去了但响应丢了" —— 一律按不确定处理，不许自动重发
         traffic.markUncertain(id)
+        // 异常也带分类。用 biliCode 而不是 code：Node 系统错误自己的 e.code（ECONNRESET 之类）不能被覆盖。
+        const c = classifyError(e)
+        if (e && typeof e === 'object') {
+          e.biliCode = c.code
+          e.retryable = c.retryable
+          e.hint = e.hint ?? c.hint
+        }
         throw e
       }
     }
