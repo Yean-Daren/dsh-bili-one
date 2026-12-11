@@ -85,6 +85,7 @@ import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { deletePaths, invalidDeleteModeOf, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一；P23b：守卫先行
 import { requireReason, reasonNote } from './lib/guard.mjs'
+import { check as evidenceCheck, moodWords } from './lib/evidence.mjs' // 情绪证据链（whale 语义）
 import { fetchRemote } from './lib/ytdlp.mjs'
 import { historyList } from './lib/history.mjs'
 import { journalAction } from './lib/journal-tool.mjs'
@@ -2003,6 +2004,7 @@ function applyInner(ctx, config) {
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过"自动评论关着"的闸' },
       personaCandidateId: { type: 'string', description: '可选：挑一条互动人格候选来发（id 来自 bili_candidates 的候选列表）；不传就不走人格' },
       personaSentence: { type: 'string', description: '可选：配合 personaCandidateId，这条候选要说的那句话（不传则用 reason）' },
+      evidence: { type: 'string', description: '可选：正文里有主观判断（我觉得/好看/离谱/必看…）时必填——从这条视频的标题/简介里逐字抄的一段（≥6 字），一个字都不能改。没证据就别下判断' },
     },
     async execute(args) {
 
@@ -2041,6 +2043,31 @@ function applyInner(ctx, config) {
         } catch { _emotes = null }
       }
       p.text = tidyEmotes(p.text, _emotes ? { allowed: _emotes } : {})
+      // 情绪证据链（whale 语义，2026-12-11 落地）：正文里凡是下主观判断（我觉得/好看/离谱/必看…），
+      // 必须挂一条能在这条视频公开文本里**逐字**核到的引文。核不到就不发——这不只是礼貌问题：
+      // 98 万播放的「大肥鱼清除插件」就是专门扫这种没来由的 AI 评论的，没证据的判断等于自曝。
+      // 只判「有/没有证据」二值，不打分；正文没有情绪词时整段跳过，不误伤正常评论。
+      let _evHit = null
+      const _mood = moodWords(p.text)
+      if (_mood.length) {
+        let _src = {}
+        try {
+          const _v = await reader.video(p.bvid, readCred())
+          if (_v?.ok && _v.data) _src = { title: _v.data.title, desc: _v.data.desc }
+        } catch { _src = {} }
+        if (!_src.title && !_src.desc) {
+          return {
+            ok: false,
+            code: 'EVIDENCE_UNAVAILABLE',
+            why: `正文里有主观判断（「${_mood.join('、')}」），但拉不到这条视频的公开文本，没法核验引文。`,
+            hint: '确认 bvid 有效、网络可用后重试；或者把判断改成陈述事实（不带「我觉得/好看/离谱」这类词）再发',
+            mood: _mood,
+          }
+        }
+        const _chk = evidenceCheck({ text: p.text, evidence: args.evidence, sources: _src })
+        if (!_chk.ok) return { ok: false, code: _chk.code, why: _chk.why, hint: _chk.hint, mood: _mood }
+        _evHit = _chk.evidence
+      }
       if (!isNew) {
         p.rpid = Number(args.rpid)
         if (Number(args.root)) p.root = Number(args.root)
@@ -2050,6 +2077,7 @@ function applyInner(ctx, config) {
       catch (e) { r = { ok: false, why: String(e?.message || e) } } // 施工单 B-2：call 抛错也落形状，personaPick 不丢
       if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_reply', _reason)) } catch {} }
       if (personaPick && r && typeof r === 'object') r.personaPick = personaPick // 施工单 B-2：人格选择结果透传
+      if (_evHit && r && typeof r === 'object') r.evidence = _evHit // 情绪证据链：回传核验过的引文与命中字段（模型能看见自己被核过）
       // 施工单 P0-3 ②（runVerify，2026-12-11）：新评论自动回读核验——把「说成功但其实没落库」挡掉。
       // 只接 isNew：楼中楼内容不在主列表（/reply/reply 才有），自动回读要额外楼层接口，收益/复杂度不成比；
       // 楼中楼核对走 bili_check 手动（模型可主动调）。
