@@ -47,6 +47,7 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, readdirSync } from 'node:fs'
 import { makeAsrCache } from './lib/asr-cache.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
+import { makeHourQuota } from './lib/quota-hour.mjs' // §5.2 P2：小时滑动窗口（日配额太粗）
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { syncBridgeCopy } from './lib/channel-gate.mjs' // 矩阵:188（2026-12-11 glm）：桥副本一致性校验（旧副本自动覆盖同步）
 import { homedir } from 'node:os'
@@ -400,6 +401,27 @@ function applyInner(ctx, config) {
     ledgerDir: join(CRED_BASE, 'origin'),
     quotaPerDay: 100,
   })
+  // §5.2 P2（eyes）：日配额 100 太粗 —— 一小时就能刷完，剩下 23 小时全空着。
+  // 再加一层小时滑动窗口（默认 60/小时）：它才是「连续看片」的物理上限。
+  // 被小时闸拦下的那次不记账（没看就不算消费），日账本只在真放行时 +1。
+  const hourQuota = makeHourQuota({
+    file: join(CRED_BASE, 'quota-hour.json'),
+    limit: Math.max(1, Number(process.env.BILI_QUOTA_PER_HOUR || 60)),
+  })
+  /** 看画面的统一闸：小时先、天次之。小时紧了说「缓一缓」比「明天再来」像人话，也不白耗当天额度。 */
+  function gateLook(bvid, exec, kind) {
+    const h = hourQuota.check(kind)
+    if (!h.ok) {
+      return {
+        ok: false, bvid, reason: 'hourly', used: h.used, limit: h.limit, remainMs: h.remainMs,
+        why: `这一小时「${kind}」已经用了 ${h.used}/${h.limit} 次，${Math.ceil((h.remainMs || 0) / 60000)} 分钟后再看`,
+        hint: '先看 bili_info 简介或 bili_subtitle 字幕，过会儿再细看画面',
+      }
+    }
+    const g = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind, source: 'tool' })
+    if (g.ok) hourQuota.record(kind)
+    return g
+  }
   function auditWrite(name, args, out) {
     try {
       const ok = out?.ok !== false
@@ -1367,7 +1389,7 @@ function applyInner(ctx, config) {
 
       // R-5：每日「看画面」配额 + 谁让我看的。超限不报错、只降级，并说清还剩多少，
       // 调用方据此决定要不要先看字幕/简介，而不是把整条流程炸掉。
-      const gate = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind: 'look', source: 'tool' })
+      const gate = gateLook(bvid, exec, 'look')
       if (!gate.ok && gate.reason === 'quota') {
         return { ok: false, bvid, why: gate.note, reason: 'quota', used: gate.used, limit: gate.limit, hint: '先看 bili_info 简介或 bili_subtitle 字幕，明天再细看画面' }
       }
@@ -1556,7 +1578,7 @@ function applyInner(ctx, config) {
       if (!bvid) return { ok: false, why: '要给 bvid' }
       refreshCfg()
       // R-5：精读比抽帧更贵，额度单独一桶（kind=debrief），与 bili_watch 的 look 互不挤占。
-      const gate = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind: 'debrief', source: 'tool' })
+      const gate = gateLook(bvid, exec, 'debrief')
       if (!gate.ok && gate.reason === 'quota') {
         return { ok: false, bvid, why: gate.note, reason: 'quota', used: gate.used, limit: gate.limit, hint: '明天再精读；今天先用 bili_info / bili_subtitle 看概要' }
       }

@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { makeHourQuota } from '../lib/quota-hour.mjs'
@@ -128,4 +128,19 @@ test('非法参数直接抛错（fail fast）', () => {
   assert.throws(() => makeHourQuota({}))
   assert.throws(() => makeHourQuota({ file: tmpFile(), limit: 0 }))
   assert.throws(() => makeHourQuota({ file: tmpFile(), windowMs: -1 }))
+})
+
+// ── 产品接线（库写得再好，不接等于没写）────────────────────────────
+test('index.js 的看画面路径真的走了小时闸', () => {
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.match(src, /import \{ makeHourQuota \} from '\.\/lib\/quota-hour\.mjs'/, 'index.js 没 import 小时配额')
+  assert.match(src, /const hourQuota = makeHourQuota\(\{/, 'index.js 没建小时配额单例')
+  assert.match(src, /function gateLook\(bvid, exec, kind\)/, '没有统一闸 gateLook')
+  // 小时必须在日配额之前判：先看 hourQuota.check 的调用位置，再找 originQuota.judge
+  const iHour = src.indexOf('const h = hourQuota.check(kind)')
+  const iDay = src.indexOf("const g = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind, source: 'tool' })")
+  assert.ok(iHour > 0 && iDay > iHour, '闸的顺序不对：小时检查必须在日配额之前')
+  // 两处看画面入口都必须换到 gateLook，不能再裸调 originQuota.judge
+  assert.equal((src.match(/gateLook\(bvid, exec, '(look|debrief)'\)/g) || []).length, 2, 'look/debrief 两处入口没都改成 gateLook')
+  assert.equal((src.match(/originQuota\.judge\('/g) || []).length, 0, '还有裸调 originQuota.judge 的入口')
 })
