@@ -49,6 +49,7 @@ import { tidyEmotes } from './lib/emote.mjs'
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
+import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { transcribe as asrTranscribe, asrReady } from './lib/asr.mjs'
 import { assessSubtitle } from './lib/credibility.mjs'
@@ -283,6 +284,16 @@ function applyInner(ctx, config) {
     const s = JSON.stringify(v, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.keys(val).sort().map((k) => [k, val[k]])) : val))
     return createHash('sha256').update(s).digest('hex').slice(0, 16)
   }
+  /** 外部文本注入标记：命中才加 _untrusted 字段，没命中返回结构一字不改（零常驻成本） */
+  function taintMark(r) {
+    try {
+      markUntrusted(r)
+    } catch {
+      /* 标记失败不能影响正业 */
+    }
+    return r
+  }
+
   async function call(name, args = {}, { write = false, kind = 'write' } = {}) {
     if (write && name !== 'bili_note') {
       const reqId = String(args?.requestId || '').trim()
@@ -311,14 +322,14 @@ function applyInner(ctx, config) {
         // B 站业务错（ok:false / code≠0）是**正常 JSON 返回**，mcp.call 不抛错。
         // 风控码要退避、验证码要停手 —— 这里不过一遍，penalize 永远不触发。
         guardBizCode(r)
-        return r
+        return taintMark(r)
       } catch (e) {
         // 搞不清是"没发出去"还是"发出去了但响应丢了" —— 一律按不确定处理，不许自动重发
         traffic.markUncertain(id)
         throw e
       }
     }
-    return mcp.call(name, args)
+    return taintMark(await mcp.call(name, args))
   }
 
   // R-19：直播 MCP（vendor/bili-live/live_mcp.py，16 工具）。
@@ -335,14 +346,14 @@ function applyInner(ctx, config) {
         const r = await liveMcp.call(name, args)
         traffic.markSent(id)
         guardBizCode(r)
-        return r
+        return taintMark(r)
       } catch (e) {
         // 与 call() 同规则：响应丢失一律按不确定处理，不许自动重发
         traffic.markUncertain(id)
         throw e
       }
     }
-    return liveMcp.call(name, args)
+    return taintMark(await liveMcp.call(name, args))
   }
 
   // -------------------------------------------------------------------------
