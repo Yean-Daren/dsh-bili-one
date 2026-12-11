@@ -36,8 +36,15 @@ node >= 22
 
 装完重启 DSH，工具列表里会出现 `bili`。
 
-> **源码目录 ≠ 生效副本。** DSH 装的是 profile 里那份（`~/.dsh/profiles/<profile>/node_modules/@yean/dsh-bili-one`，
-> 通常是软链）。改代码要改**软链指向的真目录**，改源码目录不会自动生效；跑之前先 `node -e "console.log(require('fs').realpathSync('~/.dsh/profiles/<profile>/node_modules/@yean/dsh-bili-one'))"` 确认到底在跑哪份。
+> **源码目录 ≠ 生效副本。** DSH 装的是 profile 里那份，通常是软链（Windows 是 junction）：
+> - Linux / macOS：`~/.dsh/profiles/<profile>/node_modules/@yean/dsh-bili-one`
+> - Windows：`%USERPROFILE%\.dsh\profiles\<profile>\node_modules\@yean\dsh-bili-one`
+>
+> 改代码要改**软链指向的真目录**，改源码目录不会自动生效。跑之前先确认到底在跑哪份（`os.homedir()` 展开，别手打 `~`，Windows 的 Node 不认）：
+>
+> ```bash
+> node -e "console.log(require('fs').realpathSync(require('os').homedir()+'/.dsh/profiles/<profile>/node_modules/@yean/dsh-bili-one'))"
+> ```
 
 ### 方式二：手动放
 
@@ -91,11 +98,30 @@ bili({ op: "..." , ...参数 })
 bili({ op: "help" })
 ```
 
-返回全量说明书（实测约 6.5K 字符 / 76 个 op，随 op 增多而变长）。抽屉共八栏，每栏都有东西：看 19 / 榜 5 / 信 5 / 播 19 / 发 9 / 记 6 / 跑 4 / 账号 9。只看一类：
+返回全量说明书（实测约 6.5K 字符 / 76 个 op，随 op 增多而变长）。抽屉共八栏，每栏都有东西。只看一类：
 
 ```
 bili({ op: "help", drawer: "看" })
 ```
+
+**不知道词怎么对**：先看这张表。24 行换一张 `help`，值。
+
+| 栏 | 干什么 | op |
+|---|---|---|
+| **看** 19 | 围绕一个视频/一个人，不写任何东西 | `debrief` `search` `subtitle` `comments` `audio` `thread` `danmaku` `watch` `cover` `zones` `uservideos` `favlists` `favcontent` `history` `source` `crawl` `asr` `ocr` `feedback_state` |
+| **榜** 5 | 站级榜单和推荐流，不用给 BV 号 | `hot` `recommend` `buzzwords` `weekly` `rank` |
+| **信** 5 | 别人对你做的事：未读、私信、回复、@ | `inbox` `dms` `dmlog` `replies` `atme` |
+| **播** 19 | 直播间：发弹幕（写，双闸）+ 看状态/弹幕快照 | `live` `live_status` `live_history` `live_info` `live_feed` `live_send` `live_log` `live_allow` `live_request` `live_watching` `live_watch_start` `live_watch_status` `live_watch_stop` `live_audio_start` `live_audio_stop` `live_audio_status` `live_transcript` `highlights` `live_asr_probe` |
+| **发** 9 | 会真的发出去，有闸 | `reply` `del` `triple` `favorite` `fav_create` `send_message` `send_dynamic` `check` `feedback` |
+| **记** 6 | 留下痕迹：手账 / 记忆 / 人格 | `note` `journal` `memory` `persona` `import` `candidates` |
+| **跑** 4 | 让调度器动起来 | `scan` `quota` `notify` `upload` |
+| **账号** 9 | 登录、状态、设置 | `whoami` `status` `login_start` `login_poll` `setup` `config` `asr_ready` `ocr_ready` `live_doctor` |
+
+几条最常被问的，直接给答案：
+- **看热榜** → `hot`；**看推荐流** → `recommend`；**看分区排行** → `rank`（要 `zone` 和 `type`）
+- **看某个 UP 主投过什么** → `uservideos`，参数是 **`mid`**（数字 UID，不是名字）
+- **手上有 BV、想知道是谁的** → `debrief` 或 `source` 的返回里有 `owner.mid`，拿它去喂 `uservideos`
+- **一条视频全部的** → `debrief`（概要 + 字幕 + 弹幕热区 + 热评，一次拿全）
 
 **打错 op 也会救你**：任何未知 op 会返回 `search` —— 按关键词在 op 表里模糊匹配，把你需要的那个名字找出来。
 
