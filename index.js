@@ -65,6 +65,7 @@ import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { transcribe as asrTranscribe, asrReady } from './lib/asr.mjs'
 import { assessSubtitle } from './lib/credibility.mjs'
+import { aiSummary } from './lib/ai-summary.mjs' // P2（2026-12-11）：官方 AI 总结，比塞整篇字幕省得多
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
 import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
@@ -797,6 +798,44 @@ function applyInner(ctx, config) {
           (!minAgeDays || Number(v.pubdate || 0) <= now - minAgeDays * 86400),
       )
       return { ...obj, videos: kept.slice(0, num), count: Math.min(kept.length, num), filtered: `门槛：播放≥${minViews}、发布≥${minAgeDays}天` }
+    },
+  })
+
+  tool({
+    name: 'bili_ai_summary',
+    description: '取一个视频的**官方 AI 总结**（几百字 summary + 分段大纲）。只想判断「这条讲什么、值不值得细看」时先用它 —— 比把整篇字幕塞进上下文省一到两个数量级；要看原话细节再走 bili_subtitle / bili_asr。cid 与 up_mid 自动从视频详情补，不用手填。官方没为这条视频生成总结时返回 code=-504（那不是错，是「没有」），hint 里写明下一步。',
+    parameters: { bvid: { type: 'string', description: 'BV号' } },
+    async execute(args) {
+      const bvid = String(args.bvid ?? '')
+      const cred = readCred()
+      const vi = await reader.video(bvid, cred)
+      if (!vi.ok) return { ok: false, bvid, why: vi.why ?? '拿不到视频详情' }
+      const cid = vi.data?.pages?.[0]?.cid
+      const upMid = vi.data?.owner?.mid
+      const r = await aiSummary(bvid, { cid, upMid, cred, api })
+      if (!r.ok) {
+        return {
+          ok: false,
+          bvid,
+          code: r.code,
+          why: r.why,
+          hint: r.hint,
+          retryable: r.retryable,
+          // 明确指路：没有官方总结 ≠ 读不了内容
+          next: r.code === '-504' ? 'official_summary_absent: 想看内容细节用 bili_subtitle（字幕）或 bili_ocr（画面文字）' : undefined,
+        }
+      }
+      return {
+        ok: true,
+        bvid,
+        title: vi.data?.title,
+        duration: vi.data?.duration,
+        owner: vi.data?.owner ? { mid: upMid, name: vi.data.owner.name } : undefined,
+        summary: r.summary,
+        outline: r.outline,
+        result_type: r.result_type,
+        note: '这是 B 站自己算的总结，不是我们生成的；措辞可能与视频实际有出入，关键结论仍要看原文',
+      }
     },
   })
 
@@ -3122,7 +3161,7 @@ async function coverFor(req, res, bv, u) {
     'bili_zones', // 分区表（内联静态常量，不碰 venv/MCP/网络；040372f 加了 op 但漏了白名单）
     'bili_search', // T5 兴趣轴：前端按兴趣词去搜，只读
     'bili_history',
-    'bili_comments', 'bili_subtitle', 'bili_audio', // bili_audio=G11 音频流直连（只读，大肥鱼刀单 2026-12-10）
+    'bili_comments', 'bili_subtitle', 'bili_ai_summary', 'bili_audio', // bili_audio=G11 音频流直连（只读，大肥鱼刀单 2026-12-10）；bili_ai_summary=官方 AI 总结（只读，P2 2026-12-11）
     'bili_asr', 'bili_asr_ready', // R-16 T1：语音转写（只读）
     'bili_feedback', 'bili_feedback_state', // R-17 D：反馈（写本地 feedback.jsonl，不触 B 站）
     'bili_ocr', 'bili_ocr_ready', // R-16 T2/T6：画面读字（只读）

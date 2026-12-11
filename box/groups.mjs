@@ -38,6 +38,7 @@ export const OP_INFO = {
   debrief:       ['read',  '一条龙看懂一条视频', 'bvid（概要+字幕+弹幕热区+热评一次拿全）'],
   search:        ['read',  '搜视频',        'keyword / order / limit'],
   subtitle:      ['read',  '取字幕',        'bvid / page'],
+  ai_summary:    ['read',  '官方AI总结',     'bvid'],
   comments:      ['read',  '读评论区',      'bvid / sort / limit'],
   audio:         ['read',  '取视频音轨直链',  'bvid / quality'],
   thread:        ['read',  '看楼中楼',      'bvid / rpid（不给就取热评第一条当根）'],
