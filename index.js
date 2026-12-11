@@ -39,6 +39,7 @@ import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
+import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
@@ -50,6 +51,7 @@ import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
 import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
+import { record as recordCredibility, verdictOf } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
@@ -721,9 +723,24 @@ function applyInner(ctx, config) {
             r.suspect = assess.suspect
             r.suspectReasons = assess.reasons
             if (assess.frames) r.suspectFrames = assess.frames
+            // X3：判定必须落盘，否则排序/筛选/回看全靠模型即兴复述。
+            // 落盘失败不影响字幕本身 —— 这里只把结果带回去，不抛。
+            r.credibility.verdict = verdictOf(assess)
+            try {
+              const _cs = recordCredibility(join(paths.dir, 'credibility.json'), String(args.bvid ?? ''), assess, { title: v.title })
+              r.credibilityStored = _cs.ok
+                ? { verdict: _cs.verdict, at: _cs.at }
+                : { verdict: _cs.verdict, stored: false, why: _cs.why }
+            } catch (e) {
+              r.credibilityStored = { stored: false, why: String(e?.message ?? e).slice(0, 120) }
+            }
           } else if (text) {
-            r.credibility = { ok: false, why: `字幕过短（${text.length} 字 < 20），未评估` }
+            const _short = { ok: false, why: `字幕过短（${text.length} 字 < 20），未评估` }
+            r.credibility = { ..._short, verdict: 'unknown' }
             r.suspect = false
+            try {
+              recordCredibility(join(paths.dir, 'credibility.json'), String(args.bvid ?? ''), { credibility: _short, suspect: false }, { skipped: true, why: _short.why, title: v.title })
+            } catch { /* 落盘失败不挡字幕 */ }
           }
         } catch { /* 可信度计算失败不挡字幕 */ }
       }
@@ -1821,6 +1838,16 @@ function applyInner(ctx, config) {
       catch (e) { r = { ok: false, why: String(e?.message || e) } } // 施工单 B-2：call 抛错也落形状，personaPick 不丢
       if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_reply', _reason)) } catch {} }
       if (personaPick && r && typeof r === 'object') r.personaPick = personaPick // 施工单 B-2：人格选择结果透传
+      // 施工单 P0-3 ②（runVerify，2026-12-11）：新评论自动回读核验——把「说成功但其实没落库」挡掉。
+      // 只接 isNew：楼中楼内容不在主列表（/reply/reply 才有），自动回读要额外楼层接口，收益/复杂度不成比；
+      // 楼中楼核对走 bili_check 手动（模型可主动调）。
+      if (r?.ok && isNew) {
+        try {
+          const _v = await makeVerify({ call, cred: readCred, reader }).runVerify({ bvid: p.bvid, text: p.text, rpid: Number(r?.data?.rpid ?? r?.rpid) || 0 })
+          r.verify = _v
+          if (!_v.ok) return { ok: false, blocked: true, why: `write-verify-failed：MCP 报成功但评论区回读 ${_v.tries} 次未见这条（${_v.why}）`, detail: r }
+        } catch (e) { try { r.verify = { ok: false, found: false, tries: 0, why: String(e?.message || e) } } catch { /* 核验挂了不能反过来吃掉原结果 */ } }
+      }
       return r
     },
   })
