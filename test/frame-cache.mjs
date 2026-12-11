@@ -1,0 +1,75 @@
+// 帧缓存三键一致性 + 跨进程锁 测试（注入 fs=tmpdir 真文件/clock=fake）
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { mkdtempSync, writeFileSync, existsSync, utimesSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { makeFrameCache, frameKey, isLegacyFrameName } from '../lib/frame-cache.mjs';
+
+const fs = await import('node:fs');
+const dir = mkdtempSync(join(tmpdir(), 'fc-'));
+let now = 1000000;
+const clock = () => (now += 50, now); // 每次调用推进 50ms，模拟时间流逝（等锁循环靠它到 deadline）
+const fc = makeFrameCache({ fs, cacheDir: dir, clock, lockWaitMs: 400, lockStaleMs: 1000, sleep: async () => {} });
+
+test('frameKey: 三键齐才出键', () => {
+  assert.match(frameKey({ bvid: 'BV1PUWX69EDC', cid: 1, at: 12.34 }), /^v2:BV1PUWX69EDC:1:12\.3$/);
+  assert.equal(frameKey({ bvid: 'BV1PUWX69EDC', at: 1 }), null);           // 缺 cid
+  assert.equal(frameKey({ bvid: 'BV1PUWX69EDC', cid: 1 }), null);          // 缺 at
+  assert.equal(frameKey({ bvid: 'abc', cid: 1, at: 1 }), null);           // 坏 bvid
+  assert.equal(frameKey({ bvid: 'BV1PUWX69EDC', cid: 1, at: NaN }), null); // 坏 at
+});
+
+test('frameKey: 0.1s 量化 — 12.34 与 12.31 同键，12.4 与 12.31 异键', () => {
+  const a = frameKey({ bvid: 'BV1PUWX69EDC', cid: 1, at: 12.34 });
+  const b = frameKey({ bvid: 'BV1PUWX69EDC', cid: 1, at: 12.31 });
+  const c = frameKey({ bvid: 'BV1PUWX69EDC', cid: 1, at: 12.4 });
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+});
+
+test('put/get 命中往返 + 换 cid/at 拿不到别的帧', () => {
+  fc.put({ bvid: 'BV1PUWX69EDC', cid: 1, at: 5, data: Buffer.from('frame-p1-t5') });
+  const hit = fc.get({ bvid: 'BV1PUWX69EDC', cid: 1, at: 5.04 }); // 量化同键
+  assert.equal(hit.hit, true);
+  assert.equal(fs.readFileSync(hit.path, 'utf8'), 'frame-p1-t5');
+  assert.equal(fc.get({ bvid: 'BV1PUWX69EDC', cid: 2, at: 5 }).hit, false); // 换页码 miss
+  assert.equal(fc.get({ bvid: 'BV1PUWX69EDC', cid: 1, at: 6 }).hit, false); // 换时间点 miss
+});
+
+test('legacy 旧键识别：裸名媒体文件=失效不复用', () => {
+  writeFileSync(join(dir, 'BV1PUWX69EDC.png'), 'old');           // 旧形态：裸 bvid
+  assert.equal(isLegacyFrameName('BV1PUWX69EDC.png'), true);
+  assert.equal(fc.scanLegacy().length, 1);
+  assert.equal(fc.get({ bvid: 'BV1PUWX69EDC', cid: 1, at: 5 }).legacy, false); // v2 键不受 legacy 干扰
+});
+
+test('锁：并发第二把降级不卡死', async () => {
+  const r = await fc.withFrameLock('BV1PUWX69E11', async () => {
+    const t0 = clock();
+    const r2 = await fc.withFrameLock('BV1PUWX69E11', async () => 'should-not-run');
+    assert.equal(r2.locked, false);
+    assert.equal(r2.degraded, true);
+    assert.ok(clock() - t0 >= 400, 'waited until deadline');
+    return 'first';
+  });
+  assert.equal(r.locked, true);
+  assert.equal(r.result, 'first');
+});
+
+test('锁：死锁残留（mtime 超时）可被抢占', async () => {
+  const stalePath = join(dir, '.lock-BV1PUWX69E22');
+  writeFileSync(stalePath, 'dead');
+  const old = new Date(clock() - 5000); // mtime 早于 lockStaleMs
+  utimesSync(stalePath, old, old);
+  const r = await fc.withFrameLock('BV1PUWX69E22', async () => 'took-over');
+  assert.equal(r.locked, true);
+  assert.equal(r.result, 'took-over');
+  assert.equal(existsSync(stalePath), false); // 释放后锁文件删掉
+});
+
+test('锁：释放后可再次获取', async () => {
+  await fc.withFrameLock('BV1PUWX69E33', async () => 1);
+  const r = await fc.withFrameLock('BV1PUWX69E33', async () => 2);
+  assert.equal(r.result, 2);
+});
