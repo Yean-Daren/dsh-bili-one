@@ -112,7 +112,7 @@ bili({ op: "help", drawer: "看" })
 | **榜** 5 | 站级榜单和推荐流，不用给 BV 号 | `hot` `recommend` `buzzwords` `weekly` `rank` |
 | **信** 5 | 别人对你做的事：未读、私信、回复、@ | `inbox` `dms` `dmlog` `replies` `atme` |
 | **播** 19 | 直播间：发弹幕（写，双闸）+ 看状态/弹幕快照 | `live` `live_status` `live_history` `live_info` `live_feed` `live_send` `live_log` `live_allow` `live_request` `live_watching` `live_watch_start` `live_watch_status` `live_watch_stop` `live_audio_start` `live_audio_stop` `live_audio_status` `live_transcript` `highlights` `live_asr_probe` |
-| **发** 9 | 会真的发出去，有闸 | `reply` `del` `triple` `favorite` `fav_create` `send_message` `send_dynamic` `check` `feedback` |
+| **发** 10 | 会真的发出去，有闸 | `reply` `reply_draft` `del` `triple` `favorite` `fav_create` `send_message` `send_dynamic` `check` `feedback` |
 | **记** 6 | 留下痕迹：手账 / 记忆 / 人格 | `note` `journal` `memory` `persona` `import` `candidates` |
 | **跑** 4 | 让调度器动起来 | `scan` `quota` `notify` `upload` |
 | **账号** 9 | 登录、状态、设置 | `whoami` `status` `login_start` `login_poll` `setup` `config` `asr_ready` `ocr_ready` `live_doctor` |
@@ -160,6 +160,18 @@ bili({
 - 其他常用：`comments` 读评论区、`debrief` 一条龙看懂一条视频（概要+字幕+弹幕热区+热评）、`search` 搜东西、`uservideos` 看某人投过什么、`source` 按 id 查源、`thread` 看楼中楼。
 - 查状态：`whoami` 看登录身份；`config` 读设置（含 `autoComment` 开关，决定要不要带 `force`）。
 - 手动 op 全部同步：`reply` 返回 `ok:true` 就是已经发出去了。
+- **拿不准就先存草稿**（`dryRun:true`，一个字都不发出去）：
+
+```
+bili({ op: "reply", bvid: "...", text: "...", reason: "...", dryRun: true })
+// → { ok:true, dryRun:true, draftId:"dxxx" }   什么都没发
+
+bili({ op: "reply_draft", action: "list" })              // 看还攒着哪些没发
+bili({ op: "reply", draftId: "dxxx", reason: "..." })    // 发出去的就是审过的那份
+bili({ op: "reply_draft", action: "drop", draftId: "dxxx", reason: "语气不对" })  // 弃掉也留痕
+```
+
+草稿只在本机数据目录（`reply-drafts.json`），最多留 200 条、超了淘汰最旧的。`dryRun` 也会跑**情绪证据链**：正文里有「我觉得/好看/离谱」这类判断却没给引文，存草稿时就会告诉你缺什么。
 
 ---
 
