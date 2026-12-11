@@ -54,6 +54,7 @@ import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（202
 import { record as recordCredibility, verdictOf, get as getCredibility } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
+import { migrateLegacyCache } from './lib/cache-migrate.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
@@ -198,8 +199,19 @@ function applyInner(ctx, config) {
     return cfg
   }
 
-  const paths = createPaths(cfg.dataDir || join(DSH_HOME, 'bili-one'))
   ensureDirs(paths)
+  // 施工单③（2026-12-11）：换机器/换用户名后旧缓存根还在旧地方——启动时把旧默认根
+  // 的 media/BV* 搬到当前 dataDir（判据+退回+标记见 lib/cache-migrate.mjs；只新增不删源）。
+  try {
+    const legacyRoot = join(process.env.USERPROFILE || process.env.HOME || homedir(), '.dsh', 'bili-one')
+    if (legacyRoot !== paths.dir) {
+      const mig = migrateLegacyCache({ oldDir: legacyRoot, newDir: paths.dir })
+      if (mig.moved > 0) console.warn(`[bili-one] 已从旧缓存根迁回 ${mig.moved} 个媒体文件：${legacyRoot} -> ${paths.dir}（旧文件原样保留）`)
+      if (mig.refused) console.warn(`[bili-one] 旧缓存根验证未通过，未迁移：${mig.anomalies[0]?.error || ''}`)
+    }
+  } catch (e) {
+    console.warn('[bili-one] 缓存迁移检查失败（不阻断启动）：', e?.message || e)
+  }
   refreshCfg()
 
   // 多账号：activeAccount 空 = 默认 bili_credential.json；填名字 = credentials/<名字>.json
