@@ -2960,7 +2960,15 @@ function applyInner(ctx, config) {
 
   function isTrusted(req) {
     const ra = req.socket?.remoteAddress ?? ''
-    return ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1'
+    if (!(ra === '127.0.0.1' || ra === '::1' || ra === '::ffff:127.0.0.1')) return false
+    /* 只看 remoteAddress 挡不住浏览器 CSRF：任意网页里的 JS 打 127.0.0.1 同样是本机地址。
+       浏览器发跨站请求必带 Origin，服务端/curl 不带 —— 所以「有 Origin 就必须是本机来源」。
+       （同源页面发的是 http://127.0.0.1:3081 自己的 Origin，放行。） */
+    const origin = String(req.headers?.origin || '')
+    if (!origin) return true
+    let host = ''
+    try { host = new URL(origin).hostname } catch { return false }
+    return host === '127.0.0.1' || host === 'localhost' || host === '::1' || host === '[::1]'
   }
 
   async function readBody(req, limit = 64 * 1024) {
@@ -3257,6 +3265,16 @@ async function coverFor(req, res, bv, u) {
         return { ok: true, match: Boolean(hit), want }
       } catch (e) { return { ok: true, match: false, reason: String(e?.message || 'registry unavailable') } }
     }),
+
+    /* 健康探针：盲测者（和任何监控）第一件事就是打 /health，之前没有这个路由直接 404。
+       只报不碰：不读凭证、不联网、不触发 MCP —— 让「进程活着没有」和「工具加载了几个」一跳可查。 */
+    'GET /health': route('GET', '/health', async () => ({
+      status: 'ok',
+      plugin: 'bili-one',
+      uptimeSec: Math.round(process.uptime()),
+      tools: (opSpec()?.op_count ?? null),
+      workspace: String(cfg.workspace || ''),
+    })),
 
     /* workspaces: settings-page workspace dropdown data source (absorbed from bili-scroll index.js:3030-3041) */
     'GET /workspaces': route('GET', '/workspaces', async () => {
