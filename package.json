@@ -28,7 +28,6 @@
     "lib",
     "scripts",
     "vendor",
-    "tools",
     "locale/*.json",
     "icon.svg",
     "cordis.patch.yml",

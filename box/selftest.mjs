@@ -73,7 +73,8 @@ const check = (label, ok, extra = '') => {
 
 const spec = box.toolSpec()
 
-check('op 数量 = 44', box.size === 44, `实际 ${box.size}`)
+// 44 是这份自检自己 add 的夹具数量，不是产品规模（产品当前 76 个 op）。
+check('夹具 op 数量 = 44', box.size === 44, `实际 ${box.size}`)
 check('工具名正确', spec.name === BOX_NAME, spec.name)
 check('op 是必填参数', spec.parameters.op?.required === true)
 

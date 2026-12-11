@@ -270,12 +270,20 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
       if (!ops.length) continue
       doc['抽屉'][g.title] = ops.map((op) => {
         const spec = OPS.get(op)
-        return {
+        const real = Object.keys(spec.parameters ?? {})
+        // 参数表只有一个真相：spec.parameters（门禁校验用的就是它）。
+        // groups.mjs 里手写的 hint 是早期声明，会漂移（search 写过 limit，实际收 num）；
+        // 只在它每个词都真实存在时才作为「提示」附上，否则丢弃 —— 宁可少一句说明，不留两套参数表。
+        const hint = needsOf(op) || ''
+        const hintSafe = hint && hint.split('/').map((s) => s.trim()).filter(Boolean).every((w) => real.includes(w))
+        const row = {
           op,
           '说明': briefOf(op) || spec.description?.split(String.fromCharCode(10))[0] || '',
-          '要的参数': needsOf(op) || Object.keys(spec.parameters ?? {}).join(' / ') || '（无）',
+          '要的参数': real.join(' / ') || '（无）',
           '来源': spec.source,
         }
+        if (hintSafe) row['提示'] = hint
+        return row
       })
     }
     if (want && !Object.keys(doc['抽屉']).length) {

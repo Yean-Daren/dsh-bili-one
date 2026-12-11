@@ -819,7 +819,9 @@ function applyInner(ctx, config) {
       let sub = null
       if (cid) sub = await subtitleDirect(bvid, cid, cred)
       if (sub && sub.ok) {
-        if (!sub.data) return { ok: true, bvid, via: 'api', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false }
+        // R27 盲测 B9：空字幕原来只回 {language:'',text:'',segments:[]}，调用方分不清「没有字幕」和「坏了」。
+        // 补 language + hint：ok:true 表示这条视频确实没官方字幕（不是失败），并指明下一步该走哪。
+        if (!sub.data) return { ok: true, bvid, via: 'api', language: '', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false, hint: '这条没有官方字幕（不是出错）。要读内容：先 bili_asr_ready 探转写环境，装了就用 bili_asr；画面里的字用 bili_ocr。' }
         r = { bvid, ...sub.data, via: 'api' }
       }
       if (!r) {
@@ -3272,7 +3274,11 @@ async function coverFor(req, res, bv, u) {
       status: 'ok',
       plugin: 'bili-one',
       uptimeSec: Math.round(process.uptime()),
+      // R27 盲测 B2：这个字段一直是「门面能路由的 op 数」，却叫 tools，README 还写成「工具加载了几个」。
+      // 保留 tools 兼容旧前端，另给语义正确的 ops；tools_registered 说清 DSH 侧真正注册了几个。
+      ops: (opSpec()?.op_count ?? null),
       tools: (opSpec()?.op_count ?? null),
+      tools_registered: 1,
       workspace: String(cfg.workspace || ''),
     })),
 

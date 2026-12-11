@@ -21,7 +21,13 @@
 
 ### 方式一：装进 DSH（推荐）
 
-把本包当作 DSH 插件安装（`@yean/dsh-bili-one`），DSH 的 `engines` 要求：
+把本包当作 DSH 插件装进某个 profile：
+
+```
+dsh plugin --profile <profile 名> add <本目录的绝对路径>
+```
+
+DSH 的 `engines` 要求：
 
 ```
 dsh  >= 0.2.1-rc.2
@@ -29,6 +35,9 @@ node >= 22
 ```
 
 装完重启 DSH，工具列表里会出现 `bili`。
+
+> **源码目录 ≠ 生效副本。** DSH 装的是 profile 里那份（`~/.dsh/profiles/<profile>/node_modules/@yean/dsh-bili-one`，
+> 通常是软链）。改代码要改**软链指向的真目录**，改源码目录不会自动生效；跑之前先 `node -e "console.log(require('fs').realpathSync('~/.dsh/profiles/<profile>/node_modules/@yean/dsh-bili-one'))"` 确认到底在跑哪份。
 
 ### 方式二：手动放
 
@@ -82,7 +91,7 @@ bili({ op: "..." , ...参数 })
 bili({ op: "help" })
 ```
 
-返回全量说明书（当前约 3.1K 字符，随 op 增多而变长）。抽屉共八栏：看 / 榜 / 信 / 播 / 发 / 记 / 跑 / 账号（榜、信 两栏目前是预留位，还没有 op）。只看一类：
+返回全量说明书（实测约 6.5K 字符 / 76 个 op，随 op 增多而变长）。抽屉共八栏，每栏都有东西：看 19 / 榜 5 / 信 5 / 播 19 / 发 9 / 记 6 / 跑 4 / 账号 9。只看一类：
 
 ```
 bili({ op: "help", drawer: "看" })
@@ -122,7 +131,7 @@ bili({
 - **`reason` 必填**，发完会自动写一条 `note`（查：`bili({op:"note"})`）。`bili_note` 是内部工具名，op 里用 `note`。
 - **发新评论**（不带 `rpid`）：正文默认不需要 @。只有你**想在正文里点某个人**时才自己写 `@名字` —— B 站不会替你加。
 - **回复别人**（带 `rpid`）：正文里**不要手打 @**，B 站会自己加「回复 @某某」。楼中楼再带 `root`（楼层根评论 id）。
-- 其他常用：`comments` 读评论区、`video` 看视频信息、`search` 搜东西、`user` 看用户、`dynamics` 看动态。
+- 其他常用：`comments` 读评论区、`debrief` 一条龙看懂一条视频（概要+字幕+弹幕热区+热评）、`search` 搜东西、`uservideos` 看某人投过什么、`source` 按 id 查源、`thread` 看楼中楼。
 - 查状态：`whoami` 看登录身份；`config` 读设置（含 `autoComment` 开关，决定要不要带 `force`）。
 - 手动 op 全部同步：`reply` 返回 `ok:true` 就是已经发出去了。
 
@@ -215,12 +224,17 @@ test/                 四个测试 + 探针
 
 ## 排错
 
-**先打 `/health`。** 它是唯一一个不需要凭证、不联网、不触发 MCP 的地址，进程活着没有、工具加载了几个，一次就看出来：
+**先打 `/health`。** 它不联网、不触发 MCP，进程活着没有、门面能路由几个 op，一次就看出来：
 
 ```
-curl -s http://127.0.0.1:3081/api/bili-one/health
-# {"ok":true,"status":"ok","plugin":"bili-one","uptimeSec":42,"tools":76,"workspace":""}
+curl -s -H "Authorization: Bearer <宿主 token>" http://127.0.0.1:3081/api/bili-one/health
+# {"ok":true,"status":"ok","plugin":"bili-one","uptimeSec":42,"ops":76,"tools":76,"tools_registered":1,"workspace":""}
 ```
+
+> **裸 curl 会拿到 401，那不是插件坏了。** 插件路由挂在宿主下，DSH 把整条 `/api/*` 一起 gate 在宿主鉴权后面；
+> 不带 token 的请求根本到不了这个 handler。想看数据最省事的办法是打开 DSH 设置页（走已登录会话）。
+>
+> 三个数字别混：`ops: 76` 是门面的 op 数（`tools` 是同值旧字段，留着兼容）；`tools_registered: 1` 才是注册到 DSH 的工具数 —— 模型侧只有 `bili` 一个。
 
 （端口随你的 DSH 走，不一定是 3081；`tools` 是 0 或 `null` 说明工具箱没铺开，往下看。）
 
