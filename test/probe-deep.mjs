@@ -4,9 +4,11 @@
  *   · bili_comments —— 判断值不值得看
  * 跑法：node test/probe-deep.mjs [BV号]
  */
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { McpClient } from '../lib/mcp.mjs'
 
-const HOME = 'C:/Users/72357/.dsh/bili-one'
+const HOME = process.env.BILI_ONE_HOME || join(homedir(), '.dsh', 'bili-one')
 const PY = `${HOME}/.venv/Scripts/python.exe`
 const bvid = process.argv[2] || 'BV17LWq6cE53'
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 给 bili-one 铺 Python 依赖（换清华镜像；venv 已存在则跳过创建）
 set -u
-H="/c/Users/72357/.dsh/bili-one"
+H="${BILI_ONE_HOME:-$HOME/.dsh/bili-one}"
 SRC="/d/Workarea/dsh-bili-one/vendor/bilibili-mcp"
-PY312="/c/Users/72357/AppData/Local/Programs/Python/Python312/python.exe"
+PY312="${PY312:-python}"
 LOG="$H/install.log"
 MIRROR="https://pypi.tuna.tsinghua.edu.cn/simple"
 

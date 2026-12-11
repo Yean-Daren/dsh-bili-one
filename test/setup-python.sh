@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # 给 bili-one 铺 Python 环境（等价于插件里的 bili_setup，但可以脱离 DSH 直接跑）
 set -u
-H="/c/Users/72357/.dsh/bili-one"
+H="${BILI_ONE_HOME:-$HOME/.dsh/bili-one}"
 SRC="/d/Workarea/dsh-bili-one/vendor/bilibili-mcp"
-PY="/c/Users/72357/AppData/Local/Programs/Python/Python312/python.exe"
+PY="${PY:-python}"
 LOG="$H/install.log"
 
 mkdir -p "$H"

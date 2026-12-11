@@ -4,3 +4,11 @@ node_modules/
 *.bak-*
 deps/.venv-asr/
 __pycache__/
+
+# 162MB 二进制不进 git（GitHub 单文件上限 100MB）。npm 发布时仍由 files 字段带上本地文件。
+# clone 后要抽帧：跑 node scripts/link-tools.mjs，或自备 ffmpeg 放 $DSH_HOME/tools/ffmpeg/bin
+tools/ffmpeg/bin/*.exe
+tools/ffmpeg/bin/ffmpeg
+tools/ffmpeg/bin/ffprobe
+tools/yt-dlp/yt-dlp.exe
+tools/yt-dlp/yt-dlp

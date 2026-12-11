@@ -1,8 +1,9 @@
 // 直连 MCP 子进程探活：不经过 DSH，验证 Python 侧能不能起来、工具能不能列、调用能不能通
 import { McpClient } from '../lib/mcp.mjs'
 import { join } from 'node:path'
+import { homedir } from 'node:os'
 
-const HOME = 'C:/Users/72357/.dsh/bili-one'
+const HOME = process.env.BILI_ONE_HOME || join(homedir(), '.dsh', 'bili-one')
 const PY = join(HOME, '.venv/Scripts/python.exe')
 
 const c = new McpClient({ pythonPath: PY, homeDir: HOME })
