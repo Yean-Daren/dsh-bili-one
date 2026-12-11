@@ -46,6 +46,7 @@ import { makeProofDelete } from './lib/proof-delete.mjs' // R-4④（2026-12-11 
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, readdirSync } from 'node:fs'
 import { makeAsrCache } from './lib/asr-cache.mjs'
+import { makeOriginQuota } from './lib/origin-quota.mjs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -363,6 +364,14 @@ function applyInner(ctx, config) {
   const asrCache = makeAsrCache({
     fs: { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, readdirSync },
     dir: join(CRED_BASE, 'cache', 'asr'),
+  })
+  // R-5（2026-12-11 glm）：来源溯源 + 每日配额。judge 放行即记账，超限降级「只看简介」。
+  // 配额 glm 给的是 20/天，个人日常够用但 agent 连刷会误伤，这里抬到 100；
+  // 它是保险丝不是闸门——只挡「无限刷」，不挡正常看完一条视频再换下一条。
+  const originQuota = makeOriginQuota({
+    fs: { mkdirSync, appendFileSync, readFileSync, existsSync, readdirSync },
+    ledgerDir: join(CRED_BASE, 'origin'),
+    quotaPerDay: 100,
   })
   function auditWrite(name, args, out) {
     try {
@@ -1228,7 +1237,7 @@ function applyInner(ctx, config) {
       frames: { type: 'number', description: '抽几帧（默认按设置，8 帧 ≈ 1 张图，最省）' },
       strategy: { type: 'string', description: 'compact（默认）/ skim / standard / full —— 越往后格子越大、越贵' },
     },
-    async execute(args) {
+    async execute(args, exec) {
       refreshCfg()
       const bvid = String(args.bvid ?? '').trim()
       if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) {
@@ -1238,6 +1247,13 @@ function applyInner(ctx, config) {
           return { ok: true, remote: y.data }
         }
         return { ok: false, why: `不是 BV 号：${bvid || '(空)'}` }
+      }
+
+      // R-5：每日「看画面」配额 + 谁让我看的。超限不报错、只降级，并说清还剩多少，
+      // 调用方据此决定要不要先看字幕/简介，而不是把整条流程炸掉。
+      const gate = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind: 'look', source: 'tool' })
+      if (!gate.ok && gate.reason === 'quota') {
+        return { ok: false, bvid, why: gate.note, reason: 'quota', used: gate.used, limit: gate.limit, hint: '先看 bili_info 简介或 bili_subtitle 字幕，明天再细看画面' }
       }
 
       // 零件自检先做一遍，缺什么就直说，别等 yt-dlp 报一串英文
@@ -1368,10 +1384,15 @@ function applyInner(ctx, config) {
       subtitleChars: { type: 'number', description: '字幕截断字数（默认 4000）' },
       frames: { type: 'number', description: '抽几帧画面（默认 0 = 不抽；抽帧最慢最贵，只有真要看画才开）' },
     },
-    async execute(args) {
+    async execute(args, exec) {
       const bvid = String(args?.bvid ?? '').trim()
       if (!bvid) return { ok: false, why: '要给 bvid' }
       refreshCfg()
+      // R-5：精读比抽帧更贵，额度单独一桶（kind=debrief），与 bili_watch 的 look 互不挤占。
+      const gate = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind: 'debrief', source: 'tool' })
+      if (!gate.ok && gate.reason === 'quota') {
+        return { ok: false, bvid, why: gate.note, reason: 'quota', used: gate.used, limit: gate.limit, hint: '明天再精读；今天先用 bili_info / bili_subtitle 看概要' }
+      }
       // 看片预算（从 humanism 吸收）：字数上限与时长上限都从这里来，
       // 参数只能往小里调，越不过设置页定的天花板。
       const capChars = Number(cfg.maxReadTokens) || 600000
