@@ -42,8 +42,10 @@ import { makeErrLog } from './lib/errlog.mjs'
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
+import { makeProofDelete } from './lib/proof-delete.mjs' // R-4④（2026-12-11 glm）：可证删除三笔账
 import { spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, readdirSync } from 'node:fs'
+import { makeAsrCache } from './lib/asr-cache.mjs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -349,6 +351,19 @@ function applyInner(ctx, config) {
      logs/runs.jsonl 只记「调过一次」，记不了「这次写到底落没落地」。
      _auditId 用不可枚举属性挂在结果上，不进模型看到的 JSON，只给核验链路用。 */
   const AUDIT_DIR = join(CRED_BASE, 'audit')
+  // R-4④（2026-12-11 glm）：删除专类三笔账（删前哈希 + 谁让删的 + 删后回读）。
+  // 与上面的 write-audit 分工：write-audit 记全量写操作回读，deletes.jsonl 只记删除这一类。
+  // index.js 用的是具名导入（不是 import fs），这里把需要的六个函数包一个对象喂给它。
+  const proofDelete = makeProofDelete({
+    fs: { mkdirSync, appendFileSync, readFileSync, existsSync, statSync, rmSync },
+    ledgerPath: join(AUDIT_DIR, 'deletes.jsonl'),
+  })
+  // R-4③（2026-12-11 glm）：ASR 转写文本缓存。尾哨兵 #__END__ 保证「中断留下的半截」不算命中，
+  // 命中时直接回 text+segments，省掉一次本地 whisper 转写（几十秒起，长视频更久）。
+  const asrCache = makeAsrCache({
+    fs: { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, readdirSync },
+    dir: join(CRED_BASE, 'cache', 'asr'),
+  })
   function auditWrite(name, args, out) {
     try {
       const ok = out?.ok !== false
@@ -831,7 +846,20 @@ function applyInner(ctx, config) {
       lang: { type: 'string', description: '语言（默认 zh）' },
     },
     async execute(args) {
-      return asrTranscribe(String(args.bvid ?? ''), { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
+      const bvid = String(args.bvid ?? '')
+      // R-4③：先查缓存。命中=已完整转写过（尾哨兵在才算），直接回，不再调 whisper。
+      let cached = null
+      try { cached = asrCache.read(bvid) } catch {}
+      if (cached && cached.hit) {
+        const segs = Array.isArray(cached.meta?.segments) ? cached.meta.segments : []
+        return { ok: true, bvid, source: 'asr-cache', text: cached.text, segments: segs, n: segs.length, cachedAt: cached.meta?.savedAt }
+      }
+      const r = await asrTranscribe(bvid, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
+      // 只有真转成功才落缓存；失败/跳过不落，避免把错误当有效结果缓存起来
+      if (r && r.ok) {
+        try { asrCache.write(bvid, r.text, { source: r.source, segments: r.segments, n: r.n }) } catch {}
+      }
+      return r
     },
   })
 
@@ -1247,6 +1275,15 @@ function applyInner(ctx, config) {
         } else if (wantSkip) {
           cleanup = { mode: 'skipped', why: 'user skip' }
         } else {
+          // R-4④（2026-12-11）：删前先记第一笔账（目标 / 字节数 / 删前 sha256 + 谁让删的，
+          // 这里是 bili_watch 看完即走），删完再记回读确认（到底有没有真删掉）。
+          // 记账失败绝不影响删除本身——账本是旁路，不是闸门。
+          let snap = null
+          try {
+            snap = proofDelete.snapshot({ target: r.video, actor: 'bili_watch', op: `deleteMode=${normalizeDeleteMode(cfg.deleteMode)}` })
+          } catch (e) {
+            log?.(`删除账本·删前记账失败（不影响删除）：${e?.message || e}`)
+          }
           try {
             cleanup = deletePaths(
               [{ path: r.video, name: basename(r.video) }],
@@ -1254,6 +1291,11 @@ function applyInner(ctx, config) {
             )
           } catch (e) {
             log?.(`看片回收失败 ${bvid}：${e?.message || e}（文件保留在 ${r.video}）`)
+          } finally {
+            if (snap) {
+              try { proofDelete.confirm({ target: r.video, removed: cleanup, note: cleanup ? 'deletePaths 返回' : 'deletePaths 抛错' }) }
+              catch (e) { log?.(`删除账本·回读记账失败：${e?.message || e}`) }
+            }
           }
         }
       }
