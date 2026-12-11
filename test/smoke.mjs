@@ -123,7 +123,9 @@ if (!boxTool) {
     ),
   ]
   // 格子数会随施工变化：改了箱子（tool() 增删）就同步改这里 —— 数字写死是为了一眼看出少了/多了
-  if (ops.length !== 76) bad(`op 数量应该是 76，实际 ${ops.length}`)
+  // 加/删 op 时**必须**同步改这里：这是防「某个 op 悄悄掉出注册」的唯一闸门。
+  // 78 = 76（门面瘦身时的基数）+ bili_ai_summary + bili_reply_draft
+  if (ops.length !== 78) bad(`op 数量应该是 78，实际 ${ops.length}`)
   else ok(`op 数量 ${ops.length}（箱子里的格子）`)
   for (const must of [
     'search', 'subtitle', 'watch', 'comments', 'danmaku', 'debrief', 'hot', 'inbox',
