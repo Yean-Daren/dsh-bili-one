@@ -352,7 +352,7 @@ function applyInner(ctx, config) {
     traffic.penalize(code, r.message || r.why || '')
   }
 
-  /** P0-b（大肥鱼 2026-12-11）：六个写 op 幂等。requestId 显式优先，否则 op+参数哈希；
+  /** P0-b（大肥鱼 2026-12-11）：写工具全部走幂等（清单见 lib/write-guard.mjs 的 WRITE_TOOLS，14 个）。requestId 显式优先，否则 op+参数哈希；
    *  24h 内同键命中返回首次结果不重发（idempotentReplay:true）；del 重放标 alreadyGone:true ——
    *  删两次第二次本来就该「没有」，不硬重放成「已删除」。bili_note 不参与（跟随主 op 重放跳过）。 */
   /** 写工具门卫见 lib/write-guard.mjs（WRITE_TOOLS / normWrite 从这里 import） */
