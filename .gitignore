@@ -16,3 +16,6 @@ tools/yt-dlp/yt-dlp
 # 测试产物（不入库）
 test/.tmp/
 test/.history-live-cache.json
+
+# 内部施工记录（规划稿/台账），不属于产品文档；且与工作区同名文件不同物，留着会误导新读者
+_蓝图/
