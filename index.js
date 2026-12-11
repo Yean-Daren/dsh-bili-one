@@ -715,19 +715,37 @@ function applyInner(ctx, config) {
       keyword: { type: 'string', description: '搜索关键词' },
       num: { type: 'number', description: '返回几条（默认 10，最大 50）' },
       order: { type: 'string', description: 'totalrank=综合 / click=播放 / pubdate=最新 / dm=弹幕' },
+      type: { type: 'string', description: 'video=搜视频（默认）/ user=搜UP主。搜 UP 主要 mid，拿到才能接 bili_user_videos' },
     },
     async execute(args) {
       refreshCfg()
       const num = Math.min(50, Math.max(1, Number(args.num) || 10))
       const kw = String(args.keyword ?? '')
+      const isUser = String(args.type ?? 'video').toLowerCase() === 'user'
       // 直连优先（lib/bili.mjs 分层设计兑现）：searchVideos 不传 mcp 即走原生 fetch，
       // 失败再回退 MCP 桥 —— 没装 venv 也能搜视频（施工单 A）
-      const dr = await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), mcp: null, api })
+      const dr = await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), type: isUser ? 'user' : 'video', mcp: null, api })
       let raw = null
       if (dr.ok && (dr.via === 'direct' || dr.via === 'signed')) { // signed 路返回同形状 data.result（2026-12-10 签名迁移）
         // 归一化：search/type 返回 data.result[]，转成 MCP 的 {videos:[...]} 形状
         //（下游 minViews/minAgeDays 门槛过滤与子代理提示词都吃这个形状）
         const items = Array.isArray(dr.data && dr.data.result) ? dr.data.result : []
+        if (isUser) {
+          // 搜人：mid 是唯一能接下去的东西（bili_user_videos / bili_user 都要 uid）。
+          // 2026-12-11 盲测：原来 type 被静默忽略，要 UP 主却返回视频列表，链路直接断。
+          raw = {
+            ok: true,
+            via: 'direct',
+            users: items.map((it) => ({
+              mid: it.mid,
+              uname: String(it.uname || '').replace(/<[^>]+>/g, ''),
+              sign: it.usign ?? it.sign ?? '',
+              fans: it.fans ?? null,
+              videos: it.videos ?? null,
+              level: it.level ?? null,
+            })),
+          }
+        } else {
         raw = {
           ok: true,
           via: 'direct',
@@ -735,11 +753,13 @@ function applyInner(ctx, config) {
             bvid: it.bvid,
             title: String(it.title || '').replace(/<[^>]+>/g, ''),
             author: it.author,
+            mid: it.mid, // UP 主 UID：拿到才能直接接 bili_user_videos，不用再搜一次
             play: it.play,
             pubdate: it.pubdate,
             duration: it.duration,
             tag: it.tag,
           })),
+        }
         }
       }
       if (!raw) {
