@@ -39,6 +39,7 @@ import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
+import { makeRatelimit } from './lib/ratelimit.mjs'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
@@ -202,6 +203,31 @@ function applyInner(ctx, config) {
   const CRED_BASE = paths.dir
   // 错误快照与调用日志：落 <数据目录>/logs。写盘失败不抛、凭证键名自动脱敏（lib/errlog.mjs）
   const errlog = makeErrLog({ dir: join(paths.dir, 'logs') })
+  // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
+  // 状态放在数据目录（不是 logs/），因为它是限流依据，不是日志。
+  const ratelimit = makeRatelimit({ dir: paths.dir })
+  // op → 限流动作。bili_triple 走循环、每次只跑一个 mode，所以按 args.mode 细分：
+  // 点赞 3 秒一次，投币 10 秒一次且一天最多 5 枚 —— 币是真花钱且退不回的，不能和赞共用一个桶。
+  const RL_BY_OP = {
+    bili_reply: 'comment',
+    bili_del_reply: 'del',
+    bili_fav_deal: 'favorite',
+    bili_fav_create: 'fav_create',
+    bili_send_message: 'dm',
+    bili_send_dynamic: 'dynamic',
+    bili_live_send: 'live_danmaku',
+  }
+  function rlOf(name, args) {
+    if (name === 'bili_triple') {
+      const m = String(args?.mode || '')
+      if (m === 'coin') return { action: 'coin', units: Math.max(1, Math.min(2, Number(args?.coinNum) || 1)) }
+      if (m === 'fav') return { action: 'favorite', units: 1 }
+      if (m === 'like') return { action: 'like', units: 1 }
+      return null
+    }
+    const a = RL_BY_OP[name]
+    return a ? { action: a, units: 1 } : null
+  }
   const credName = () => String(cfg.activeAccount || '').trim().replace(/[^\w.-]/g, '')
   const activeCredFile = () => { const n = credName(); return n ? join(CRED_BASE, 'credentials', `${n}.json`) : paths.credential }
   function saveCredBoth(credential) {
@@ -338,6 +364,20 @@ function applyInner(ctx, config) {
     const ready = await mcpReady()
     if (!ready.ok) throw new Error(ready.why)
     if (write) {
+      // 本地限流放在最前面：纯算术，不发请求、不写状态就能拦下，比撞 B 站风控便宜得多。
+      const rl = rlOf(name, args)
+      if (rl) {
+        try {
+          ratelimit.check(rl.action, rl.units)
+        } catch (e) {
+          if (e && typeof e === 'object') {
+            e.biliCode = 'RATE_LIMITED'
+            e.retryable = true
+            e.hint = e.hint ?? `本地限流：等 ${e.retryAfter ?? '?'} 秒。`
+          }
+          throw e
+        }
+      }
       const id = traffic.beforeWrite({
         url: `mcp://${name}`,
         body: args,
@@ -346,6 +386,8 @@ function applyInner(ctx, config) {
       try {
         const r = await mcp.call(name, args)
         traffic.markSent(id)
+        // 只有真生效了才吃额度：B 站业务失败（-412/-101）不算用掉一次。
+        if (rl && r?.ok !== false) ratelimit.record(rl.action, rl.units)
         // B 站业务错（ok:false / code≠0）是**正常 JSON 返回**，mcp.call 不抛错。
         // 风控码要退避、验证码要停手 —— 这里不过一遍，penalize 永远不触发。
         guardBizCode(r)
@@ -376,10 +418,27 @@ function applyInner(ctx, config) {
     if (!LIVE_TOOLS.includes(name)) return { ok: false, why: `未知直播工具：${name}` }
     const { write } = normWrite(name, opts.write, opts.kind)
     if (write) {
+      // 直播弹幕走这条路，绕不到 callRawInner —— 限流要在这里再拦一次。
+      const rl = rlOf(name, args)
+      if (rl) {
+        try {
+          ratelimit.check(rl.action, rl.units)
+        } catch (e) {
+          if (e && typeof e === 'object') {
+            e.biliCode = 'RATE_LIMITED'
+            e.retryable = true
+            e.hint = e.hint ?? `本地限流：等 ${e.retryAfter ?? '?'} 秒。`
+          }
+          throw e
+        }
+      }
       const id = traffic.beforeWrite({ url: `live://${name}`, body: args, kind: 'write' })
       try {
         const r = await liveMcp.call(name, args)
         traffic.markSent(id)
+        // confirm 没给就是 dryRun 预检，没真发，不占额度。
+        const reallySent = r?.ok !== false && (args?.confirm === true || args?.confirm === undefined)
+        if (rl && reallySent) ratelimit.record(rl.action, rl.units)
         guardBizCode(r)
         return taintMark(r)
       } catch (e) {
