@@ -157,7 +157,8 @@ function applyInner(ctx, config) {
   // -------------------------------------------------------------------------
 
   /** 配置快照。每次工具调用前 refresh 一次，改设置立刻生效。 */
-  let cfg = normalize({ ...(config ?? {}) })
+  const bootCfg = normalize({ ...(config ?? {}) })
+  let cfg = bootCfg
 
   /** 调度器健康度（P19b · 底模 dsh-bili-whale scheduler-health：tick/失联/告警分离，纯内存版）。 */
   const health = createSchedulerHealth({
@@ -179,7 +180,10 @@ function applyInner(ctx, config) {
     // 「文件打底 + settings 覆盖 + normalize 验货」，语义不变。
     try {
       const dir = cfg?.dataDir || join(DSH_HOME, 'bili-one')
-      cfg = loadConfig(ctx.settings, join(dir, 'config.json'))
+      const fromDisk = loadConfig(ctx.settings, join(dir, 'config.json'))
+      // 宿主启动时传进来的 config 是最底一层：文件和 settings 都没给 dataDir 时沿用，
+      // 否则 refreshCfg 一跑就把「宿主指定的数据目录」冲成 DSH_HOME 默认值（smoke 传 tmp 却读到 DSH_HOME）。
+      cfg = normalize({ ...fromDisk, dataDir: fromDisk.dataDir || bootCfg.dataDir || '' })
     } catch {
       /* 读失败就用上一份，不许把插件炸掉 */
     }
@@ -1634,6 +1638,7 @@ function applyInner(ctx, config) {
     tool, mcpReady, call,
     harvest: (r, o) => C().harvest(r, o),
     annotate: (items, o) => C().annotate(items, o), // P0-c：重排分数回填池 why 列
+    seenOf: (bvids) => C().seenOf(bvids), // K2：推荐流判重（池里给过的别再原样塞回来）
     cfgGet: () => cfg,
     trimArrays,
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）

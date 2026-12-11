@@ -108,12 +108,22 @@ const boxTool = tools.get('bili')
 if (!boxTool) {
   bad('缺门面工具：bili')
 } else {
-  const opParam = boxTool.parameters?.op ?? boxTool.parameters?.properties?.op ?? {}
   const desc = String(boxTool.description ?? '')
-  const ops = Array.isArray(opParam.enum) && opParam.enum.length
-    ? opParam.enum.map(String)
-    : [...new Set([...desc.matchAll(/([a-z_]+)=/g)].map((m) => m[1]))]
-  if (ops.length !== 47) bad(`op 数量应该是 47，实际 ${ops.length}`)
+  // description 的抽屉清单格式：【抽屉名】op1 | op2 | op3（见 box/registry.mjs buildDescription）
+  const ops = [
+    ...new Set(
+      desc
+        .split('\n')
+        .filter((l) => l.startsWith('【'))
+        .flatMap((l) =>
+          l.replace(/^【[^】]*】/, '').replace(/（[^）]*）\s*$/, '').split('|'),
+        )
+        .map((s) => s.trim())
+        .filter((s) => /^[a-z][a-z0-9_]*$/.test(s)),
+    ),
+  ]
+  // 格子数会随施工变化：改了箱子（tool() 增删）就同步改这里 —— 数字写死是为了一眼看出少了/多了
+  if (ops.length !== 76) bad(`op 数量应该是 76，实际 ${ops.length}`)
   else ok(`op 数量 ${ops.length}（箱子里的格子）`)
   for (const must of [
     'search', 'subtitle', 'watch', 'comments', 'danmaku', 'debrief', 'hot', 'inbox',
@@ -159,11 +169,12 @@ const qt = await run('quota')
 if (qt && qt.ok !== true) bad("op 'quota' 应该 ok:true（纯本地）")
 if (qt && !qt.hint) bad("op 'quota' 没给 hint")
 
-// zones / rank 要走 Python MCP；smoke 里 MCP 没铺 → 直接回 ok:false，不发任何请求
+// zones / rank 要连 Python MCP：没铺 → ok:false 且不发请求；铺好了 → ok:true。
+// smoke 不预设环境，只要求两种都是合法布尔（真值随机器而变，写死一边就会假红）。
 const zones = await run('zones')
-if (zones && zones.ok !== false) bad("op 'zones' 在没铺 MCP 时应该 ok:false")
+if (zones && typeof zones.ok !== 'boolean') bad("op 'zones' 该返回 ok:布尔")
 const rank = await run('rank')
-if (rank && rank.ok !== false) bad("op 'rank' 在没铺 MCP 时应该 ok:false")
+if (rank && typeof rank.ok !== 'boolean') bad("op 'rank' 该返回 ok:布尔")
 
 // smoke 不碰写接口：config 写模式 / triple / reply / send_dynamic 一律不跑
 
