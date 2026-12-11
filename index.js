@@ -57,6 +57,8 @@ import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
 import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
 import { record as recordCredibility, verdictOf, get as getCredibility } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
+import { saveDraft, getDraft, listDrafts, decideDraft } from './lib/reply-draft.mjs' // 矩阵 §5.2 P2（whale）：待审回复队列
+const DRAFT_FILE = () => join(paths.dir, 'reply-drafts.json')
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { migrateLegacyCache } from './lib/cache-migrate.mjs'
@@ -2044,12 +2046,22 @@ function applyInner(ctx, config) {
       personaCandidateId: { type: 'string', description: '可选：挑一条互动人格候选来发（id 来自 bili_candidates 的候选列表）；不传就不走人格' },
       personaSentence: { type: 'string', description: '可选：配合 personaCandidateId，这条候选要说的那句话（不传则用 reason）' },
       evidence: { type: 'string', description: '可选：正文里有主观判断（我觉得/好看/离谱/必看…）时必填——从这条视频的标题/简介里逐字抄的一段（≥6 字），一个字都不能改。没证据就别下判断' },
+      dryRun: { type: 'boolean', description: '可选：只把这条存成待审草稿，**一个字都不发出去**（不碰 B 站）。返回 draftId；确认后再带 draftId 调一次才真发。楼中楼也可以先存草稿' },
+      draftId: { type: 'string', description: '可选：从草稿取正文发送（id 来自上一次 dryRun:true 或 bili_reply_draft）。传了它就以草稿内容为准，入参 bvid/text 被忽略' },
     },
     async execute(args) {
 
       const _g = requireReason('bili_reply', args); if (_g) return _g
       const _reason = String(args.reason || '').trim()
       refreshCfg()
+      // 待审回复队列（whale）：带 draftId 就先把草稿盖到入参上 —— 发出去的必须就是审过的那份
+      if (args.draftId) {
+        const _d = getDraft(DRAFT_FILE(), String(args.draftId))
+        if (!_d) return { ok: false, code: 'DRAFT_NOT_FOUND', why: `草稿 ${args.draftId} 不存在或已过期`, hint: '用 bili_reply_draft action:"list" 看还有哪些草稿' }
+        if (_d.status !== 'pending') return { ok: false, code: 'DRAFT_NOT_PENDING', why: `草稿 ${args.draftId} 的状态是 ${_d.status}，不能再发`, hint: '只有 pending 的草稿能发；sent/dropped 已经定案了' }
+        Object.assign(args, { bvid: _d.bvid, text: _d.text, rpid: _d.rpid || 0, root: _d.root || 0 })
+        if (!args.evidence && _d.evidence) args.evidence = _d.evidence
+      }
       const isNew = !Number(args.rpid)
       // R23-4 拍 C（大肥鱼 2026-12-10）：闸去掉 isNew 条件——楼中楼回复此前完全绕闸
       // （autoComment 默认 false 时新评论被拦、回复裸奔），现在统一管「自动评论（含回复）」。
@@ -2107,6 +2119,30 @@ function applyInner(ctx, config) {
         if (!_chk.ok) return { ok: false, code: _chk.code, why: _chk.why, hint: _chk.hint, mood: _mood }
         _evHit = _chk.evidence
       }
+      // 待审回复队列（whale）：dryRun 只存不发 —— 存下来的就是清洗过、证据也核过的最终正文
+      if (args.dryRun) {
+        const _sv = saveDraft(DRAFT_FILE(), {
+          bvid: p.bvid,
+          text: p.text,
+          rpid: Number(args.rpid) || 0,
+          root: Number(args.root) || 0,
+          evidence: args.evidence || '',
+          reason: _reason,
+          evidenceChecked: _mood.length ? { mood: _mood, ok: !!_evHit, evidence: _evHit || '' } : null,
+          personaCandidateId: args.personaCandidateId || null,
+        })
+        if (!_sv.ok) return { ok: false, code: 'DRAFT_SAVE_FAILED', why: `草稿存不下来：${_sv.why}`, hint: '检查数据目录是否可写' }
+        return {
+          ok: true,
+          dryRun: true,
+          draftId: _sv.id,
+          bvid: p.bvid,
+          text: p.text,
+          ...(_evHit ? { evidence: _evHit } : {}),
+          why: `这条**没有发出去**，只存成待审草稿 ${_sv.id}。`,
+          hint: `确认无误 → bili_reply 带 draftId:"${_sv.id}" 发出；不想要了 → bili_reply_draft action:"drop" draftId:"${_sv.id}"（弃掉也留痕）`,
+        }
+      }
       if (!isNew) {
         p.rpid = Number(args.rpid)
         if (Number(args.root)) p.root = Number(args.root)
@@ -2129,7 +2165,48 @@ function applyInner(ctx, config) {
           if (!_v.ok) return { ok: false, blocked: true, why: `write-verify-failed：MCP 报成功但评论区回读 ${_v.tries} 次未见这条（${_v.why}）`, detail: r }
         } catch (e) { try { r.verify = { ok: false, found: false, tries: 0, why: String(e?.message || e) } } catch { /* 核验挂了不能反过来吃掉原结果 */ } }
       }
+      // 待审回复队列（whale）：从草稿发出去并成功了，草稿定案为 sent（不删，留着当初审的那份）
+      if (r?.ok && args.draftId) {
+        try { decideDraft(DRAFT_FILE(), String(args.draftId), 'sent', { rpid: Number(r?.data?.rpid ?? r?.rpid) || 0 }) } catch { /* 定案失败不影响已发出的评论 */ }
+        if (r && typeof r === 'object') r.draftId = String(args.draftId)
+      }
       return r
+    },
+  })
+
+  tool({
+    name: 'bili_reply_draft',
+    description:
+      '管理待审评论草稿（只在本机，不碰 B 站）。'
+      + 'action:"list" 看还没发的；"show" 看某一条全文；"drop" 弃掉并留痕（弃了也能查到当初为什么不发）。'
+      + '草稿从 bili_reply 带 dryRun:true 产生。',
+    parameters: {
+      action: { type: 'string', enum: ['list', 'show', 'drop'], description: 'list=列草稿（默认 pending）；show=看单条；drop=弃掉' },
+      draftId: { type: 'string', description: 'show / drop 时必填' },
+      status: { type: 'string', enum: ['pending', 'sent', 'dropped', 'all'], description: 'list 时筛状态，默认 pending' },
+      limit: { type: 'number', description: 'list 最多几条，默认 20' },
+      reason: { type: 'string', description: 'drop 时可选：为什么弃（会记进草稿，以后回看得到）' },
+    },
+    async execute(args) {
+      const act = String(args.action || 'list')
+      if (act === 'list') {
+        const st = String(args.status || 'pending')
+        const items = listDrafts(DRAFT_FILE(), { status: st === 'all' ? undefined : st, limit: Number(args.limit) || 20 })
+        return { ok: true, action: 'list', status: st, count: items.length, drafts: items }
+      }
+      if (!args.draftId) return { ok: false, code: 'DRAFT_ID_REQUIRED', why: `${act} 需要 draftId`, hint: '先 bili_reply_draft action:"list" 看有哪些' }
+      const id = String(args.draftId)
+      if (act === 'show') {
+        const d = getDraft(DRAFT_FILE(), id)
+        if (!d) return { ok: false, code: 'DRAFT_NOT_FOUND', why: `草稿 ${id} 不存在` }
+        return { ok: true, action: 'show', draft: d }
+      }
+      if (act === 'drop') {
+        const r = decideDraft(DRAFT_FILE(), id, 'dropped', { dropReason: String(args.reason || '').trim() || '调用方弃掉' })
+        if (!r.ok) return { ok: false, code: 'DRAFT_DROP_FAILED', why: r.why }
+        return { ok: true, action: 'drop', draftId: id, why: '已弃掉（留痕：能查到当初为什么不发）' }
+      }
+      return { ok: false, code: 'BAD_ACTION', why: `不认识的 action：${act}`, hint: '只有 list / show / drop' }
     },
   })
 
