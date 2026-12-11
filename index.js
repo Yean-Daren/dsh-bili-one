@@ -49,6 +49,7 @@ import { fileURLToPath } from 'node:url'
 import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
+import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
@@ -1800,7 +1801,17 @@ function applyInner(ctx, config) {
         } catch { personaPick = { picked: false, why: '人格选择异常' } }
       }
       const p = { bvid: String(args.bvid ?? ''), text: String(args.text ?? '') }
-      p.text = tidyEmotes(p.text) /* P12 刀3 接线（审核 2026-12-05）：表情码全剥最保守，emote.mjs 头注释同款裁决 */
+      // X1（2026-12-11 纠正「做反了」）：先看本地表情缓存（不发请求），没有再按 TTL 拉一次面板；
+      // 拿到真实名册就白名单放行，拿不到（未登录/离线/接口变了）退回全剥 —— 安全侧不倒退。
+      let _emotes = null
+      try { _emotes = cachedEmoteNames(join(paths.dir, 'emote-cache.json')) } catch { _emotes = null }
+      if (!_emotes) {
+        try {
+          const _er = await emoteNames({ cred: readCred(), cacheFile: join(paths.dir, 'emote-cache.json') })
+          _emotes = _er?.names || null
+        } catch { _emotes = null }
+      }
+      p.text = tidyEmotes(p.text, _emotes ? { allowed: _emotes } : {})
       if (!isNew) {
         p.rpid = Number(args.rpid)
         if (Number(args.root)) p.root = Number(args.root)
