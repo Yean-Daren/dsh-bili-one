@@ -74,6 +74,7 @@ import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audi
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
+import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from './lib/deadline.mjs' // 矩阵:413（2026-12-11）：命令级时限 + 三类卡法判定
 import { createHumanity } from './lib/humanity.mjs'
 import { linkPersonality } from './lib/personality.mjs' // 施工单 B-3：手账写入后把人格参考挂进指令文件
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
@@ -125,6 +126,12 @@ function recordActivateError(where, e) {
     console.error(`[bili-one] ${where} 失败：`, e)
   } catch {}
 }
+
+// 进程级心跳：deadline 要靠它区分「事件循环卡」和「整机冻结」。
+// 只在模块加载时起一次，unref 过，不拖住进程退出。
+const deadlineWd = makeWatchdog()
+// 此刻有几个调用在飞（超时那一刻看这个数：有请求陪着停=主线程堵，没有=外面冻的）
+let inFlightCalls = 0
 
 export function apply(ctx, config = {}) {
   try {
@@ -441,6 +448,20 @@ function applyInner(ctx, config) {
     }
   }
 
+  /**
+   * 所有出站调用都从这里走：套 deadline，同时维护「在飞计数」。
+   * 超时**不取消**底层请求（stdio 桥没有 abort 通道），只是不再等它 ——
+   * 写操作超时后「发没发出去」仍是不确定的，走外层 traffic.markUncertain，不许自动重发。
+   */
+  async function timed(fn, op, ms) {
+    inFlightCalls += 1
+    try {
+      return await withDeadline(fn, { ms, op, watchdog: deadlineWd, inFlight: () => inFlightCalls })
+    } finally {
+      inFlightCalls -= 1
+    }
+  }
+
   /** 真正干活的那层：写操作前面挂闸门 */
   async function callRawInner(name, args = {}, opts = {}) {
     const { write, kind } = normWrite(name, opts.write, opts.kind)
@@ -467,7 +488,7 @@ function applyInner(ctx, config) {
         kind,
       })
       try {
-        const r = await mcp.call(name, args)
+        const r = await timed(() => mcp.call(name, args), name, opts.deadlineMs ?? DEFAULT_WRITE_MS)
         traffic.markSent(id)
         // 只有真生效了才吃额度：B 站业务失败（-412/-101）不算用掉一次。
         if (rl && r?.ok !== false) ratelimit.record(rl.action, rl.units)
@@ -488,7 +509,7 @@ function applyInner(ctx, config) {
         throw e
       }
     }
-    return taintMark(await mcp.call(name, args))
+    return taintMark(await timed(() => mcp.call(name, args), name, opts.deadlineMs ?? DEFAULT_READ_MS))
   }
 
   // R-19：直播 MCP（vendor/bili-live/live_mcp.py，16 工具）。
@@ -517,7 +538,7 @@ function applyInner(ctx, config) {
       }
       const id = traffic.beforeWrite({ url: `live://${name}`, body: args, kind: 'write' })
       try {
-        const r = await liveMcp.call(name, args)
+        const r = await timed(() => liveMcp.call(name, args), name, opts.deadlineMs ?? DEFAULT_WRITE_MS)
         traffic.markSent(id)
         // confirm 没给就是 dryRun 预检，没真发，不占额度。
         const reallySent = r?.ok !== false && (args?.confirm === true || args?.confirm === undefined)
@@ -530,7 +551,7 @@ function applyInner(ctx, config) {
         throw e
       }
     }
-    return taintMark(await liveMcp.call(name, args))
+    return taintMark(await timed(() => liveMcp.call(name, args), name, opts.deadlineMs ?? DEFAULT_READ_MS))
   }
 
   // -------------------------------------------------------------------------
@@ -544,6 +565,8 @@ function applyInner(ctx, config) {
   const box = createBox({
     log,
     safe,
+    // 资源护栏要读用户的 limits 覆盖（矩阵:165）。cfg 会热重载，所以给取值函数而不是快照。
+    cfgGet: () => cfg,
     // 限速拦截要保留 blocked 语义，别跟普通报错混在一起
     mapError: (e, op) =>
       e instanceof TrafficError ? { ok: false, op, blocked: true, why: e.message } : null,

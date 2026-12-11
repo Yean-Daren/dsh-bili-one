@@ -20,11 +20,12 @@
 import { GROUPS, FALLBACK_GROUP, groupOf, briefOf, needsOf } from './groups.mjs'
 import { trimForModel } from '../lib/trim.mjs'
 import { resolve as resolveBvid } from '../lib/bvid.mjs'
+import { clampArgs } from '../lib/limits.mjs' // 矩阵:165（2026-12-11 glm 写、大肥鱼接线）：资源护栏
 
 /** 门面工具名。改这里就够了，全项目只有这一个名字。 */
 export const BOX_NAME = 'bili'
 
-export function createBox({ log = () => {}, safe = (v) => v, mapError = null, trim = null } = {}) {
+export function createBox({ log = () => {}, safe = (v) => v, mapError = null, trim = null, cfgGet = () => null } = {}) {
   /** op → { op, name, description, parameters, execute, source } */
   const OPS = new Map()
 
@@ -326,8 +327,17 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
             }
           }
         }
+        // 资源护栏（矩阵:165）：N 参数在入口统一压回上限，别让一次调用拼出超预算的账单。
+        // 超限**不报错**——数字超预算不是调用错误，是预算被压回；压回清单挂在返回的 clamped 上，
+        // 让调用方知道自己要的量没给够。表未命中就原样放行（见 lib/limits.mjs 头注释）。
+        const gated = clampArgs(op, payload, cfgGet?.())
+        const clamped = gated.clamped
+        if (clamped.length) Object.assign(payload, gated.args)
         try {
-          return shrink(safe(await spec.execute(payload, exec)), op)
+          const out = await spec.execute(payload, exec)
+          // 压回过的要让调用方看见，否则他以为拿全了
+          if (clamped.length && out && typeof out === 'object' && !Array.isArray(out)) out.clamped = clamped
+          return shrink(safe(out), op)
         } catch (e) {
           // mapError 让宿主侧保留自己的语义（比如限速拦截要带 blocked 标记）
           const mapped = typeof mapError === 'function' ? mapError(e, op) : null
