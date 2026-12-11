@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pickEvenly, pickCuts, parseSceneCuts, resolveFfmpeg } from '../lib/scdet.mjs'
@@ -88,7 +88,15 @@ test('parseSceneCuts：从 showinfo 文本里抠 pts_time', () => {
     '[Parsed_showinfo_2 @ 0000a] n:   1 pts:  15360 pts_time:1.5 duration:512',
     '[Parsed_showinfo_2 @ 0000a] n:   2 pts:  30720 pts_time:3 duration:512',
   ].join('\n')
-  assert.deepEqual(parseSceneCuts(log, { duration: 10 }), [0, 1.5, 3])
+  // 0 秒那一刀是开场黑场结束，被 skipBefore（默认 0.5s）滤掉
+  assert.deepEqual(parseSceneCuts(log, { duration: 10 }), [1.5, 3])
+  assert.deepEqual(parseSceneCuts(log, { duration: 10, skipBefore: 0 }), [0, 1.5, 3])
+})
+
+test('parseSceneCuts：skipBefore 滤掉开场台标切换，避免 0.04 秒的退化格', () => {
+    const log = ['pts_time:0.04 x', 'pts_time:2.5 x', ''].join(String.fromCharCode(10))
+  assert.deepEqual(parseSceneCuts(log, { duration: 10 }), [2.5])
+  assert.deepEqual(parseSceneCuts(log, { duration: 10, skipBefore: 0.01 }), [0.04, 2.5])
 })
 
 test('parseSceneCuts：minGap 去掉过密的抖点', () => {
@@ -111,9 +119,12 @@ test('parseSceneCuts：返回结果升序', () => {
   assert.deepEqual(parseSceneCuts(log, { duration: 10, minGap: 0 }), [2, 4, 7])
 })
 
-test('resolveFfmpeg：没有存在的候选时返回 null', () => {
-  assert.equal(resolveFfmpeg(['/nope/ffmpeg', '', null]), null)
-  assert.equal(resolveFfmpeg(), null)
+test('resolveFfmpeg：假候选不会原样返回，没货时给 null 或真实存在的路径', () => {
+  // 2026-12-12 起 resolveFfmpeg 自带自动探测（包内 tools → $DSH_HOME/tools → PATH），
+  // 所以本机有 ffmpeg 时不该再是 null —— 但绝不能把 '/nope/ffmpeg' 这种假路径当结果。
+  for (const got of [resolveFfmpeg(['/nope/ffmpeg', '', null]), resolveFfmpeg()]) {
+    assert.ok(got === null || existsSync(got), `返回了一个不存在的路径: ${got}`)
+  }
 })
 
 test('接线：lib/watch.mjs 真的引了 scdet 并在缺分镜包时兜底', () => {

@@ -73,6 +73,7 @@ import { aiSummary } from './lib/ai-summary.mjs' // P2（2026-12-11）：官方 
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
 import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { planWindow, DEFAULT_WINDOW_SEC } from './lib/watch-window.mjs' // §5.2 P2：长视频窗口裁剪
+import { summarize as alignDanmaku } from './lib/danmaku-align.mjs' // §5.2 P2：弹幕归到被反应的那个镜头 + 密度条
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
@@ -1797,16 +1798,43 @@ function applyInner(ctx, config) {
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
       num: { type: 'number', description: '取多少条（默认 100，上限 500）' },
+      cuts: {
+        type: 'array',
+        description:
+          '可选：镜头切点（秒数组，bili_watch 返回的 cuts 可以直接喂进来）。给了就按「被反应的那个镜头」归位，并回密度条',
+      },
+      align: { type: 'boolean', description: '没有切点也想看分布：true 时按 10 秒一格均匀分格出密度条' },
+      delay: { type: 'number', description: '反应延迟秒数（默认 1.8）：人看到画面到弹幕发出大概这么久，弹幕要往前挪' },
     },
     async execute(args) {
       const bvid = String(args.bvid ?? '')
       const num = Math.min(500, Number(args.num) || 100)
       const ready = await mcpReady()
-      if (!ready.ok) return danmakuDirect(bvid, num, ready.why)
-      const r = await call('bili_danmaku', { bvid, num })
-      if (r && !r.error && !r.message) return r
-      // MCP 通了但回空/报错 → 再试直连（m11490）
-      return danmakuDirect(bvid, num, String(r?.error ?? r?.message ?? 'mcp 空返回'))
+      const raw = !ready.ok
+        ? await danmakuDirect(bvid, num, ready.why)
+        : await (async () => {
+            const r = await call('bili_danmaku', { bvid, num })
+            if (r && !r.error && !r.message) return r
+            // MCP 通了但回空/报错 → 再试直连（m11490）
+            return danmakuDirect(bvid, num, String(r?.error ?? r?.message ?? 'mcp 空返回'))
+          })()
+      const cuts = Array.isArray(args.cuts) ? args.cuts : null
+      if (!cuts && args.align !== true) return raw
+      const items = raw?.danmaku ?? raw?.items ?? null
+      if (!Array.isArray(items) || !items.length) return raw
+      const aligned = alignDanmaku(items, cuts ?? [], {
+        delaySec: Number(args.delay) || undefined,
+        duration: Number(raw?.duration) || null,
+        width: 20,
+        top: 3,
+      })
+      // 密度条旁边给峰位时间窗，省得再去数字符
+      aligned.barsAt = aligned.peaks.map((p) => `${p.at} ×${p.count}`).join('  ')
+      return {
+        ...raw,
+        aligned,
+        note: `密度条一字符一格（${aligned.grid}），弹幕已按 ${aligned.delaySec}s 反应延迟前移归镜头`,
+      }
     },
   })
 
