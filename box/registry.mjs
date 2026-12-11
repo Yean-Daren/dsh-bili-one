@@ -18,13 +18,45 @@
  * ============================================================================
  */
 import { GROUPS, FALLBACK_GROUP, groupOf, briefOf, needsOf } from './groups.mjs'
+import { trimForModel } from '../lib/trim.mjs'
 
 /** 门面工具名。改这里就够了，全项目只有这一个名字。 */
 export const BOX_NAME = 'bili'
 
-export function createBox({ log = () => {}, safe = (v) => v, mapError = null } = {}) {
+export function createBox({ log = () => {}, safe = (v) => v, mapError = null, trim = null } = {}) {
   /** op → { op, name, description, parameters, execute, source } */
   const OPS = new Map()
+
+  /**
+   * 返回给模型前收窄（trim 由宿主注入，缺省 null = 不收窄）。
+   * 作用在「序列化之后的整体长度」上：单个 op 回 4 万字时，模型吃满一次就废一轮。
+   * JSON 整体落盘不回半截，普通文本回开头 + 尾行路径 —— 规则见 lib/trim.mjs。
+   * 任何异常都放行原值：收窄是优化，不能成为新的失败点。
+   */
+  function shrink(result, op) {
+    if (!trim || !trim.dir) return result
+    let json
+    try {
+      json = JSON.stringify(result)
+    } catch {
+      return result // 循环引用等：交给宿主自己去处理
+    }
+    if (!json || json.length <= trim.cap) return result
+    try {
+      const r = trimForModel(json, { cap: trim.cap, head: trim.head, dir: trim.dir, tag: op, jsonMode: true })
+      if (!r.trimmed) return result
+      return {
+        ok: result?.ok !== false,
+        op,
+        '被收窄': true,
+        '原文长度': r.originalLength,
+        ...(r.file ? { '全文已存': r.file } : {}),
+        '说明': r.text,
+      }
+    } catch {
+      return result
+    }
+  }
 
   const strip = (n) => String(n ?? '').trim().replace(/^bili[_-]/, '')
 
@@ -277,7 +309,7 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null } =
         // 只把参数原样递进去，不做改写 —— 各格子的 execute 自己知道要什么
         const { op: _drop, ...payload } = args ?? {}
         try {
-          return safe(await spec.execute(payload, exec))
+          return shrink(safe(await spec.execute(payload, exec)), op)
         } catch (e) {
           // mapError 让宿主侧保留自己的语义（比如限速拦截要带 blocked 标记）
           const mapped = typeof mapError === 'function' ? mapError(e, op) : null

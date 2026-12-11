@@ -464,6 +464,9 @@ function applyInner(ctx, config) {
     // 限速拦截要保留 blocked 语义，别跟普通报错混在一起
     mapError: (e, op) =>
       e instanceof TrafficError ? { ok: false, op, blocked: true, why: e.message } : null,
+    // 单个格子回几万字时整轮上下文就废了。超 cap 的走 lib/trim.mjs：
+    // JSON 整体落盘只回一句「存哪了」，普通文本回开头 + 尾行路径。
+    trim: { dir: join(paths.dir, 'out'), cap: 6000, head: 2000 },
   })
 
   /** 原来的注册口，现在改成「往箱子里放一格」 */
