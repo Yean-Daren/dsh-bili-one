@@ -57,7 +57,8 @@ import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
 import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
 import { record as recordCredibility, verdictOf, get as getCredibility } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
-import { saveDraft, getDraft, listDrafts, decideDraft } from './lib/reply-draft.mjs' // 矩阵 §5.2 P2（whale）：待审回复队列
+import { saveDraft, getDraft, listDrafts, decideDraft } from './lib/reply-draft.mjs'
+import { buildAxes, renderAxes } from './lib/opinion-axes.mjs' // 矩阵 §5.2 P2（whale）：待审回复队列
 const DRAFT_FILE = () => join(paths.dir, 'reply-drafts.json')
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
@@ -1448,11 +1449,25 @@ function applyInner(ctx, config) {
     description: '取一个视频的热门评论（含点赞/回复数）。刷一轮时顺手翻一眼，看值不值得占用使用者一次注意力。',
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
-      num: { type: 'number', description: '取几条（默认 30）' },
+      num: { type: 'number', description: '取几条（默认 30，最多 100；直连路每页 20 条最多翻 5 页）' },
+      axes: { type: 'boolean', description: 'true = 额外给分歧轴（谁在哪个问题上站哪边、原话是哪句），比看 30 条便宜' },
+      axesTop: { type: 'number', description: '分歧轴留几根（默认 5，最多 8）' },
     },
     async execute(args) {
       const bvid = String(args.bvid ?? '')
-      const num = Math.min(50, Number(args.num) || 30)
+      const num = Math.min(100, Number(args.num) || 30)
+      const wantAxes = args.axes === true
+      const axesTop = Math.min(8, Number(args.axesTop) || 5)
+      // 分歧轴挂在三条返回路径上（MCP 直返 / MCP 空回 / 直连兜底），统一走这里收口
+      const withAxes = (data) => {
+        if (!wantAxes || !data) return data
+        const list = data.comments ?? data.replies ?? data.data?.comments ?? data.data?.replies ?? data.list ?? (Array.isArray(data) ? data : null)
+        if (!Array.isArray(list) || !list.length) return data
+        try {
+          const a = buildAxes(list, { topN: axesTop })
+          return { ...data, axes: a.axes, curator: a.curator, axesText: renderAxes(a, { maxAxes: axesTop }) }
+        } catch { return data }
+      }
       const ready = await mcpReady()
       if (!ready.ok) {
         // 多路（m11490）：MCP 挂 → 直连（view 拿 aid，reply 拿评论）。不需要 venv。
@@ -1461,17 +1476,18 @@ function applyInner(ctx, config) {
           return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api 拿不到 aid（${vi.why ?? 'view 无 aid'}）` }
         }
         const cr = await commentsDirect(bvid, readCred(), { ps: num })
-        return cr.ok ? { ...cr.data, via: 'api' } : { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api=${cr.why}` }
+        return cr.ok ? withAxes({ ...cr.data, via: 'api' }) : { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到：mcp=${ready.why}；api=${cr.why}` }
       }
       // 2026-12-09 大肥鱼审出（m09708）：call() isError 会 throw，不接住则 MCP 业务错时直连兜底走不到。
       let r = null
-      try { r = await call('bili_comments', { bvid, num }) } catch (e) { r = { error: String(e?.message ?? e) } }
+      // MCP 那个工具自己的上限是 50 —— 想拿更多得走直连（reply/main 能翻到 100）
+      try { r = await call('bili_comments', { bvid, num: Math.min(50, num) }) } catch (e) { r = { error: String(e?.message ?? e) } }
       // MCP 通了但回空/报错（含 throw 落形），再试一次直连（B 站评论接口偶发只对某条路返回）。
-      if (r && !r.error && !r.message) return r
+      if (r && !r.error && !r.message) return withAxes(r)
       const vi = await reader.video(bvid, readCred())
       if (vi.ok && vi.data?.aid) {
         const cr = await commentsDirect(bvid, readCred(), { ps: num })
-        if (cr.ok) return { ...cr.data, via: 'api', fellBackFrom: String(r?.error ?? r?.message ?? 'mcp 空返回') }
+        if (cr.ok) return withAxes({ ...cr.data, via: 'api', fellBackFrom: String(r?.error ?? r?.message ?? 'mcp 空返回') })
       }
       return r
     },
