@@ -576,7 +576,18 @@ function applyInner(ctx, config) {
   })
 
   /** 原来的注册口，现在改成「往箱子里放一格」 */
-  const tool = (spec) => box.add(spec)
+  const tool = (spec) => {
+    // 写工具统一把 requestId 暴露进 spec。幂等键本来就在 call() 里读 args.requestId，
+    // 但没有任何 spec 声明它 → 模型一传就被 registry 当成「这个动作不收的参数」拒掉（BAD_PARAM）。
+    // 在这一处注，14 个写工具与以后新加的写工具一起生效。
+    if (spec?.parameters && WRITE_TOOLS.has(spec.name) && !spec.parameters.requestId) {
+      spec.parameters.requestId = {
+        type: 'string',
+        description: '幂等键。同一字符串 24 小时内重复调用只执行第一次并回放首次结果；重试时保持原样别改。不传则按参数哈希自动生成',
+      }
+    }
+    return box.add(spec)
+  }
 
   /** 宿主只吃无损 JSON：函数 / 类实例 / 循环引用一律炸（2026-10-14 真撞过） */
   function safe(v) {
@@ -1719,6 +1730,7 @@ function applyInner(ctx, config) {
     description: '看某个人投过什么稿。不传 uid 就是自己。想追一个 UP 主最近在做什么时用。',
     parameters: {
       uid: { type: 'number', description: 'UP 主的 uid；不填 = 自己' },
+      mid: { type: 'number', description: 'uid 的别名（老习惯这么叫也行，两个都传以 uid 为准）' },
       page: { type: 'number', description: '第几页（默认 1）' },
       size: { type: 'number', description: '每页几条（默认 30）' },
       order: { type: 'string', description: 'pubdate=最新 / click=播放 / stow=收藏' },
@@ -1730,11 +1742,17 @@ function applyInner(ctx, config) {
       if (!ready.ok) {
         const mid = String(args.uid ?? args.mid ?? '').trim()
         if (!mid) return { ok: false, why: ready.why + '（且缺 mid，无法直连兜底）' }
-        const r = await reader.userVideos(mid, { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 30) }, readCred())
+        const r = await reader.userVideos(mid, {
+          pn: Math.max(1, Number(args.page) || 1),
+          ps: Math.min(50, Number(args.size) || 30),
+          order: args.order ? String(args.order) : undefined,
+          keyword: args.keyword ? String(args.keyword) : undefined,
+        }, readCred())
         return r.ok ? { ok: true, via: 'direct', ...r.data } : { ok: false, why: ready.why + '；直连兜底也失败：' + r.why }
       }
       const p = { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 30) }
-      if (Number(args.uid)) p.uid = Number(args.uid)
+      const _mid = Number(args.uid ?? args.mid) // mid 是 uid 的老叫法，两条路都认
+      if (_mid) p.uid = _mid
       if (args.order) p.order = String(args.order)
       if (args.keyword) p.keyword = String(args.keyword)
       return call('bili_user_videos', p)
@@ -2057,6 +2075,7 @@ function applyInner(ctx, config) {
       bvid: { type: 'string', description: 'BV号' },
       rpid: { type: 'number', description: '要撤回的评论 id（必须是自己的）' },
       reason: { type: 'string', description: '为什么撤回（写进日记，方便事后复盘）' },
+      requestId: { type: 'string', description: '幂等键。重试时保持原样，24 小时内同一串只删一次；不传则按参数哈希自动生成' },
     },
     async execute(args, exec) {
       const ready = await mcpReady()
@@ -2163,6 +2182,7 @@ function applyInner(ctx, config) {
       bvid: { type: 'string', description: 'BV号' },
       folder: { type: 'number', description: '收藏夹 ID（favlists 能查到）；不填 = 默认收藏夹' },
       remove: { type: 'boolean', description: '传 true 就是从该收藏夹移出' },
+      requestId: { type: 'string', description: '幂等键。重试时保持原样，24 小时内同一串只收一次；不传则按参数哈希自动生成' },
     },
     async execute(args) {
 
@@ -3348,7 +3368,7 @@ async function coverFor(req, res, bv, u) {
   }
 
 
-// ══════ §9 门面挂出：box.toolSpec() → 一只 bili 工具 47 格（参数平铺 property map，勿包 JSON-Schema 外壳） ══════
+// ══════ §9 门面挂出：box.toolSpec() → 一只 bili 工具（参数平铺 property map，勿包 JSON-Schema 外壳；参数个数实测 100，见 scripts/measure-face.mjs） ══════
   // -------------------------------------------------------------------------
   // 4.5 把箱子挂出去：一个工具，N 格
   //   注意必须在所有 tool() 调用之后 —— 说明书是照箱子里的现状生成的，

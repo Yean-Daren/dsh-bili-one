@@ -119,7 +119,7 @@ bili({ op: "help", drawer: "看" })
 
 几条最常被问的，直接给答案：
 - **看热榜** → `hot`；**看推荐流** → `recommend`；**看分区排行** → `rank`（要 `zone` 和 `type`）
-- **看某个 UP 主投过什么** → `uservideos`，参数是 **`mid`**（数字 UID，不是名字）
+- **看某个 UP 主投过什么** → `uservideos`，参数是 **`uid`**（数字 UID，不是名字；写成 `mid` 也认，同一个东西）
 - **手上有 BV、想知道是谁的** → `debrief` 或 `source` 的返回里有 `owner.mid`，拿它去喂 `uservideos`
 - **一条视频全部的** → `debrief`（概要 + 字幕 + 弹幕热区 + 热评，一次拿全）
 
@@ -205,7 +205,7 @@ node box/selftest.mjs    # 离线自检：op 数、参数表、各模块可否 r
 node test/guard.mjs      # 写操作门禁 + 幂等键
 node test/taint.mjs      # 外部内容注入剥离
 node test/smoke.mjs      # 端到端冒烟（要联网）
-node test/measure.mjs    # 模型看见的工具描述占多少 token
+node scripts/measure-face.mjs  # 门面成本：真实参数个数 / op 总数 / help 满量字符数
 ```
 
 前三个不联网、不碰账号，可以在空数据目录里跑。
