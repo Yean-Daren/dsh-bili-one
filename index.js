@@ -72,6 +72,7 @@ import { assessSubtitle } from './lib/credibility.mjs'
 import { aiSummary } from './lib/ai-summary.mjs' // P2（2026-12-11）：官方 AI 总结，比塞整篇字幕省得多
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
 import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
+import { planWindow, DEFAULT_WINDOW_SEC } from './lib/watch-window.mjs' // §5.2 P2：长视频窗口裁剪
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
@@ -1323,6 +1324,9 @@ function applyInner(ctx, config) {
       timestamps: { type: 'array', items: { type: 'number' }, description: '一次抽多帧：给一串秒数（如 [12,45,78]），每帧带 at 与识别文本回来' },
       frames: { type: 'number', description: '不给 at/timestamps 时自动选几帧（默认 8，最多 30）' },
       strategy: { type: 'string', description: "抽帧方式：auto（默认，按关键帧算法挑秒数）/ sheet（整段拼一张分镜图）" },
+      from: { type: 'number', description: '窗口起点（秒）。长视频只看某一段时用；不给则从 0 开始' },
+      to: { type: 'number', description: '窗口终点（秒）。不给则到片尾（再被 30 分钟窗口上限夹）' },
+      windowSec: { type: 'number', description: `窗口上限（秒），默认 ${1800}（30 分钟）。超过就只取 from 起这一段并在返回里标 truncated` },
     },
     async execute(args) {
       const bvid = String(args.bvid ?? '')
@@ -1346,8 +1350,31 @@ function applyInner(ctx, config) {
       if (!(dur > 0)) {
         return ocrReadFrames({ bvid, ...(args.frames != null ? { frames: Number(args.frames) } : {}) })
       }
-      const plan = selectKeyframeTimestamps([], dur, Number(args.frames) || 8)
-      return ocrReadFrames({ bvid, timestamps: plan.map((x) => x.time) })
+      // §5.2 P2：长视频窗口裁剪。3 小时片均匀抽 8 帧 = 每 22 分钟一帧，等于没看。
+      // 先划窗口（默认 30 分钟），窗口内再按关键帧算法挑 —— 既保住挑帧质量，又不让帧稀到无用。
+      const want = Number(args.frames) || 8
+      const win = planWindow({
+        duration: dur,
+        from: args.from,
+        to: args.to,
+        want,
+        maxWindow: Number(args.windowSec) || DEFAULT_WINDOW_SEC,
+      })
+      if (!win.ok) {
+        const plan = selectKeyframeTimestamps([], dur, want)
+        return ocrReadFrames({ bvid, timestamps: plan.map((x) => x.time) })
+      }
+      const inner = selectKeyframeTimestamps([], win.window.to - win.window.from, want)
+      const out = await ocrReadFrames({ bvid, timestamps: inner.map((x) => x.time + win.window.from) })
+      if (!out || out.ok === false) return out
+      return {
+        ...out,
+        window: win.window,
+        windowLabel: win.label,
+        ...(win.truncated
+          ? { truncated: true, hint: `只取了 ${win.label}（片长 ${Math.round(dur / 60)} 分钟，一次最多看 ${Math.round((Number(args.windowSec) || DEFAULT_WINDOW_SEC) / 60)} 分钟）。要看别的段落传 from/to，例如 from=${Math.round(win.window.to)}。` }
+          : {}),
+      }
     },
   })
 
