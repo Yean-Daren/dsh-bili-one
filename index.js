@@ -1794,9 +1794,21 @@ function applyInner(ctx, config) {
       }
       if (!r) return { ok: false, tried: ['mcp', 'api'], why: `两条路都拿不到评论（mcp=${ready.ok ? '空返回' : ready.why}）` }
       const list = pickList(r)
+      /* MCP 的 bili_comments 每条只有 {rpid, user:"昵称", ...} —— user 是字符串，没有 mid；
+         直连 commentsDirect 才带 mid。原来只比 mid，MCP 路径下 mine 恒为空：实测（12-11）
+         自己刚发的评论被判「没发过」，再发一次就是重复评论。补昵称兜底。 */
+      const _asObj = (x) => (typeof x === 'string' ? (() => { try { return JSON.parse(x) } catch { return {} } })() : (x || {}))
+      let selfName = String(cred.name ?? cred.uname ?? cred.username ?? '')
+      const _needName = !myMid || list.some((c) => typeof c?.user === 'string' || typeof c?.user?.name === 'string' || typeof c?.user?.uname === 'string')
+      if (_needName && !selfName) {
+        const w = _asObj(await call('bili_check_credential', {}).catch(() => null))
+        selfName = String(w.username ?? w.name ?? w.data?.username ?? '')
+      }
+      const nameOf = (c) => (typeof c?.user === 'string' ? c.user : String(c?.user?.name ?? c?.user?.uname ?? ''))
       const mine = list.filter((c) => {
         const who = String(c?.mid ?? c?.user?.mid ?? '')
-        return myMid ? who === myMid : false
+        if (myMid && who) return who === myMid
+        return Boolean(selfName) && nameOf(c) === selfName
       })
       const hit = (mine.length ? mine : list).find((c) => {
         const body = typeof c?.content === 'string' ? c.content : c?.content?.message ?? ''
@@ -1808,6 +1820,8 @@ function applyInner(ctx, config) {
         found: Boolean(hit),
         scanned: list.length,
         mine: mine.length,
+        // 判据透明：告诉模型这次「是不是我发的」靠 mid 还是昵称（MCP 路径只有昵称）
+        matchedBy: mine.length === 0 ? 'none' : (myMid && list.some((c) => String(c?.mid ?? '') === myMid) ? 'mid' : 'name'),
         text: needle,
         hit: hit ? { rpid: hit.rpid, content: (typeof hit.content === 'string' ? hit.content : hit.content?.message ?? '').slice(0, 120), like: hit.like } : null,
       }
