@@ -1706,7 +1706,7 @@ function applyInner(ctx, config) {
     async execute(args) {
       const ready = await mcpReady()
       if (!ready.ok) {
-        const mid = String(args.mid ?? '').trim()
+        const mid = String(args.uid ?? args.mid ?? '').trim()
         if (!mid) return { ok: false, why: ready.why + '（且缺 mid，无法直连兜底）' }
         const r = await reader.userVideos(mid, { pn: Math.max(1, Number(args.page) || 1), ps: Math.min(50, Number(args.size) || 30) }, readCred())
         return r.ok ? { ok: true, via: 'direct', ...r.data } : { ok: false, why: ready.why + '；直连兜底也失败：' + r.why }
@@ -1961,6 +1961,8 @@ function applyInner(ctx, config) {
       rpid: { type: 'number', description: '要回复的评论 id（0/不填 = 发新评论）' },
       root: { type: 'number', description: '楼中楼才填：楼层根评论 id' },
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过"自动评论关着"的闸' },
+      personaCandidateId: { type: 'string', description: '可选：挑一条互动人格候选来发（id 来自 bili_candidates 的候选列表）；不传就不走人格' },
+      personaSentence: { type: 'string', description: '可选：配合 personaCandidateId，这条候选要说的那句话（不传则用 reason）' },
     },
     async execute(args) {
 

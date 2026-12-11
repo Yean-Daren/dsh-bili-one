@@ -54,23 +54,27 @@ test('小结果原样返回，不被包一层收窄外壳', async () => {
   const r = await call(box, 'small')
   assert.equal(r.ok, true)
   assert.deepEqual(r.rows, [1, 2, 3])
-  assert.equal(r['被收窄'], undefined)
+  assert.equal(r.truncated, undefined)
 })
 
 test('大结果被收窄，并给出全文路径', async () => {
   const dir = tmpDir()
   const box = mk(dir)
   const r = await call(box, 'huge')
-  assert.equal(r['被收窄'], true, '应该标记被收窄')
-  assert.ok(r['原文长度'] > 20000, `原文长度应是真长度，实际 ${r['原文长度']}`)
-  assert.ok(typeof r['全文已存'] === 'string' && r['全文已存'].length > 0, '必须给出落盘路径')
+  assert.equal(r.truncated, true, '应该标记被收窄')
+  assert.ok(r.originalLength > 20000, `原长应是真长度，实际 ${r.originalLength}`)
+  assert.ok(typeof r.fullTextFile === 'string' && r.fullTextFile.length > 0, '必须给出落盘路径')
   assert.ok(!Array.isArray(r.rows), 'JSON 超长时不该把半截 rows 塞回去')
+  // 中文键等于让调用方 data.xxx 取到 undefined —— 静默失配，必须钉死
+  for (const k of ['被收窄', '原文长度', '全文已存', '说明']) {
+    assert.equal(r[k], undefined, `不该再有中文键「${k}」，程序按英文键取值`)
+  }
 })
 
 test('trim 没配时一律放行（收窄是可选项，不是硬依赖）', async () => {
   const box = mk(null)
   const r = await call(box, 'huge')
-  assert.equal(r['被收窄'], undefined)
+  assert.equal(r.truncated, undefined)
   assert.equal(r.rows.length, 800, '没配 trim 就该拿全量')
 })
 

@@ -111,6 +111,24 @@ check('新格子能路由', r5?.from === 'scroll', JSON.stringify(r5))
 const r5b = await box.toolSpec().execute({ op: 'fromscroll', bvid: 'BV1' })
 check('非法 bvid 在入参被拦', r5b?.ok === false && /认不出/.test(r5b?.why ?? ''), r5b?.why ?? '')
 
+// 未知参数必须被拒（R26）：传了 op 不认识的参数名，此前被静默忽略、按默认值返回，
+// 调用方以为设了其实没设 —— 盲测 R25 用 ps(3) 打 bili_comments(收 num) 就是这样。
+const r6 = await box.toolSpec().execute({ op: 'fromscroll', bvid: 'BV1xx411c7mD', ps: 3 })
+check('未知参数被拒（BAD_PARAM）', r6?.ok === false && r6?.code === 'BAD_PARAM', r6?.why ?? '')
+check('被拒时会说这格收哪些', Array.isArray(r6?.收的是) && r6.收的是.includes('bvid'))
+const r7 = await box.toolSpec().execute({ op: 'fromscroll', bvid: 'BV1xx411c7mD' })
+check('已知参数照常放行', r7?.from === 'scroll', JSON.stringify(r7))
+
+// op 名宽松解析（R26）：同一个能力有三套名字 —— 门面 op(fromscroll)、MCP 工具名
+// (bili_fromscroll / bili_from_scroll)、宿主 tool 名。模型常从 MCP 名反推着打，
+// 带下划线或带前缀都不该报「没这个动作」。
+const r8 = await box.toolSpec().execute({ op: 'from_scroll', bvid: 'BV1xx411c7mD' })
+check('下划线变体也能命中', r8?.from === 'scroll', JSON.stringify(r8))
+const r9 = await box.toolSpec().execute({ op: 'bili_fromscroll', bvid: 'BV1xx411c7mD' })
+check('带 bili_ 前缀也能命中', r9?.from === 'scroll', JSON.stringify(r9))
+const r10 = await box.toolSpec().execute({ op: 'fromscroll_nope' })
+check('真不存在的名字仍然报错', r10?.ok === false, JSON.stringify(r10))
+
 // 未归类的 op 要进「其它」而不是消失
 box.add({ name: 'bili_未来能力', description: '还没写进 groups.mjs', parameters: {}, execute: async () => ({ ok: true }) })
 check('未归类 op 不丢', box.has('未来能力') && box.toolSpec().description.includes('未来能力'))

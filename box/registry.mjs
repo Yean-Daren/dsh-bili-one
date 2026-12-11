@@ -47,13 +47,15 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
     try {
       const r = trimForModel(json, { cap: trim.cap, head: trim.head, dir: trim.dir, tag: op, jsonMode: true })
       if (!r.trimmed) return result
+      // 键名必须是英文：模型/程序按 data.xxx 取值，中文键等于取到 undefined，
+      // 看起来有数据实际是空的 —— 这种「静默失配」比报错难查得多。
       return {
         ok: result?.ok !== false,
         op,
-        '被收窄': true,
-        '原文长度': r.originalLength,
-        ...(r.file ? { '全文已存': r.file } : {}),
-        '说明': r.text,
+        truncated: true,
+        originalLength: r.originalLength,
+        ...(r.file ? { fullTextFile: r.file } : {}),
+        note: r.text,
       }
     } catch {
       return result
@@ -61,6 +63,25 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
   }
 
   const strip = (n) => String(n ?? '').trim().replace(/^bili[_-]/, '')
+
+  // 同一个能力有三套名字：门面 op（uservideos）、MCP 工具名（bili_user_videos）、
+  // 宿主 tool 名。模型从 MCP 名反推过来常带下划线，这里做一层宽松匹配：
+  // 精确命中优先；否则按「去掉所有下划线」比对，且只在不与别的 op 冲突时接受。
+  const LOOSE = new Map() // 去下划线名 -> op，冲突置 null
+  function rememberLoose(op) {
+    const k = op.replace(/_/g, '')
+    if (k === op) return
+    if (!LOOSE.has(k)) LOOSE.set(k, op)
+    else if (LOOSE.get(k) !== op) LOOSE.set(k, null) // 有歧义就作废，宁可报错不猜
+  }
+  function resolveOp(raw) {
+    const k = strip(raw)
+    if (OPS.has(k)) return k
+    const loose = k.replace(/_/g, '')
+    if (OPS.has(loose)) return loose
+    const hit = LOOSE.get(loose)
+    return hit || k
+  }
 
   /**
    * 登记一格能力。
@@ -78,6 +99,7 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
       return null
     }
     if (OPS.has(op)) log(`box: op 重名，后来的覆盖前面：${op}（${source}）`)
+    rememberLoose(op)
     OPS.set(op, {
       op,
       name: spec.name,
@@ -284,7 +306,7 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
         ...params,
       },
       async execute(args, exec) {
-        const op = strip(args?.op)
+        const op = resolveOp(args?.op)
         if (!op) {
           return {
             ok: false,
@@ -330,6 +352,29 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
         // 资源护栏（矩阵:165）：N 参数在入口统一压回上限，别让一次调用拼出超预算的账单。
         // 超限**不报错**——数字超预算不是调用错误，是预算被压回；压回清单挂在返回的 clamped 上，
         // 让调用方知道自己要的量没给够。表未命中就原样放行（见 lib/limits.mjs 头注释）。
+        // 未知参数拒绝（R26，盲测 R25 抓到）：此前 payload 全量透传，传错参数名
+        // （把评论的 num 写成 B 站原生接口的 ps）会被静默忽略、按默认值返回 ——
+        // 调用方以为设了，其实没设，还拿到一份看着正常的数据。契约层必须把
+        // 「收到了一个我不认识的参数」说出来，否则静默降级比报错更难查。
+        const declared = Object.keys(spec.parameters ?? {})
+        const unknownKeys = Object.keys(payload).filter(
+          (k) => payload[k] !== undefined && !declared.includes(k),
+        )
+        if (unknownKeys.length) {
+          const hint = unknownKeys.map((k) => {
+            const g = declared.find((d) => d.length > 2 && (d.includes(k) || k.includes(d)))
+            return g ? `${k}（是不是要 ${g}）` : k
+          })
+          return {
+            ok: false,
+            op,
+            code: 'BAD_PARAM',
+            why: `这个动作不收参数：${unknownKeys.join(', ')}`,
+            收的是: declared,
+            提示: `${hint.join('；')}；要参数细节用 bili({op:"help", drawer:"${groupOf(op)}"})`,
+          }
+        }
+
         const gated = clampArgs(op, payload, cfgGet?.())
         const clamped = gated.clamped
         if (clamped.length) Object.assign(payload, gated.args)
