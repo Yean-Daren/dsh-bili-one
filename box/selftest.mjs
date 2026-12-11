@@ -105,8 +105,11 @@ check('空 op 会被拦', r4?.ok === false, r4?.why ?? '')
 box.attach({ op: 'fromscroll', source: 'dsh-bili-scroll', brief: '外部接进来的新格子', parameters: { bvid: { type: 'string', description: 'BV号' } }, execute: async () => ({ ok: true, from: 'scroll' }) })
 check('attach 能塞新格子', box.has('fromscroll') && box.size === 45, `size=${box.size}`)
 check('新格子自动进说明书', box.toolSpec().description.includes('fromscroll'))
-const r5 = await box.toolSpec().execute({ op: 'fromscroll', bvid: 'BV1' })
+const r5 = await box.toolSpec().execute({ op: 'fromscroll', bvid: 'BV1xx411c7mD' })
 check('新格子能路由', r5?.from === 'scroll', JSON.stringify(r5))
+// 入参归一那层也得在 selftest 里看得见：给个不像 BV 的号，应该被拦在进格子之前
+const r5b = await box.toolSpec().execute({ op: 'fromscroll', bvid: 'BV1' })
+check('非法 bvid 在入参被拦', r5b?.ok === false && /认不出/.test(r5b?.why ?? ''), r5b?.why ?? '')
 
 // 未归类的 op 要进「其它」而不是消失
 box.add({ name: 'bili_未来能力', description: '还没写进 groups.mjs', parameters: {}, execute: async () => ({ ok: true }) })
