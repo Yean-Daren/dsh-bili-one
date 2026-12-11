@@ -4,6 +4,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { planTiles, checkSheet } from '../lib/tile-limit.mjs'
 
 // —— planTiles：整除/不整除/丢弃 ——
@@ -102,4 +103,15 @@ test('非法 maxBytes/perSheet 回默认不 NaN', () => {
   const r = checkSheet({ bytes: 9 * 1024 * 1024, tiles: 9 }, { maxBytes: NaN, perSheet: NaN })
   assert.equal(r.ok, false) // 用默认 4MB 判断
   assert.equal(r.suggestSplit, 3)
+})
+
+// —— 接线断言：库写了不等于接上了（P31 教训：vendor/watch 1066 行零引用）——
+test('index.js 的 bili_watch 真的用了 planTiles，且 maxSheets 进了参数表', () => {
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.ok(/import \{ planTiles as tilePlanOf \} from '\.\/lib\/tile-limit\.mjs'/.test(src), '没 import planTiles')
+  assert.ok(/const tilePlan = tilePlanOf\(wantFrames, \{ perSheet: 9, maxSheets \}\)/.test(src), '没调用 planTiles')
+  assert.ok(/frames: Math\.max\(1, wantFrames - tilePlan\.dropped\)/.test(src), 'frames 没按 plan 夹')
+  assert.ok(/maxSheets: \{ type: 'number'/.test(src), 'maxSheets 没进参数表')
+  assert.ok(/tilePlan: \{/.test(src), '返回体没带 tilePlan')
+  assert.ok(/keptSheets = allSheets\.slice\(0, maxSheets\)/.test(src), 'sheetList 没按 maxSheets 截断')
 })

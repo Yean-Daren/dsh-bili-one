@@ -98,6 +98,7 @@ import { createDebrief } from './lib/debrief.mjs'
 import { createNotifier } from './lib/notify.mjs'
 import { missingCredFields } from './lib/cred.mjs'
 import { createBox } from './box/registry.mjs'
+import { planTiles as tilePlanOf } from './lib/tile-limit.mjs' // §5.2 P2：分批拼图限额（9 格/张、最多 4 张）
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -1348,6 +1349,7 @@ function applyInner(ctx, config) {
       bvid: { type: 'string', description: 'BV号' },
       frames: { type: 'number', description: '抽几帧（默认按设置，8 帧 ≈ 1 张图，最省）' },
       strategy: { type: 'string', description: 'compact（默认）/ skim / standard / full —— 越往后格子越大、越贵' },
+      maxSheets: { type: 'number', description: '最多回传几张拼图（默认 4，最多 8）—— 超出的帧按等分丢弃，别一次塞十几张图' },
     },
     async execute(args, exec) {
       refreshCfg()
@@ -1380,10 +1382,16 @@ function applyInner(ctx, config) {
       const yt = findYtDlp(cfg.ytdlpPath)
       const mediaDir = P('media') || join(CRED_BASE, 'media')
 
+      // §5.2 P2：分批拼图限额 —— 一次最多回传 maxSheets 张、每张 9 格。
+      // 超容量的帧在这里就丢掉（等分取样由零件自己做），并把丢了多少如实报出去。
+      const wantFrames = Math.max(1, Math.min(48, Number(args.frames) || cfg.watchFrames || 8))
+      const maxSheets = Math.max(1, Math.min(8, Number(args.maxSheets) || 4))
+      const tilePlan = tilePlanOf(wantFrames, { perSheet: 9, maxSheets })
+
       const r = await watchVideo(bvid, {
         dir: mediaDir,
         ytdlpPath: cfg.ytdlpPath || undefined,
-        frames: Math.max(1, Math.min(48, Number(args.frames) || cfg.watchFrames || 8)),
+        frames: Math.max(1, wantFrames - tilePlan.dropped),
         strategy: String(args.strategy || 'compact'),
         detail: cfg.watchDetail || 'low',
         log,
@@ -1427,11 +1435,22 @@ function applyInner(ctx, config) {
           }
         }
       }
+      // §5.2 P2：零件可能真给多于 maxSheets 张 —— 只递前 maxSheets 张，其余留在盘上并说清怎么取。
+      const allSheets = (r.sheetList ?? [r.sheet]).filter(Boolean)
+      const keptSheets = allSheets.slice(0, maxSheets)
       return {
         ok: true,
         bvid,
-        sheet: r.sheet,
-        sheetList: r.sheetList ?? [r.sheet],
+        sheet: keptSheets[0] ?? r.sheet,
+        sheetList: keptSheets,
+        tilePlan: {
+          asked: wantFrames,
+          returned: keptSheets.length,
+          total: allSheets.length,
+          perSheet: 9,
+          droppedFrames: tilePlan.dropped,
+          why: tilePlan.why + (allSheets.length > keptSheets.length ? `；另有 ${allSheets.length - keptSheets.length} 张没回传（盘上还在）` : ''),
+        },
         video: r.video,
         fromCache: r.fromCache,
         frames: r.frames,
