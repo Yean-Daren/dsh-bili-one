@@ -166,13 +166,25 @@ node scripts/link-tools.mjs --ffmpeg-dir "D:/ffmpeg/bin" --ytdlp "D:/yt-dlp.exe"
 ## 测试
 
 ```
-node test/guard.mjs      # 写操作门禁 + 幂等键        76 项
-node test/taint.mjs      # 外部内容注入剥离            32 项
+node box/selftest.mjs    # 离线自检：op 数、参数表、各模块可否 require
+node test/guard.mjs      # 写操作门禁 + 幂等键
+node test/taint.mjs      # 外部内容注入剥离
 node test/smoke.mjs      # 端到端冒烟（要联网）
 node test/measure.mjs    # 模型看见的工具描述占多少 token
 ```
 
-前两个不联网、不碰账号，可以在空数据目录里跑。
+前三个不联网、不碰账号，可以在空数据目录里跑。
+
+`test/` 下其余文件是按模块拆的单元测试，用到哪个跑哪个：
+
+| 组 | 文件 |
+|---|---|
+| 写操作与配额 | `limits` `idempotency` `ratelimit` `origin-quota` `write-audit` `proof-delete` `channel-gate` |
+| 内容与解析 | `bvid` `errcode` `errlog` `taint` `trim` `sprite` |
+| 缓存与落盘 | `asr-cache` `frame-cache` `cache-migrate` `credibility-store` `emote-panel` `deadline` |
+| 自检与诊断 | `verify` `diagnose` `history.live` |
+
+`probe-*.mjs`（`probe-deep` / `probe-mcp` / `probe-search` / `probe-watch` / `probe-hostconfig`）是会真联网的探针，用来核对线上接口行为，不是回归测试。
 
 ---
 
