@@ -12,3 +12,7 @@ tools/ffmpeg/bin/ffmpeg
 tools/ffmpeg/bin/ffprobe
 tools/yt-dlp/yt-dlp.exe
 tools/yt-dlp/yt-dlp
+
+# 测试产物（不入库）
+test/.tmp/
+test/.history-live-cache.json

@@ -51,7 +51,7 @@ import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
 import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
-import { record as recordCredibility, verdictOf } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
+import { record as recordCredibility, verdictOf, get as getCredibility } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
@@ -667,10 +667,25 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_subtitle',
-    description: '取一个视频的字幕（AI 字幕）全文。**判断内容就靠它** —— 没有字幕的，直接跳过这条。返回带 credibility（语速/关键词可信度）与 suspect（诱饵视频标注及画面核对结果）。',
-    parameters: { bvid: { type: 'string', description: 'BV号' } },
+    description: '取一个视频的字幕（AI 字幕）全文。**判断内容就靠它** —— 没有字幕的，直接跳过这条。返回带 credibility（语速/关键词可信度 + verdict 三档：trust/doubt/untrust）与 suspect（诱饵视频标注及画面核对结果）；判定会落盘，之后可用 fromStore 回看，不重复拉字幕。',
+    parameters: { bvid: { type: 'string', description: 'BV号' }, fromStore: { type: 'boolean', description: 'true=只读已落盘的判定账本（回看/筛选），不再拉字幕' } },
     async execute(args) {
       const bvid = String(args.bvid ?? '')
+      // X3 回看：fromStore=true 只读账本，不再拉字幕（省一次 MCP + 网络往返）
+      if (args.fromStore === true) {
+        const _row = getCredibility(join(paths.dir, 'credibility.json'), bvid)
+        if (!_row) return { ok: false, bvid, via: 'store', why: '账本里没有这条（还没评估过，不是「不可信」）' }
+        return {
+          ok: true,
+          bvid,
+          via: 'store',
+          credibility: { ok: _row.ok, verdict: _row.verdict, reasons: _row.reasons },
+          suspect: _row.suspect,
+          at: _row.at,
+          ...(_row.title ? { title: _row.title } : {}),
+          ...(_row.why ? { why: _row.why } : {}),
+        }
+      }
       const ready = await mcpReady()
       let r = null
       // R-22b（大肥鱼 2026-12-10 实况表）：MCP 解析 344 段字幕慢过 15s，直连 /x/player/v2 秒回——
