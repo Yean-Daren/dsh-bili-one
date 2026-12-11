@@ -201,6 +201,54 @@ test/                 四个测试 + 探针
 
 ---
 
+## 排错
+
+**先打 `/health`。** 它是唯一一个不需要凭证、不联网、不触发 MCP 的地址，进程活着没有、工具加载了几个，一次就看出来：
+
+```
+curl -s http://127.0.0.1:3081/api/bili-one/health
+# {"ok":true,"status":"ok","plugin":"bili-one","uptimeSec":42,"tools":76,"workspace":""}
+```
+
+（端口随你的 DSH 走，不一定是 3081；`tools` 是 0 或 `null` 说明工具箱没铺开，往下看。）
+
+### 工具列表里没有 `bili`
+
+- 插件装进的 profile 不是你正在跑的那个。用 `--profile` 起 DSH 时，插件要装到**同名** profile 里；装在默认 profile 里、却用别的 profile 启动，工具不会出现。
+- 别按 `bili_one` 找。agent 侧工具名就是 `bili`；`bili_one` 只在 MCP 内部用，宿主工具列表里不存在这个名字。
+- 只能走 HTTP 时，`POST <上面的前缀>/op`，body 是 `{"op":"...", ...参数}` —— 白名单只放只读 op 与安装/账号类，写 B 站的动作（点赞/投币/评论/动态/私信）不开放。
+
+### DSH 起不来 / 参数不生效
+
+- `--profile` 必须在子命令**前面**：`dsh --profile <名字> web --port 3100` 对，`dsh web --profile <名字>` 不生效。
+- 不是每个 dsh 版本都有 `web` 子命令。没有就直接 `dsh`，端口用 `--port`。起服务时别把输出接进管道（`| tail` 之类）——带出的子进程会把父进程一起带走。
+
+### 中文变乱码 / 搜索「答非所问」
+
+Windows 上 Git Bash 调 `curl.exe` 会把中文参数转成 GBK 送出去，B 站按 GBK 解码，于是：
+
+- 搜索**静默**退化成推荐流，返回码还是 `ok: true` —— 看着成功，内容跟关键词无关；
+- 用 ASCII 关键词却正常。
+
+判据：结果和关键词完全不搭，**先怀疑编码，不是搜索坏了**。两个解法：
+
+```
+curl --data-binary @payload.json ...          # 参数写进 UTF-8 文件走二进制提交
+PYTHONIOENCODING=utf-8 python ...             # Python 侧要打中文 JSON 时
+```
+
+### 凭证与登录
+
+- 凭证由 `login_start` / `login_poll` 扫码后自动写进 `<数据目录>/credentials.json`，**不要手改**。手改最常见的坏法是加了多余引号或换行，下次调用直接判定未登录。
+- 二维码约 180 秒有效，回 `expired` 就重新 `login_start`；`login_poll` 要拿 `login_start` 返回的 `key` 反复调，直到 `ok`。
+- 判当前身份：`bili({ op: "whoami" })`。
+
+### 工具箱面板
+
+设置页里 bili-one 的面板就是同一个工具箱：op 下拉（按能力分组）、参数表（只列当前 op 真正收的参数）、执行与返回。它和 agent 侧的 `bili({op})` 走同一张 op 表 —— 面板里点得动、模型那边就调得动，反过来也一样。面板只放只读 op 与安装/账号类，所以「点赞、发评论」这类动作要在对话里让模型做，面板里点不到。
+
+---
+
 ## License
 
 见 `LICENSE`。
