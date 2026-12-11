@@ -13,7 +13,7 @@
 - **一份凭证**：`<数据目录>/credentials.json`，四个包共用
 - **一个调度器**：谷时执行，带限流表，写操作可幂等重放
 - **一个页面**：设置页只有一处
-- **一个门面**：模型只看见 `bili` 一个工具，op 分九类
+- **一个门面**：模型只看见 `bili` 一个工具，op 分八栏（看 / 榜 / 信 / 播 / 发 / 记 / 跑 / 账号）
 
 ---
 
@@ -41,14 +41,21 @@ node >= 22
 ## 首次跑
 
 ```
-bili({ op: "setup", check: true })     // 体检：看缺什么
-bili({ op: "setup" })                  // 铺 Python 侧（拷 mcp_server.py + 建 venv + pip install）
-bili({ op: "login" })                  // 扫码登录，给一张二维码
+bili({ op: "setup" })                          // 铺 Python 侧（拷 mcp_server.py + 建 venv + pip install），第一次要等几分钟
+bili({ op: "login_start" })                     // 扫码登录，返回二维码 + 一个 key
+bili({ op: "login_poll", key: "<上一步的 key>" })  // 还没扫回 waiting，扫了回 scanned / ok，过期回 expired
 ```
 
 扫码后凭证落在数据目录，之后不用再登。
 
-**Python 侧是必须的**。B 站 API 由 `vendor/bilibili-mcp/mcp_server.py` 提供（29 个 MCP 工具），Node 侧只是门面。`setup` 会：
+> `setup` 只有 `force`（强制重装）一个参数，没有「只体检」的开关——调一次就是真装。装完看返回里的 `selfCheck`（`ok` 或最近 800 字符报错）。
+> `login_poll` 要传 `login_start` 给的 `key`，且是在结果变成 `ok` 之前**反复调**（不用间隔，B 站侧有自己的状态），`ok` 后凭证自动落盘。
+
+**Python 侧是必须的**。B 站 API 由 `vendor/bilibili-mcp/mcp_server.py` 提供（29 个 MCP 工具），Node 侧只是门面。
+
+> 那 29 个是**内部**工具，模型侧永远只看到 `bili` 一个，它们不会出现在工具列表里。白名单在 `lib/mcp.mjs`：34 个定义里排掉 5 个危险动作（`bili_upload_video` / `bili_upload_video_multi` / `bili_send_opus` / `bili_login` / `bili_login_check`），34 − 5 = 29。
+
+`setup` 会：
 
 1. 从包内 `vendor/bilibili-mcp` 拷 `mcp_server.py` / `requirements.txt` 到数据目录
 2. 用 `python -m venv` 建虚拟环境
@@ -73,10 +80,10 @@ bili({ op: "..." , ...参数 })
 bili({ op: "help" })
 ```
 
-返回全量说明书（约 6.6K 字符，九类抽屉）。只看一类：
+返回全量说明书（当前约 3.1K 字符，随 op 增多而变长）。抽屉共八栏：看 / 榜 / 信 / 播 / 发 / 记 / 跑 / 账号（榜、信 两栏目前是预留位，还没有 op）。只看一类：
 
 ```
-bili({ op: "help", drawer: "视频" })
+bili({ op: "help", drawer: "看" })
 ```
 
 **打错 op 也会救你**：任何未知 op 会返回 `search` —— 按关键词在 op 表里模糊匹配，把你需要的那个名字找出来。
@@ -92,7 +99,28 @@ bili({ op: "help", drawer: "视频" })
 { "ok": false, "why": "人话原因", "hint": "下一步怎么办" }
 ```
 
-失败不抛异常，靠 `ok` 判断。写操作带 `requestId` 时可按幂等键重放。
+失败不抛异常，靠 `ok` 判断。
+
+写操作（评论、三连、关注、动态等 6 个 op）支持幂等：传 `"requestId": "任意稳定字符串"`，同一个键 24 小时内重复调用直接返回首次结果、不会重复发。不传也会自动用「op + 参数哈希」兜底，所以重试是安全的。
+
+### 常见任务：发一条评论
+
+op 名是 **`reply`**（不是 `comment`）：
+
+```
+bili({
+  op: "reply",
+  bvid: "BV1xx411c7mD",          // 视频 BV 号
+  text: "这条说得对",              // 正文，纯文本
+  reason: "主人让我在这个视频下回一句",  // 必填：为什么发这条，缺了直接拒
+  force: true                     // 设置页「自动评论」关着时必须带
+})
+```
+
+- **`reason` 必填**，发完会在 `bili_note` 留一条记录。
+- **发新评论**（不带 `rpid`）：正文末尾要**自己写 @谁**，B 站不会自动加。
+- **回复别人**（带 `rpid`）：正文里**不要手打 @**，B 站会自己加「回复 @某某」。楼中楼再带 `root`（楼层根评论 id）。
+- 其他常用：`comments` 读评论区、`video` 看视频信息、`search` 搜东西、`user` 看用户、`dynamics` 看动态。
 
 ---
 
@@ -106,7 +134,11 @@ BILI_ONE_HOME=D:\somewhere\bili-one
 
 里面放：`credentials.json`（凭证）、`.venv`（Python 环境）、`mcp_server.py`、`state/`（调度与限流状态）、`install.log`。
 
-**限流状态目录不可写时，写操作会直接拒绝执行** —— 因为状态存不下就等于限流失效，宁可停手。
+**限流状态目录不可写时，写操作会直接拒绝执行** —— 因为状态存不下就等于限流失效，宁可停手。被拒时返回 `{ ok:false, why:"限流状态写不进去" }`。自查：
+
+```
+node -e "const fs=require('fs'),p=require('path'),os=require('os');const d=p.join(process.env.BILI_ONE_HOME||p.join(os.homedir(),'.dsh','bili-one'),'state');fs.accessSync(d,fs.constants.W_OK);console.log('state 可写:',d)"
+```
 
 ### 可选件
 
