@@ -19,6 +19,7 @@
  */
 import { GROUPS, FALLBACK_GROUP, groupOf, briefOf, needsOf } from './groups.mjs'
 import { trimForModel } from '../lib/trim.mjs'
+import { resolve as resolveBvid } from '../lib/bvid.mjs'
 
 /** 门面工具名。改这里就够了，全项目只有这一个名字。 */
 export const BOX_NAME = 'bili'
@@ -308,6 +309,23 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
 
         // 只把参数原样递进去，不做改写 —— 各格子的 execute 自己知道要什么
         const { op: _drop, ...payload } = args ?? {}
+
+        // 视频号归一（矩阵 §5.2 P1）：模型给进来的多是整条链接、av 号、b23 短链。
+        // 在入参第一跳换成 BV，后面 66 个格子就不用各写各的正则了。
+        // 认不出**不拦**：原样往下传，让格子报它自己更具体的话术；
+        // 只有短链跟跳失败才这里拦 —— 那种情况往下传只会得到「要给 bvid」，等于白问。
+        if (typeof payload.bvid === 'string' && payload.bvid) {
+          const r = await resolveBvid(payload.bvid)
+          if (r.ok) payload.bvid = r.bvid
+          else if (r.note && /短链/.test(r.note)) {
+            return {
+              ok: false,
+              op,
+              why: `${r.note}（原样：${r.raw}）`,
+              提示: '把浏览器地址栏里的 /video/BV… 整条贴过来，或者直接给 BV 号',
+            }
+          }
+        }
         try {
           return shrink(safe(await spec.execute(payload, exec)), op)
         } catch (e) {

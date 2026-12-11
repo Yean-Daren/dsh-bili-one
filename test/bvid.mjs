@@ -1,0 +1,180 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { avToBv, bvToAv, parse, resolve, normalizeBvidSync } from '../lib/bvid.mjs'
+
+test('av→BV 已知对照', () => {
+  assert.equal(avToBv(170001), 'BV17x411w7KC')
+  assert.equal(avToBv(2), 'BV1xx411c7mD')
+  assert.equal(avToBv('170001'), 'BV17x411w7KC', '字符串也吃')
+})
+
+test('av↔BV 往返一致', () => {
+  for (const a of [1, 2, 170001, 999999999999, 113333846521097]) {
+    const bv = avToBv(a)
+    assert.match(bv, /^BV[0-9A-Za-z]{10}$/)
+    assert.equal(bvToAv(bv), String(a), `av${a} 往返`)
+  }
+})
+
+test('av 非法输入返回 null', () => {
+  assert.equal(avToBv(0), null)
+  assert.equal(avToBv(-5), null)
+  assert.equal(avToBv('abc'), null)
+  assert.equal(avToBv(''), null)
+  assert.equal(avToBv(2n ** 60n), null, '超 MAX_AID')
+})
+
+test('BV 非法输入返回 null', () => {
+  assert.equal(bvToAv('BV17x411w7K'), null, '位数不够')
+  assert.equal(bvToAv('BV17x411w7KCC'), null, '位数过多')
+  assert.equal(bvToAv('AV17x411w7KC'), null, '前缀不对')
+  assert.equal(bvToAv(''), null)
+  assert.equal(bvToAv(null), null)
+})
+
+test('BV 含字母表外字符（I / O / 0）判非法', () => {
+  // I O l 0 都不在 58 字符表里，不能被宽容成某个 av 号
+  assert.equal(bvToAv('BV1Ix411c7mD'), null)
+  assert.equal(bvToAv('BV1Ox411c7mD'), null)
+  assert.equal(bvToAv('BV10x411c7mD'), null)
+})
+
+test('parse：BV 号（含带 p 参数的完整链接）', () => {
+  assert.deepEqual(parse('BV17x411w7KC'), { kind: 'bv', bvid: 'BV17x411w7KC', raw: 'BV17x411w7KC' })
+  const p = parse('https://www.bilibili.com/video/BV17x411w7KC/?p=2&spm_id_from=333')
+  assert.equal(p.kind, 'bv')
+  assert.equal(p.bvid, 'BV17x411w7KC')
+})
+
+test('parse：av 号与纯数字', () => {
+  assert.equal(parse('av170001').kind, 'av')
+  assert.equal(parse('av170001').aid, '170001')
+  assert.equal(parse('https://www.bilibili.com/video/av170001').aid, '170001')
+  assert.equal(parse('170001').kind, 'av', '纯数字按 av 认')
+})
+
+test('parse：b23 短链', () => {
+  const p = parse('https://b23.tv/AbCdEf')
+  assert.equal(p.kind, 'short')
+  assert.equal(p.shortCode, 'AbCdEf')
+  assert.equal(parse('b23.tv/xyz').kind, 'short', '不带协议也认')
+})
+
+test('parse：认不出的串', () => {
+  assert.equal(parse('随便一句话').kind, null)
+  assert.equal(parse('').kind, null)
+  assert.equal(parse(null).kind, null)
+})
+
+test('resolve：BV 直通', async () => {
+  const r = await resolve('https://www.bilibili.com/video/BV17x411w7KC')
+  assert.equal(r.ok, true)
+  assert.equal(r.bvid, 'BV17x411w7KC')
+  assert.equal(r.via, 'direct')
+})
+
+test('resolve：av 转 BV', async () => {
+  const r = await resolve('av170001')
+  assert.equal(r.ok, true)
+  assert.equal(r.bvid, 'BV17x411w7KC')
+  assert.equal(r.via, 'av')
+  assert.equal(r.aid, '170001')
+})
+
+test('resolve：认不出不抛异常，只回 note', async () => {
+  const r = await resolve('这不是链接')
+  assert.equal(r.ok, false)
+  assert.match(r.note, /认不出/)
+})
+
+test('resolve：av 号非法', async () => {
+  const r = await resolve('av0')
+  assert.equal(r.ok, false)
+  assert.match(r.note, /不合法/)
+})
+
+test('resolve：短链跟 302 拿到 BV', async () => {
+  const calls = []
+  const fetchImpl = async (url) => {
+    calls.push(url)
+    return {
+      status: 302,
+      headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://www.bilibili.com/video/BV17x411w7KC' : null) },
+      url,
+    }
+  }
+  const r = await resolve('https://b23.tv/AbCdEf', { fetchImpl })
+  assert.equal(r.ok, true)
+  assert.equal(r.bvid, 'BV17x411w7KC')
+  assert.equal(r.via, 'short')
+  assert.deepEqual(calls, ['https://b23.tv/AbCdEf'], '只跟一跳')
+})
+
+test('resolve：短链中间跳一次再出 BV', async () => {
+  let n = 0
+  const fetchImpl = async (url) => {
+    n++
+    const loc = n === 1 ? 'https://m.bilibili.com/video/BV17x411w7KC' : null
+    return {
+      status: loc ? 302 : 200,
+      headers: { get: (k) => (k.toLowerCase() === 'location' ? loc : null) },
+      url,
+      text: async () => '',
+    }
+  }
+  const r = await resolve('https://b23.tv/x1', { fetchImpl })
+  assert.equal(r.ok, true, '第一跳 Location 里已含 BV，应直接返回')
+  assert.equal(r.via, 'short')
+})
+
+test('resolve：短链成环', async () => {
+  const fetchImpl = async (url) => ({
+    status: 302,
+    headers: { get: () => url }, // 原地打转
+    url,
+  })
+  const r = await resolve('https://b23.tv/loop', { fetchImpl })
+  assert.equal(r.ok, false)
+  assert.match(r.note, /环/)
+})
+
+test('resolve：fetch 抛错降级为 note', async () => {
+  const r = await resolve('https://b23.tv/boom', {
+    fetchImpl: async () => {
+      throw new Error('ECONNRESET')
+    },
+  })
+  assert.equal(r.ok, false)
+  assert.match(r.note, /ECONNRESET/)
+})
+
+test('resolve：没有 fetch 时不炸', async () => {
+  const saved = globalThis.fetch
+  try {
+    globalThis.fetch = undefined
+    const r = await resolve('https://b23.tv/abc', { fetchImpl: null })
+    assert.equal(r.ok, false)
+    assert.match(r.note, /fetch/)
+  } finally {
+    globalThis.fetch = saved
+  }
+})
+
+test('resolve：302 不给 Location 时从响应体兜底', async () => {
+  const fetchImpl = async (url) => ({
+    status: 200,
+    headers: { get: () => null },
+    url,
+    text: async () => '<link rel="canonical" href="https://www.bilibili.com/video/BV17x411w7KC">',
+  })
+  const r = await resolve('https://b23.tv/body1', { fetchImpl })
+  assert.equal(r.ok, true)
+  assert.equal(r.via, 'short-body')
+})
+
+test('normalizeBvidSync：能换就换、认不出原样返回', () => {
+  assert.equal(normalizeBvidSync('av170001'), 'BV17x411w7KC')
+  assert.equal(normalizeBvidSync('BV17x411w7KC'), 'BV17x411w7KC')
+  assert.equal(normalizeBvidSync('一串怪东西'), '一串怪东西')
+  assert.equal(normalizeBvidSync('https://b23.tv/abc'), 'https://b23.tv/abc', '短链同步换不了，原样给')
+})

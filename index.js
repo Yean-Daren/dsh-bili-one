@@ -48,6 +48,7 @@ import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writ
 import { makeAsrCache } from './lib/asr-cache.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
+import { syncBridgeCopy } from './lib/channel-gate.mjs' // 矩阵:188（2026-12-11 glm）：桥副本一致性校验（旧副本自动覆盖同步）
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
@@ -307,10 +308,22 @@ function applyInner(ctx, config) {
     return process.platform === 'win32' ? 'python' : 'python3'
   }
 
-  /** MCP 就绪 = mcp_server.py 拷到了数据目录 + python 能跑起来 */
+  /** MCP 就绪 = 副本与 vendor 一致（channel-gate 校验）+ mcp_server.py 在数据目录 + python 能跑起来 */
   async function mcpReady() {
     if (!existsSync(join(CRED_BASE, 'mcp_server.py'))) {
       return { ok: false, why: '还没装：先跑 bili_setup（会把 mcp_server.py 铺到数据目录并建 venv）' }
+    }
+    // 矩阵:188（2026-12-11 glm）：副本一致性校验——数据目录副本被旧版/异版进程改过时自动覆盖回 vendor 原件，
+    // 覆盖发生则旧桥进程必须重建（否则还在跑旧代码）。
+    const gate = syncBridgeCopy({
+      vendorPath: join(HERE, 'vendor', 'bilibili-mcp', 'mcp_server.py'),
+      copyPath: join(CRED_BASE, 'mcp_server.py'),
+    })
+    if (gate.synced) {
+      try { mcp.stop() } catch { /* 旧进程可能已退出 */ }
+      log(`MCP 桥副本已同步（${gate.action}），下次调用将重建桥进程`)
+    } else if (gate.action === 'vendor-missing') {
+      return { ok: false, why: gate.error ?? 'vendor 原件缺失' }
     }
     try {
       await mcp.ensure()
