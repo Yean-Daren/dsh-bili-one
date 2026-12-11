@@ -61,6 +61,7 @@ import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
+import { WRITE_TOOLS, normWrite } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
 import { createHumanity } from './lib/humanity.mjs'
 import { linkPersonality } from './lib/personality.mjs' // 施工单 B-3：手账写入后把人格参考挂进指令文件
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
@@ -284,6 +285,8 @@ function applyInner(ctx, config) {
     const s = JSON.stringify(v, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.keys(val).sort().map((k) => [k, val[k]])) : val))
     return createHash('sha256').update(s).digest('hex').slice(0, 16)
   }
+  /** 写工具门卫见 lib/write-guard.mjs（WRITE_TOOLS / normWrite 从这里 import） */
+
   /** 外部文本注入标记：命中才加 _untrusted 字段，没命中返回结构一字不改（零常驻成本） */
   function taintMark(r) {
     try {
@@ -294,20 +297,22 @@ function applyInner(ctx, config) {
     return r
   }
 
-  async function call(name, args = {}, { write = false, kind = 'write' } = {}) {
-    if (write && name !== 'bili_note') {
+  async function call(name, args = {}, opts = {}) {
+    const g = normWrite(name, opts.write, opts.kind)
+    if (g.write) {
       const reqId = String(args?.requestId || '').trim()
       // 大肥鱼 2026-12-11 漏洞1：键里带操作者身份——多账号池下 A/B 同参数不能互判重放。dedeuserid 取不到用 '-'（单账号行为不变）。
       const uid = String(readCred()?.dedeuserid ?? args?.uid ?? '-')
       const key = `${uid}:${name}:${reqId || hashArgs(args)}`
-      return withIdempotency(key, () => callRaw(name, args, { write, kind })).then((r) =>
-        (name === 'bili_del' && r && typeof r === 'object' && r.idempotentReplay ? { ...r, alreadyGone: true } : r),
+      return withIdempotency(key, () => callRaw(name, args, g)).then((r) =>
+        (name === 'bili_del_reply' && r && typeof r === 'object' && r.idempotentReplay ? { ...r, alreadyGone: true } : r),
       )
     }
-    return callRaw(name, args, { write, kind })
+    return callRaw(name, args, g)
   }
   /** 调 MCP 统一入口：写操作前面挂闸门 */
-  async function callRaw(name, args = {}, { write = false, kind = 'write' } = {}) {
+  async function callRaw(name, args = {}, opts = {}) {
+    const { write, kind } = normWrite(name, opts.write, opts.kind)
     const ready = await mcpReady()
     if (!ready.ok) throw new Error(ready.why)
     if (write) {
@@ -338,8 +343,9 @@ function applyInner(ctx, config) {
   const liveMcp = createLiveMcp({ pythonPath: pickPython, homeDir: CRED_BASE, log })
 
   /** 调直播工具统一入口：白名单在 live-mcp.mjs 内收口，写闸与 call() 同构走 traffic */
-  async function liveCall(name, args = {}, { write = false } = {}) {
+  async function liveCall(name, args = {}, opts = {}) {
     if (!LIVE_TOOLS.includes(name)) return { ok: false, why: `未知直播工具：${name}` }
+    const { write } = normWrite(name, opts.write, opts.kind)
     if (write) {
       const id = traffic.beforeWrite({ url: `live://${name}`, body: args, kind: 'write' })
       try {

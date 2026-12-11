@@ -1,0 +1,68 @@
+// test/guard.mjs —— 写工具门卫的回归测试（node test/guard.mjs）
+//
+// 要守的三件事：
+//   1. 名单内的 14 个写工具，**不传 write 也必须被判成写**（漏传不再等于免检）；
+//   2. 名单外的工具想要 write，**必须抛错**，不许静默放行；
+//   3. 只读工具不受影响（write=false，且不改 kind）。
+
+import { WRITE_TOOLS, normWrite, isWriteTool } from '../lib/write-guard.mjs'
+
+let pass = 0
+let fail = 0
+const bad = []
+const ok = (name, cond) => {
+  if (cond) pass += 1
+  else { fail += 1; bad.push(name) }
+}
+
+// 两份名单必须一致：写的是代码里实际调用过的写工具
+const expected = [
+  'bili_reply', 'bili_del_reply', 'bili_triple', 'bili_fav_create', 'bili_fav_deal',
+  'bili_send_message', 'bili_send_dynamic',
+  'bili_live_send', 'bili_live_allow', 'bili_live_request',
+  'bili_live_watch_start', 'bili_live_watch_stop', 'bili_live_audio_start', 'bili_live_audio_stop',
+]
+ok('名单条数 = 14', WRITE_TOOLS.size === expected.length)
+for (const n of expected) ok(`名单含 ${n}`, isWriteTool(n))
+
+// ── 1. 名单内：传没传 write 都算写 ─────────────────────────
+for (const n of expected) {
+  ok(`${n}: 漏传 write 仍判写`, normWrite(n, undefined, undefined).write === true)
+  ok(`${n}: 显式 write 判写`, normWrite(n, true, undefined).write === true)
+  ok(`${n}: 显式 write=false 也判写`, normWrite(n, false, undefined).write === true)
+}
+// kind 透传、缺省兜底
+ok('kind 透传', normWrite('bili_del_reply', true, 'del').kind === 'del')
+ok('kind 缺省 write', normWrite('bili_reply', true, undefined).kind === 'write')
+
+// ── 2. 名单外要求 write：必须抛 ────────────────────────────
+const throws = (fn) => {
+  try { fn(); return false } catch { return true }
+}
+ok('bili_note 要 write 会抛', throws(() => normWrite('bili_note', true, undefined)))
+ok('bili_comments 要 write 会抛', throws(() => normWrite('bili_comments', true, undefined)))
+ok('未登记假名要 write 会抛', throws(() => normWrite('bili_fake_write', true, undefined)))
+// 抛错信息能定位
+try {
+  normWrite('bili_note', true, undefined)
+  ok('抛错信息可读', false)
+} catch (e) {
+  ok('抛错信息可读', /不在写工具名单/.test(String(e.message)))
+}
+
+// ── 3. 只读工具不受影响 ────────────────────────────────────
+const reads = ['bili_search', 'bili_subtitle', 'bili_comments', 'bili_danmaku', 'bili_live_feed', 'bili_note']
+for (const n of reads) {
+  const g = normWrite(n, undefined, undefined)
+  ok(`${n}: 只读 write=false`, g.write === false)
+  ok(`${n}: 只读不报错`, g.kind === 'write')
+}
+// 只读也能带自定义 kind（不因名单外被拒）
+ok('只读 kind 透传', normWrite('bili_search', false, 'fav').kind === 'fav')
+
+// ── 汇总 ──────────────────────────────────────────────────
+console.log(`guard: ${pass} passed, ${fail} failed`)
+if (fail) {
+  console.log('FAILED:\n  ' + bad.join('\n  '))
+  process.exit(1)
+}
