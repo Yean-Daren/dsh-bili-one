@@ -2,7 +2,7 @@
 // 覆盖施工单硬要求：秒→格映射、边界（超范围取最后一帧）、index 与 image 对不上时的降级。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeShot, frameAt, fetchShot } from '../lib/sprite.mjs'
+import { normalizeShot, frameAt, fetchShot, spriteFrames } from '../lib/sprite.mjs'
 
 // 一份典型 videoshot data：3 张图、30 帧（每 10s 一帧）、每格 160×90。
 const SHOT = normalizeShot({
@@ -124,4 +124,39 @@ test('fetchShot: URL 带上 bvid 与 index=1 参数', async () => {
   await fetchShot('BV1abc', { fetchImpl: async (url) => { seen = url; return { ok: true, json: async () => ({}) } } })
   assert.ok(seen.includes('bvid=BV1abc'))
   assert.ok(seen.includes('index=1'))
+})
+
+// ── spriteFrames：watch 抽帧失败时的官方雪碧图回落 ─────────────────────────
+const shotBody = (data) => ({ ok: true, json: async () => ({ code: 0, data }) })
+
+test('spriteFrames: 正常数据 → 取到 frames 条、秒数递增、带可裁坐标', async () => {
+  const data = { image: ['u1.jpg', 'u2.jpg', 'u3.jpg'], index: Array.from({ length: 30 }, (_, i) => i * 10), img_x_size: 160, img_y_size: 90 }
+  const frames = await spriteFrames('BV1XX', { frames: 8, fetchImpl: async () => shotBody(data) })
+  assert.equal(frames.length, 8)
+  for (let i = 1; i < frames.length; i += 1) assert.ok(frames[i].sec > frames[i - 1].sec)
+  assert.ok(frames.every((f) => f.imgUrl && Number.isFinite(f.x) && f.w === 160 && f.h === 90))
+})
+
+test('spriteFrames: 时刻都落同一批格子时按「图+行列」去重，不会给重复画面', async () => {
+  // 只有 3 帧（0/10/20 秒），却要 8 个取样点 → 去重后应远少于 8
+  const data = { image: ['u1.jpg'], index: [0, 10, 20], img_x_size: 160, img_y_size: 90 }
+  const frames = await spriteFrames('BV1XX', { frames: 8, fetchImpl: async () => shotBody(data) })
+  assert.ok(frames.length <= 3, `去重失败：拿到 ${frames.length} 条`)
+  const keys = new Set(frames.map((f) => `${f.imgUrl}#${f.col},${f.row}`))
+  assert.equal(keys.size, frames.length, '仍有重复格')
+})
+
+test('spriteFrames: 网络失败 / 无 index / 无图 → 空数组，不抛', async () => {
+  assert.deepEqual(await spriteFrames('BV1XX', { fetchImpl: async () => { throw new Error('net') } }), [])
+  assert.deepEqual(await spriteFrames('BV1XX', { fetchImpl: async () => shotBody({ image: ['u.jpg'], img_x_size: 10, img_y_size: 10 }) }), [])
+  assert.deepEqual(await spriteFrames('BV1XX', { fetchImpl: async () => shotBody({ index: [0, 10], img_x_size: 10, img_y_size: 10 }) }), [])
+  assert.deepEqual(await spriteFrames('', {}), [])
+})
+
+test('spriteFrames: frames 参数越界被钳住（1→1 条，999→≤64）', async () => {
+  const data = { image: ['u1.jpg'], index: Array.from({ length: 200 }, (_, i) => i * 5), img_x_size: 10, img_y_size: 10 }
+  const one = await spriteFrames('BV1XX', { frames: 1, fetchImpl: async () => shotBody(data) })
+  assert.equal(one.length, 1)
+  const many = await spriteFrames('BV1XX', { frames: 999, fetchImpl: async () => shotBody(data) })
+  assert.ok(many.length > 1 && many.length <= 64, `钳位失败：${many.length}`)
 })
