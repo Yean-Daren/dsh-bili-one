@@ -38,6 +38,7 @@ try {
 import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
+import { makeErrLog } from './lib/errlog.mjs'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
@@ -199,6 +200,8 @@ function applyInner(ctx, config) {
 
   // 多账号：activeAccount 空 = 默认 bili_credential.json；填名字 = credentials/<名字>.json
   const CRED_BASE = paths.dir
+  // 错误快照与调用日志：落 <数据目录>/logs。写盘失败不抛、凭证键名自动脱敏（lib/errlog.mjs）
+  const errlog = makeErrLog({ dir: join(paths.dir, 'logs') })
   const credName = () => String(cfg.activeAccount || '').trim().replace(/[^\w.-]/g, '')
   const activeCredFile = () => { const n = credName(); return n ? join(CRED_BASE, 'credentials', `${n}.json`) : paths.credential }
   function saveCredBoth(credential) {
@@ -310,8 +313,27 @@ function applyInner(ctx, config) {
     }
     return classifyResult(await callRaw(name, args, g))
   }
-  /** 调 MCP 统一入口：写操作前面挂闸门 */
+  /**
+   * 调 MCP 统一入口（记账层）：每次调用落一行 runs.jsonl，失败再落一份 last-error.json。
+   * 账本本身绝不干扰主流程 —— errlog 内部一律吞错。
+   */
   async function callRaw(name, args = {}, opts = {}) {
+    const t0 = Date.now()
+    const when = new Date().toISOString()
+    try {
+      const r = await callRawInner(name, args, opts)
+      errlog.recordRun({ when, op: name, ok: r?.ok !== false, elapsedMs: Date.now() - t0, code: r?.code ?? '' })
+      if (r && typeof r === 'object' && r.ok === false) errlog.recordError(r, { op: name, args })
+      return r
+    } catch (e) {
+      errlog.recordRun({ when, op: name, ok: false, elapsedMs: Date.now() - t0, code: e?.biliCode ?? 'THROW' })
+      errlog.recordError(e, { op: name, args })
+      throw e
+    }
+  }
+
+  /** 真正干活的那层：写操作前面挂闸门 */
+  async function callRawInner(name, args = {}, opts = {}) {
     const { write, kind } = normWrite(name, opts.write, opts.kind)
     const ready = await mcpReady()
     if (!ready.ok) throw new Error(ready.why)

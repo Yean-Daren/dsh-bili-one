@@ -153,3 +153,35 @@ test('dir 参数即一切：不读任何环境变量（BILI_ONE_HOME 设脏也�
   delete process.env.BILI_ONE_HOME
   rmSync(d, { recursive: true, force: true })
 })
+
+test('redact: B 站真实凭证键名也脱（验收时补的漏洞）', () => {
+  const out = redact({
+    SESSDATA: 'abc',
+    bili_jct: 'def',
+    DedeUserID: '123',
+    buvid3: 'xyz',
+    access_key: 'k',
+    refresh_token: 'r',
+    csrf: 'c',
+    normal: 'keep',
+    bvid: 'BV1xx',
+  })
+  for (const k of ['SESSDATA', 'bili_jct', 'DedeUserID', 'buvid3', 'access_key', 'refresh_token', 'csrf']) {
+    assert.equal(out[k], '***', `${k} 必须脱敏`)
+  }
+  assert.equal(out.normal, 'keep', '普通字段不能被误脱')
+  assert.equal(out.bvid, 'BV1xx', 'bvid 不是凭证，不该脱')
+})
+
+test('recordError: 真实凭证结构整个进快照也脱干净', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'errlog-cred-'))
+  const log = makeErrLog({ dir })
+  log.recordError(new Error('boom'), {
+    op: 'bili_reply',
+    args: { cookies: { SESSDATA: 'secret-value', bili_jct: 'jct-value' }, bvid: 'BV1xx' },
+  })
+  const raw = readFileSync(join(dir, 'last-error.json'), 'utf8')
+  assert.ok(!raw.includes('secret-value'), 'SESSDATA 值不能出现在文件里')
+  assert.ok(!raw.includes('jct-value'), 'bili_jct 值不能出现在文件里')
+  assert.ok(raw.includes('BV1xx'), '非凭证字段应保留')
+})
