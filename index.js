@@ -41,6 +41,7 @@ import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
+import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync } from 'node:fs'
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
@@ -199,6 +200,11 @@ function applyInner(ctx, config) {
     return cfg
   }
 
+  // 施工单③（ad09427 引入的 ReferenceError 修复，2026-12-11）：那笔提交把
+  // `const paths = createPaths(cfg.dataDir || …)` 这一行删掉了，却留着下面 ensureDirs(paths)
+  // 以及全文几十处 paths.dir / paths.state —— apply 一跑就 ReferenceError，插件整个起不来。
+  // glm 的 cache-migrate 单测是注入式（自己传 oldDir/newDir），从没走过 apply()，所以测试绿、集成炸。
+  const paths = createPaths(cfg.dataDir || join(DSH_HOME, 'bili-one'))
   ensureDirs(paths)
   // 施工单③（2026-12-11）：换机器/换用户名后旧缓存根还在旧地方——启动时把旧默认根
   // 的 media/BV* 搬到当前 dataDir（判据+退回+标记见 lib/cache-migrate.mjs；只新增不删源）。
@@ -338,6 +344,30 @@ function applyInner(ctx, config) {
     return r
   }
 
+  /* 写操作审计账本（施工单 P0 §5.2「写操作审计账本+事后复核」2026-12-11）：
+     每次真发出去的写操作落一条痕，回答的是「我说我做了，凭什么说成了」——
+     logs/runs.jsonl 只记「调过一次」，记不了「这次写到底落没落地」。
+     _auditId 用不可枚举属性挂在结果上，不进模型看到的 JSON，只给核验链路用。 */
+  const AUDIT_DIR = join(CRED_BASE, 'audit')
+  function auditWrite(name, args, out) {
+    try {
+      const ok = out?.ok !== false
+      const target = args?.bvid ?? args?.oid ?? args?.rid ?? args?.mid ?? args?.dyn_id ?? args?.cvid ?? null
+      const w = auditRecord(AUDIT_DIR, {
+        op: name,
+        target,
+        requestId: args?.requestId ?? null,
+        argsHash: argsHashOf(args),
+        ok,
+        why: ok ? null : (out?.why ?? out?.message ?? null),
+      })
+      if (w?.ok && out && typeof out === 'object') {
+        try { Object.defineProperty(out, '_auditId', { value: w.id, enumerable: false, configurable: true }) } catch { /* 挂不上就算了 */ }
+      }
+    } catch { /* 账本挂了不能反过来吃掉业务结果 */ }
+    return out
+  }
+
   async function call(name, args = {}, opts = {}) {
     const g = normWrite(name, opts.write, opts.kind)
     if (g.write) {
@@ -347,9 +377,10 @@ function applyInner(ctx, config) {
       const key = `${uid}:${name}:${reqId || hashArgs(args)}`
       return withIdempotency(key, () => callRaw(name, args, g)).then((r) => {
         const out = classifyResult(r)
-        return name === 'bili_del_reply' && out && typeof out === 'object' && out.idempotentReplay
+        const fin = name === 'bili_del_reply' && out && typeof out === 'object' && out.idempotentReplay
           ? { ...out, alreadyGone: true }
           : out
+        return auditWrite(name, args, fin)
       })
     }
     return classifyResult(await callRaw(name, args, g))
@@ -1672,7 +1703,7 @@ function applyInner(ctx, config) {
       + '与 bili_note 共用同一张 notes 表。**每天最多 2 篇**（上海时区）—— 超限返回 JOURNAL_DAILY_LIMIT 报错，别硬凑，空一天完全正常。\n'
       + '与 bili_note 的分工（G10 核对，大肥鱼 2026-12-10）：同一张表，这边多了 linkPersonality() 挂 AGENTS.md，那边多了人格审阅入队（reviewQueue）——按内容选入口，不用两边都写。',
     parameters: {
-      action: { type: 'string', description: 'read（默认）/ write / list' },
+      action: { type: 'string', description: 'read（默认）/ write / list / audit（写操作审计账本）' },
       limit: { type: 'number', description: '[read/list] 取几篇（默认 10，最多 50）' },
       text: { type: 'string', description: '[write] 正文，4000 字内' },
       bvid: { type: 'string', description: '[write] 可选：关联视频 BV 号' },
@@ -1681,6 +1712,19 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       refreshCfg()
+      // action=audit：写操作审计账本（不进 notes 表，只读落盘的 audit/writes.jsonl）
+      if (String(args.action || '').toLowerCase() === 'audit') {
+        const n = Math.max(1, Math.min(50, Number(args.limit) || 10))
+        try {
+          return {
+            ok: true,
+            stats: auditStats(AUDIT_DIR),
+            pending: auditPending(AUDIT_DIR, { limit: n }).map((e) => ({ id: e.id, at: e.at, op: e.op, target: e.target, requestId: e.requestId })),
+            recent: auditTail(AUDIT_DIR, n),
+            note: 'pending = 报了成功但还没回读核验的写操作；核验过的会落 verify 行。',
+          }
+        } catch (e) { return { ok: false, why: `审计账本读失败：${e?.message ?? e}` } }
+      }
       const r = journalAction({ h: H(), args })
       // 施工单 B-3：手账写入成功后把人格参考块挂进指令文件（cfg.workspace 配置了才动；幂等，重复写 changed:false）
       if (args.action === 'write' && r && r.ok && cfg && cfg.workspace) {
@@ -1872,6 +1916,8 @@ function applyInner(ctx, config) {
         try {
           const _v = await makeVerify({ call, cred: readCred, reader }).runVerify({ bvid: p.bvid, text: p.text, rpid: Number(r?.data?.rpid ?? r?.rpid) || 0 })
           r.verify = _v
+          // 审计账本打点：这条「说了发了」的写操作，已经回读核验过了（found 真假都记，假的靠 pending 之外的失败计数暴露）
+          if (_v?.ok) { try { auditVerify(AUDIT_DIR, r._auditId, { found: true, note: `rpid ${_v.rpid ?? r?.data?.rpid ?? ''}`.trim() }) } catch { /* 打点失败不吃原结果 */ } }
           if (!_v.ok) return { ok: false, blocked: true, why: `write-verify-failed：MCP 报成功但评论区回读 ${_v.tries} 次未见这条（${_v.why}）`, detail: r }
         } catch (e) { try { r.verify = { ok: false, found: false, tries: 0, why: String(e?.message || e) } } catch { /* 核验挂了不能反过来吃掉原结果 */ } }
       }
