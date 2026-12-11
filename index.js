@@ -87,6 +87,7 @@ import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
+import { spriteFrames } from './lib/sprite.mjs' // §5.2 P2：官方 videoshot 取帧（不下载整段）
 import { deletePaths, invalidDeleteModeOf, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一；P23b：守卫先行
 import { requireReason, reasonNote } from './lib/guard.mjs'
 import { check as evidenceCheck, moodWords } from './lib/evidence.mjs' // 情绪证据链（whale 语义）
@@ -1350,6 +1351,7 @@ function applyInner(ctx, config) {
       frames: { type: 'number', description: '抽几帧（默认按设置，8 帧 ≈ 1 张图，最省）' },
       strategy: { type: 'string', description: 'compact（默认）/ skim / standard / full —— 越往后格子越大、越贵' },
       maxSheets: { type: 'number', description: '最多回传几张拼图（默认 4，最多 8）—— 超出的帧按等分丢弃，别一次塞十几张图' },
+      spriteOnly: { type: 'boolean', description: '只用官方雪碧图取帧、不下载整段视频（省流量省时间）—— 回的是「第几秒 → 图URL 第几行第几列」，自己裁一格；需要 ffmpeg 分镜图的别开它' },
     },
     async execute(args, exec) {
       refreshCfg()
@@ -1368,6 +1370,25 @@ function applyInner(ctx, config) {
       const gate = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind: 'look', source: 'tool' })
       if (!gate.ok && gate.reason === 'quota') {
         return { ok: false, bvid, why: gate.note, reason: 'quota', used: gate.used, limit: gate.limit, hint: '先看 bili_info 简介或 bili_subtitle 字幕，明天再细看画面' }
+      }
+
+      // §5.2 P2：spriteOnly —— 只要几张画面时不必下整段视频。
+      // 官方 videoshot 给的是雪碧图 + 帧序号表，算好坐标直接递回去，本地不落文件、不碰 ffmpeg。
+      if (args.spriteOnly === true) {
+        const n = Math.max(1, Math.min(48, Number(args.frames) || 12))
+        let frames = []
+        try { frames = await spriteFrames(bvid, { frames: n }) }
+        catch (e) { log?.(`雪碧图取帧失败 ${bvid}：${e?.message || e}`) }
+        if (!frames.length) {
+          return { ok: false, bvid, why: '官方雪碧图没取到（视频太短 / 已下架 / 接口变了）', hint: '去掉 spriteOnly 走正常抽帧，或先 bili_subtitle 看字幕' }
+        }
+        return {
+          ok: true,
+          bvid,
+          spriteOnly: true,
+          frames,
+          note: '没下视频、没调 ffmpeg。每条是「第几秒 → 雪碧图 URL 的第几行第几列」，按 x/y/w/h 裁一格就是那一帧。',
+        }
       }
 
       // 零件自检先做一遍，缺什么就直说，别等 yt-dlp 报一串英文

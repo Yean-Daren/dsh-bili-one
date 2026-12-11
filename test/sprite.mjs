@@ -2,6 +2,7 @@
 // 覆盖施工单硬要求：秒→格映射、边界（超范围取最后一帧）、index 与 image 对不上时的降级。
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { normalizeShot, frameAt, fetchShot, spriteFrames } from '../lib/sprite.mjs'
 
 // 一份典型 videoshot data：3 张图、30 帧（每 10s 一帧）、每格 160×90。
@@ -159,4 +160,25 @@ test('spriteFrames: frames 参数越界被钳住（1→1 条，999→≤64）', 
   assert.equal(one.length, 1)
   const many = await spriteFrames('BV1XX', { frames: 999, fetchImpl: async () => shotBody(data) })
   assert.ok(many.length > 1 && many.length <= 64, `钳位失败：${many.length}`)
+})
+
+// —— 接线断言：spriteOnly 真的接进了 bili_watch，且不依赖 ffmpeg/storyboard ——
+test('index.js 的 bili_watch 有 spriteOnly 分支，且该分支在 findStoryboard 之前', () => {
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  assert.ok(/import \{ spriteFrames \} from '\.\/lib\/sprite\.mjs'/.test(src), '没 import spriteFrames')
+  assert.ok(/spriteOnly: \{ type: 'boolean'/.test(src), 'spriteOnly 没进参数表')
+  const iBranch = src.indexOf('if (args.spriteOnly === true)')
+  const iSb = src.indexOf('const sb = findStoryboard()')
+  assert.ok(iBranch > 0, '没有 spriteOnly 分支')
+  assert.ok(iSb > 0 && iBranch < iSb, 'spriteOnly 分支必须在 findStoryboard 之前，否则没装 storyboard 的机器还是用不了')
+})
+
+test('协议相对 URL（//bimp...）被补成 https:', () => {
+  const shot = normalizeShot({ image: ['//bimp.hdslb.com/a.jpg'], index: [0], img_x_size: 480, img_y_size: 270 })
+  assert.equal(shot.images[0], 'https://bimp.hdslb.com/a.jpg')
+  const at = frameAt(shot, 0)
+  assert.match(at.imgUrl, /^https:\/\//)
+  // 已经是完整 URL 的原样保留
+  const s2 = normalizeShot({ image: ['https://x/y.jpg'], index: [0], img_x_size: 1, img_y_size: 1 })
+  assert.equal(s2.images[0], 'https://x/y.jpg')
 })
