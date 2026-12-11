@@ -37,6 +37,7 @@ try {
 
 import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
+import { asId, pickId } from './lib/id.mjs' // 长 rpid 一律字符串：20 位过 Number 静默丢精度
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeVerify } from './lib/verify.mjs'
@@ -1639,14 +1640,14 @@ function applyInner(ctx, config) {
     description: '看楼中楼：某条评论底下的回复。不给 rpid 就自动取热评第一条当根，用来判断「楼里在吵什么」。',
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
-      rpid: { type: 'number', description: '根评论 id（不给就取热评第一条）' },
+      rpid: { type: 'string', description: '根评论 id（不给就取热评第一条）。超过 15 位的 rpid **必须传字符串**，数字会被 JS 丢掉精度' },
       num: { type: 'number', description: '取几条回复（默认 20，最多 49）' },
     },
     async execute(args) {
       const bvid = String(args?.bvid ?? '').trim()
       if (!bvid) return { ok: false, why: '要给 bvid' }
       return debrief.thread(bvid, readCred(), {
-        rpid: Number(args?.rpid) || 0,
+        rpid: asId(args?.rpid), // 长 ID 传字符串，别过 Number（lib/id.mjs）
         ps: Math.min(49, Number(args?.num) || 20),
       })
     },
@@ -2173,8 +2174,8 @@ function applyInner(ctx, config) {
       reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       bvid: { type: 'string', description: 'BV号' },
       text: { type: 'string', description: '评论正文（短、干净、纯文本）' },
-      rpid: { type: 'number', description: '要回复的评论 id（0/不填 = 发新评论）' },
-      root: { type: 'number', description: '楼中楼才填：楼层根评论 id' },
+      rpid: { type: 'string', description: '要回复的评论 id（0/不填 = 发新评论）。超过 15 位必须传字符串' },
+      root: { type: 'string', description: '楼中楼才填：楼层根评论 id。超过 15 位必须传字符串' },
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过"自动评论关着"的闸' },
       personaCandidateId: { type: 'string', description: '可选：挑一条互动人格候选来发（id 来自 bili_candidates 的候选列表）；不传就不走人格' },
       personaSentence: { type: 'string', description: '可选：配合 personaCandidateId，这条候选要说的那句话（不传则用 reason）' },
@@ -2192,10 +2193,11 @@ function applyInner(ctx, config) {
         const _d = getDraft(DRAFT_FILE(), String(args.draftId))
         if (!_d) return { ok: false, code: 'DRAFT_NOT_FOUND', why: `草稿 ${args.draftId} 不存在或已过期`, hint: '用 bili_reply_draft action:"list" 看还有哪些草稿' }
         if (_d.status !== 'pending') return { ok: false, code: 'DRAFT_NOT_PENDING', why: `草稿 ${args.draftId} 的状态是 ${_d.status}，不能再发`, hint: '只有 pending 的草稿能发；sent/dropped 已经定案了' }
-        Object.assign(args, { bvid: _d.bvid, text: _d.text, rpid: _d.rpid || 0, root: _d.root || 0 })
+        Object.assign(args, { bvid: _d.bvid, text: _d.text, rpid: asId(_d.rpid), root: asId(_d.root) })
         if (!args.evidence && _d.evidence) args.evidence = _d.evidence
       }
-      const isNew = !Number(args.rpid)
+      const _rid = asId(args.rpid)
+      const isNew = !_rid || _rid === '0' // '0' 与空都算新评论（0 是「不回复」的哨兵值）
       // R23-4 拍 C（大肥鱼 2026-12-10）：闸去掉 isNew 条件——楼中楼回复此前完全绕闸
       // （autoComment 默认 false 时新评论被拦、回复裸奔），现在统一管「自动评论（含回复）」。
       // force 语义三道独立：本闸只管 autoComment 开关；requireReason 照旧必填；traffic 写闸不受影响。
@@ -2257,8 +2259,8 @@ function applyInner(ctx, config) {
         const _sv = saveDraft(DRAFT_FILE(), {
           bvid: p.bvid,
           text: p.text,
-          rpid: Number(args.rpid) || 0,
-          root: Number(args.root) || 0,
+          rpid: asId(args.rpid),
+          root: asId(args.root),
           evidence: args.evidence || '',
           reason: _reason,
           evidenceChecked: _mood.length ? { mood: _mood, ok: !!_evHit, evidence: _evHit || '' } : null,
@@ -2277,8 +2279,9 @@ function applyInner(ctx, config) {
         }
       }
       if (!isNew) {
-        p.rpid = Number(args.rpid)
-        if (Number(args.root)) p.root = Number(args.root)
+        p.rpid = asId(args.rpid)
+        const _pRoot = asId(args.root)
+        if (_pRoot && _pRoot !== '0') p.root = _pRoot
       }
       let r
       try { r = await call('bili_reply', p, { write: true }) }
@@ -2291,7 +2294,7 @@ function applyInner(ctx, config) {
       // 楼中楼核对走 bili_check 手动（模型可主动调）。
       if (r?.ok && isNew) {
         try {
-          const _v = await makeVerify({ call, cred: readCred, reader }).runVerify({ bvid: p.bvid, text: p.text, rpid: Number(r?.data?.rpid ?? r?.rpid) || 0 })
+          const _v = await makeVerify({ call, cred: readCred, reader }).runVerify({ bvid: p.bvid, text: p.text, rpid: pickId(r?.data) || pickId(r) })
           r.verify = _v
           // 审计账本打点：这条「说了发了」的写操作，已经回读核验过了（found 真假都记，假的靠 pending 之外的失败计数暴露）
           if (_v?.ok) { try { auditVerify(AUDIT_DIR, r._auditId, { found: true, note: `rpid ${_v.rpid ?? r?.data?.rpid ?? ''}`.trim() }) } catch { /* 打点失败不吃原结果 */ } }
@@ -2300,7 +2303,7 @@ function applyInner(ctx, config) {
       }
       // 待审回复队列（whale）：从草稿发出去并成功了，草稿定案为 sent（不删，留着当初审的那份）
       if (r?.ok && args.draftId) {
-        try { decideDraft(DRAFT_FILE(), String(args.draftId), 'sent', { rpid: Number(r?.data?.rpid ?? r?.rpid) || 0 }) } catch { /* 定案失败不影响已发出的评论 */ }
+        try { decideDraft(DRAFT_FILE(), String(args.draftId), 'sent', { rpid: pickId(r?.data) || pickId(r) }) } catch { /* 定案失败不影响已发出的评论 */ }
         if (r && typeof r === 'object') r.draftId = String(args.draftId)
       }
       return r
@@ -2350,7 +2353,7 @@ function applyInner(ctx, config) {
       + '🔴 删了就是删了，没有后悔药 —— 删之前先确认 rpid 是自己的那条。',
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
-      rpid: { type: 'number', description: '要撤回的评论 id（必须是自己的）' },
+      rpid: { type: 'string', description: '要撤回的评论 id（必须是自己的）。超过 15 位必须传字符串' },
       reason: { type: 'string', description: '为什么撤回（写进日记，方便事后复盘）' },
       requestId: { type: 'string', description: '幂等键。重试时保持原样，24 小时内同一串只删一次；不传则按参数哈希自动生成' },
     },
@@ -2361,8 +2364,8 @@ function applyInner(ctx, config) {
          体检抓出：它当时只有 traffic 写闸、没有 reason 闸，比 bili_reply 还松 */
       const _g = requireReason('bili_del', args); if (_g) return _g
       const bvid = String(args.bvid ?? '')
-      const rpid = Number(args.rpid) || 0
-      if (!bvid || !rpid) return { ok: false, why: '缺 bvid 或 rpid' }
+      const rpid = asId(args.rpid)
+      if (!bvid || !rpid || rpid === '0') return { ok: false, why: '缺 bvid 或 rpid' }
       const r = await call('bili_del_reply', { bvid, rpid }, { write: true, kind: 'del' })
       return r
     },

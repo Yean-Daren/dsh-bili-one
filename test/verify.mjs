@@ -9,7 +9,7 @@ test('verify: rpid 命中 → ok+found+via=rpid', async () => {
   const list = [{ rpid: 111, content: { message: '第一条' } }, { rpid: 222, content: { message: '第二条' } }]
   const v = makeVerify({ call: async () => ({ data: { replies: list } }), sleepMs: SLEEP })
   const r = await v.runVerify({ bvid: 'BV1x', text: '第二条', rpid: 222 })
-  assert.equal(r.ok, true); assert.equal(r.found, true); assert.equal(r.via, 'rpid'); assert.equal(r.rpid, 222); assert.equal(r.tries, 1)
+  assert.equal(r.ok, true); assert.equal(r.found, true); assert.equal(r.via, 'rpid'); assert.equal(r.rpid, '222'); assert.equal(r.tries, 1)
 })
 
 test('verify: 无 rpid 按 text 前 20 字命中', async () => {

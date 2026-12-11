@@ -65,7 +65,7 @@ test('decideDraft 改状态 + 记 decidedAt + 合并 extra', () => {
   const d = getDraft(file, id)
   assert.equal(d.status, 'sent')
   assert.equal(d.decidedAt, 99)
-  assert.equal(d.rpid, 322843370081)
+  assert.equal(d.rpid, '322843370081')
 })
 
 test('decideDraft 对不存在 / 非法状态都拒绝，且不写坏账本', () => {
