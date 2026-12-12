@@ -87,7 +87,9 @@ const SPEC = [
   { op: 'watch', args: { bvid: BV, frames: 2 }, fields: ['frames', 'sheets'], timeout: 150_000 },
   { op: 'ocr', args: { bvid: BV, frames: 2 }, fields: ['sheets', 'frames'], timeout: 150_000 },
   { op: 'ocr_ready', args: {}, fields: ['ok'] },
-  { op: 'asr', args: { bvid: BV }, fields: ['text'], timeout: 150_000 },
+  // whisper CPU int8 转 5 分钟片约 2 分钟（lib/asr.mjs 自己给 900s），探活别比产品还急
+  // 超长正文会被 registry 出口裁剪成 {truncated,fullTextFile,note}，只认 text 会误判 EMPTY
+  { op: 'asr', args: { bvid: BV }, fields: ['text', 'fullTextFile'], timeout: 600_000 },
   { op: 'asr_ready', args: {}, fields: ['ok'] },
 
   // ── 收藏 / 历史 / 候选 ──
@@ -126,7 +128,8 @@ const SPEC = [
   { op: 'live_watching', args: {}, fields: ['ok'] },
   { op: 'live_feed', args: { room_id: ROOM, seconds: 3, max_items: 3 }, fields: ['events_seen', 'counts'], timeout: 60_000 },
   { op: 'live_doctor', args: {}, fields: ['ok'] },
-  { op: 'live_asr_probe', args: {}, fields: ['ok'] },
+  // 探测要先加载 whisper 模型，冷启动 40-60s 起
+  { op: 'live_asr_probe', args: {}, fields: ['ok'], timeout: 150_000 },
   { op: 'live_audio_status', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_watch_status', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_allow', args: { action: 'list' }, fields: ['ok', 'allowed', 'rooms'] },

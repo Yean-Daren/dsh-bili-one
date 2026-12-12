@@ -583,7 +583,9 @@ function applyInner(ctx, config) {
           throw e
         }
       }
-      const id = traffic.beforeWrite({ url: `live://${name}`, body: args, kind: 'write' })
+      // 停止类天然幂等：同一间房再停一次，真实结果仍是「已停」，不该当成重复发送拦下
+      const allowRepeat = /(^|_)(stop)$/.test(String(name || ''))
+      const id = traffic.beforeWrite({ url: `live://${name}`, body: args, kind: 'write', allowRepeat })
       try {
         const r = await timed(() => liveMcp.call(name, args), name, opts.deadlineMs ?? DEFAULT_WRITE_MS)
         traffic.markSent(id)
