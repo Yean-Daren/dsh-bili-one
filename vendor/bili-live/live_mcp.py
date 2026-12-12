@@ -39,6 +39,25 @@ HOME = Path(os.environ.get("DSH_BILI_LIVE_HOME") or Path(__file__).parent).expan
 # live_chat_worker 就全变成「找不到脚本」。脚本永远跟着本文件走。
 SCRIPT_DIR = Path(__file__).parent.resolve()
 
+def _asr_python():
+    """转写和体检必须用同一个解释器。
+
+    faster-whisper / ctranslate2 装在仓库自带的 venv 里（deps/.venv-asr），
+    而 MCP 自己是另一个 python。以前体检硬用 sys.executable，报出来的引擎状态
+    跟真正转写时用的解释器不是一回事 —— 体检说没引擎，实际转写跑得好好的。
+    顺序：环境变量 > 仓库 venv > MCP 自己那个。
+    """
+    env = os.environ.get("DSH_BILI_LIVE_ASR_PYTHON")
+    if env:
+        return env
+    for rel in (("deps", ".venv-asr", "Scripts", "python.exe"),
+                ("deps", ".venv-asr", "bin", "python")):
+        cand = (SCRIPT_DIR / ".." / "..").joinpath(*rel).resolve()
+        if cand.is_file():
+            return str(cand)
+    return sys.executable
+
+
 CRED_FILE = HOME / "bili_credential.json"
 STATE_FILE = HOME / "live-send-state.json"
 LOG_FILE = HOME / "logs" / "danmaku.jsonl"
@@ -1363,8 +1382,8 @@ async def bili_live_audio_start(
         (d / "stop.flag").unlink()
     except FileNotFoundError:
         pass
-    # 转写引擎（faster-whisper）可能装在另一个 venv 里：DSH_BILI_LIVE_ASR_PYTHON 指过去即可
-    audio_python = os.environ.get("DSH_BILI_LIVE_ASR_PYTHON") or sys.executable
+    # 转写引擎（faster-whisper）可能装在另一个 venv 里：交给 _asr_python 统一解析
+    audio_python = _asr_python()
     cmd = [
         audio_python,
         str(AUDIO_SCRIPT),
@@ -1511,7 +1530,7 @@ async def bili_live_asr_probe() -> str:
         return json.dumps({"ok": False, "error": "找不到探测脚本：" + str(AUDIO_PROBE)}, ensure_ascii=False)
     try:
         proc = subprocess.run(  # noqa: S603
-            [sys.executable, str(AUDIO_PROBE)],
+            [_asr_python(), str(AUDIO_PROBE)],
             capture_output=True,
             timeout=180,
             env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},

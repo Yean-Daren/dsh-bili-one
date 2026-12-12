@@ -129,7 +129,10 @@ const SPEC = [
   { op: 'live_feed', args: { room_id: ROOM, seconds: 3, max_items: 3 }, fields: ['events_seen', 'counts'], timeout: 60_000 },
   { op: 'live_doctor', args: {}, fields: ['ok'] },
   // 探测要先加载 whisper 模型，冷启动 40-60s 起
-  { op: 'live_asr_probe', args: {}, fields: ['ok'], timeout: 240_000 },
+  // 体检要真起一个 python 去点 CUDA：正常 14s（venv 里 ctranslate2 齐全）。
+  // 超 30s 没回 = MCP 常驻进程还是旧的解释器（改了 _asr_python 要重启才生效），
+  // 别干等 120s 的看门狗，直接判 TIMEOUT 提醒去重启。
+  { op: 'live_asr_probe', args: {}, fields: ['ok'], timeout: 30_000 },
   { op: 'live_audio_status', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_watch_status', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_allow', args: { action: 'list' }, fields: ['ok', 'allowed', 'rooms'] },
