@@ -70,3 +70,38 @@ test('pending（发了没确认）的重复仍要拦 —— 那是结果不明�
     /上次发出去了但没确认结果/,
   )
 })
+
+// ── 状态文件格式版本 ──────────────────────────────────────────────
+// 版本对不上时**绝不能退回 empty()**：那等于把当天额度、退避、指纹全清零，闸门就开了。
+
+test('老状态文件（没有 protocol 字段）照样能读，账不丢', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bili-traffic-old-'))
+  const file = path.join(dir, 'traffic.json')
+  // 先造一个「老版本」文件：有今天的账，没有 protocol 字段。
+  // day/hour 必须是当天，否则 rollClock 会按跨天逻辑把账清零（那是另一条正确行为）。
+  const d = new Date()
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const hour = `${day}T${String(d.getHours()).padStart(2, '0')}`
+  fs.writeFileSync(file, JSON.stringify({ v: 1, day, hour, writeDay: 7, readDay: 2, prints: {}, printsAt: {} }))
+  const g = createTrafficGuard({ file, settings: { writeGapSec: 0, writeDaily: 100 } })
+  assert.equal(g.status().writeDay, 7, '老文件的账要接着算，不能当成 0')
+})
+
+test('状态文件格式版本不符时直接抛，不许静默清零', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bili-traffic-ver-'))
+  const file = path.join(dir, 'traffic.json')
+  fs.writeFileSync(file, JSON.stringify({ v: 1, protocol: 999, writeDay: 7 }))
+  assert.throws(
+    () => createTrafficGuard({ file }),
+    /写闸状态文件格式不符：文件 v999，本进程要 v2/,
+    '版本不符必须炸出来，让人去对版本，而不是悄悄把额度清零',
+  )
+})
+
+test('写进去的状态带 protocol，二次加载认得出', () => {
+  const { g, file } = freshGuard()
+  const id = g.beforeWrite({ url: URL, body: BODY, kind: 'write' })
+  g.markSent(id)
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.equal(raw.protocol, 2, '落盘必须带格式版本')
+})

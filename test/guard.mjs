@@ -5,7 +5,10 @@
 //   2. 名单外的工具想要 write，**必须抛错**，不许静默放行；
 //   3. 只读工具不受影响（write=false，且不改 kind）。
 
-import { WRITE_TOOLS, normWrite, isWriteTool } from '../lib/write-guard.mjs'
+import {
+  WRITE_TOOLS, normWrite, isWriteTool,
+  PROTOCOL_VERSION, assertProtocol, CHANNELS, CHANNEL_KINDS, channelOf, auditChannels,
+} from '../lib/write-guard.mjs'
 
 let pass = 0
 let fail = 0
@@ -70,6 +73,30 @@ ok('live_allow remove：仍判写', normWrite('bili_live_allow', undefined, unde
 ok('live_allow 无 action：仍判写（保守）', normWrite('bili_live_allow', undefined, undefined, {}).write === true)
 ok('live_allow 不传 args：仍判写（保守）', normWrite('bili_live_allow', undefined, undefined).write === true)
 ok('没有读豁免的写工具：action=list 也判写', normWrite('bili_live_send', undefined, undefined, { action: 'list' }).write === true)
+
+// ── 跨进程协议版本：同进程不管，跨进程必须报且必须相等 ──────────────
+ok('同进程（无 from）不校验协议版本', (() => { assertProtocol({}); return true })())
+ok('跨进程报了当前版本：放行', (() => { assertProtocol({ from: 'live_mcp', protocol: PROTOCOL_VERSION }); return true })())
+ok('跨进程没报版本：拒', (() => {
+  try { assertProtocol({ from: 'live_mcp' }); return false } catch { return true }
+})())
+ok('跨进程版本不符：拒', (() => {
+  try { assertProtocol({ from: 'tool-probe', protocol: PROTOCOL_VERSION + 1 }); return false } catch { return true }
+})())
+ok('版本字符串 "1" 也认', (() => { assertProtocol({ from: 'smoke', protocol: String(PROTOCOL_VERSION) }); return true })())
+
+// ── 通道白名单：每个写工具都必须有归口 ──────────────────────────
+ok('名单与通道表一一对应（加了写工具忘认领通道会在这里炸）', auditChannels().ok === true)
+ok('通道表没有名单外的孤儿', auditChannels().orphan.length === 0)
+for (const t of WRITE_TOOLS) {
+  ok(`${t} 有通道且在白名单内`, CHANNEL_KINDS.has(channelOf(t)))
+}
+ok('未知写工具认领通道：拒', (() => {
+  try { channelOf('bili_not_a_write_tool'); return false } catch { return true }
+})())
+ok('bili_reply 归 comment 通道', channelOf('bili_reply') === 'comment')
+ok('bili_send_message 归 dm 通道', channelOf('bili_send_message') === 'dm')
+ok('bili_live_send 归 live 通道', channelOf('bili_live_send') === 'live')
 
 // ── 汇总 ──────────────────────────────────────────────────
 console.log(`guard: ${pass} passed, ${fail} failed`)
