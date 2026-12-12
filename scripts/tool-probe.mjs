@@ -78,7 +78,7 @@ const SPEC = [
   { op: 'danmaku', args: { bvid: BV, num: 5 }, fields: ['danmakus'] },
   { op: 'cover', args: { bvid: BV }, fields: ['url'] },
   { op: 'audio', args: { bvid: BV }, fields: ['url'] },
-  { op: 'source', args: { bvid: BV }, fields: ['ok'] },
+  { op: 'source', args: { source_kind: 'bvid', id: BV }, fields: ['source', 'raw'] },
   { op: 'thread', args: { bvid: BV }, fields: ['replies'] },
   { op: 'debrief', args: { bvid: BV, top: 3 }, fields: ['ok'], timeout: 120_000 },
   { op: 'highlights', args: { room_id: ROOM, limit: 3 }, fields: ['candidates', 'highlights'] },
@@ -99,7 +99,7 @@ const SPEC = [
   { op: 'favorite', args: {}, mode: 'skip', why: '真写收藏' },
   { op: 'history', args: { num: 3 }, fields: ['list'] },
   { op: 'candidates', args: { action: 'list', limit: 3 }, fields: ['candidates'] },
-  { op: 'scan', args: { direction: 'history' }, fields: ['ok'] },
+  { op: 'scan', args: { direction: 'history' }, fields: ['ok'], mode: 'env', why: '要用当前对话的会话权限，探活环境里没有' },
   { op: 'import', args: {}, mode: 'skip', why: '往账本里写条目（无 dryRun），需要真实 bvid 语义' },
 
   // ── 笔记 / 记忆 / 人格 / 账本 ──
@@ -119,7 +119,7 @@ const SPEC = [
   { op: 'notify', args: { text: 'probe ping', channel: 'stdout' }, fields: ['ok'], note: '走 stdout，不对外发消息' },
 
   // ── 直播（只读为主） ──
-  { op: 'live', args: { room: ROOM, dryRun: true }, fields: ['ok'], note: 'dryRun 探活' },
+  { op: 'live', args: { room: ROOM, msg: 'probe ping', dryRun: true }, fields: ['ok'], note: 'dryRun 探活，不发' },
   { op: 'live_info', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_status', args: { room: ROOM }, fields: ['ok'] },
   { op: 'live_history', args: { room: ROOM, limit: 3 }, fields: ['messages'], allowEmpty: true },
@@ -129,7 +129,7 @@ const SPEC = [
   { op: 'live_feed', args: { room_id: ROOM, seconds: 3, max_items: 3 }, fields: ['events_seen', 'counts'], timeout: 60_000 },
   { op: 'live_doctor', args: {}, fields: ['ok'] },
   // 探测要先加载 whisper 模型，冷启动 40-60s 起
-  { op: 'live_asr_probe', args: {}, fields: ['ok'], timeout: 150_000 },
+  { op: 'live_asr_probe', args: {}, fields: ['ok'], timeout: 240_000 },
   { op: 'live_audio_status', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_watch_status', args: { room_id: ROOM }, fields: ['ok'] },
   { op: 'live_allow', args: { action: 'list' }, fields: ['ok', 'allowed', 'rooms'] },
@@ -139,7 +139,7 @@ const SPEC = [
   { op: 'live_watch_stop', args: { room_id: ROOM }, fields: ['ok'], note: '停一个没在跑的监听，应回 not running' },
   { op: 'live_audio_start', args: {}, mode: 'skip', why: '起音频采集 + ASR 常驻进程' },
   { op: 'live_audio_stop', args: { room_id: ROOM }, fields: ['ok'], note: '同理，停一个没在采的' },
-  { op: 'check', args: { text: 'probe acceptance text' }, fields: ['ok'] },
+  { op: 'check', args: { kind: 'comment', bvid: BV, text: 'probe acceptance text' }, fields: ['ok'] },
 ]
 
 // ── 与总表对账：有格漏了就直接报出来，别让「全量」变成口号 ────────────────
