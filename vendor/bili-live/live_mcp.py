@@ -34,6 +34,11 @@ from bilibili_api import Credential, Danmaku, live, search
 # $DSH_HOME/bili-live/ —— 凭证、放行名单、日志都落在那里，**不写进插件包**。
 HOME = Path(os.environ.get("DSH_BILI_LIVE_HOME") or Path(__file__).parent).expanduser().resolve()
 
+# 脚本目录 ≠ 数据目录。上面 HOME 会被人为指到 $DSH_HOME/bili-one（凭证/名单/日志落脚处），
+# 所以**不能**用 HOME 去拼同目录的 .py —— 那样 os.environ 一设，asr_probe/live_audio/
+# live_chat_worker 就全变成「找不到脚本」。脚本永远跟着本文件走。
+SCRIPT_DIR = Path(__file__).parent.resolve()
+
 CRED_FILE = HOME / "bili_credential.json"
 STATE_FILE = HOME / "live-send-state.json"
 LOG_FILE = HOME / "logs" / "danmaku.jsonl"
@@ -877,7 +882,7 @@ async def bili_live_watching() -> str:
 
 
 WATCH_ROOT = HOME / "live-chat"
-WORKER_SCRIPT = Path(os.environ.get("DSH_BILI_LIVE_WORKER") or (HOME / "live_chat_worker.py")).expanduser().resolve()
+WORKER_SCRIPT = Path(os.environ.get("DSH_BILI_LIVE_WORKER") or (SCRIPT_DIR / "live_chat_worker.py")).expanduser().resolve()
 
 
 def _watch_dir(room_id: int) -> Path:
@@ -1260,8 +1265,8 @@ async def bili_live_watch_stop(room_id: Union[int, str] = "") -> str:
 # → live-chat/<房间>/audio.jsonl。这个 MCP 只负责 起 / 停 / 看状态 / 读转录，
 # 不自己转写，免得一次识别把 MCP 挡住。
 
-AUDIO_SCRIPT = Path(os.environ.get("DSH_BILI_LIVE_AUDIO") or (HOME / "live_audio.py")).expanduser()
-AUDIO_PROBE = Path(os.environ.get("DSH_BILI_LIVE_AUDIO_PROBE") or (HOME / "asr_probe.py")).expanduser()
+AUDIO_SCRIPT = Path(os.environ.get("DSH_BILI_LIVE_AUDIO") or (SCRIPT_DIR / "live_audio.py")).expanduser()
+AUDIO_PROBE = Path(os.environ.get("DSH_BILI_LIVE_AUDIO_PROBE") or (SCRIPT_DIR / "asr_probe.py")).expanduser()
 
 
 def _audio_snapshot(d: Path) -> dict:

@@ -60,6 +60,17 @@ for (const n of reads) {
 // 只读也能带自定义 kind（不因名单外被拒）
 ok('只读 kind 透传', normWrite('bili_search', false, 'fav').kind === 'fav')
 
+// ── 3b. 名册类工具按 action 认读（READ_ACTIONS）──────────────
+// 坑：bili_live_allow 因 add/remove 被整格判写，action=list 也跟着过写闸+幂等指纹，
+// 同一个 list 第二次直接被「相同操作已经发过一遍了」拒掉（2026-12-12 探活实测）。
+ok('live_allow list：判读', normWrite('bili_live_allow', undefined, undefined, { action: 'list' }).write === false)
+ok('live_allow list：大小写空格不误判', normWrite('bili_live_allow', undefined, undefined, { action: ' list ' }).write === false)
+ok('live_allow add：仍判写', normWrite('bili_live_allow', undefined, undefined, { action: 'add' }).write === true)
+ok('live_allow remove：仍判写', normWrite('bili_live_allow', undefined, undefined, { action: 'remove' }).write === true)
+ok('live_allow 无 action：仍判写（保守）', normWrite('bili_live_allow', undefined, undefined, {}).write === true)
+ok('live_allow 不传 args：仍判写（保守）', normWrite('bili_live_allow', undefined, undefined).write === true)
+ok('没有读豁免的写工具：action=list 也判写', normWrite('bili_live_send', undefined, undefined, { action: 'list' }).write === true)
+
 // ── 汇总 ──────────────────────────────────────────────────
 console.log(`guard: ${pass} passed, ${fail} failed`)
 if (fail) {

@@ -61,7 +61,6 @@ import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（202
 import { record as recordCredibility, verdictOf, get as getCredibility } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
 import { saveDraft, getDraft, listDrafts, decideDraft } from './lib/reply-draft.mjs'
 import { buildAxes, renderAxes } from './lib/opinion-axes.mjs' // 矩阵 §5.2 P2（whale）：待审回复队列
-const DRAFT_FILE = () => join(paths.dir, 'reply-drafts.json')
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { migrateLegacyCache } from './lib/cache-migrate.mjs'
@@ -228,6 +227,9 @@ function applyInner(ctx, config) {
   // glm 的 cache-migrate 单测是注入式（自己传 oldDir/newDir），从没走过 apply()，所以测试绿、集成炸。
   const paths = createPaths(cfg.dataDir || join(DSH_HOME, 'bili-one'))
   ensureDirs(paths)
+  // 回复草稿文件：必须在这个作用域里定义 —— paths 是 createPaths 的局部量，
+  // 放模块顶层会 ReferenceError: paths is not defined（bili_reply_draft 曾整体不可用）。
+  const DRAFT_FILE = () => join(paths.dir, 'reply-drafts.json')
   // 施工单③（2026-12-11）：换机器/换用户名后旧缓存根还在旧地方——启动时把旧默认根
   // 的 media/BV* 搬到当前 dataDir（判据+退回+标记见 lib/cache-migrate.mjs；只新增不删源）。
   try {
@@ -552,7 +554,7 @@ function applyInner(ctx, config) {
   /** 调直播工具统一入口：白名单在 live-mcp.mjs 内收口，写闸与 call() 同构走 traffic */
   async function liveCall(name, args = {}, opts = {}) {
     if (!LIVE_TOOLS.includes(name)) return { ok: false, why: `未知直播工具：${name}` }
-    const { write } = normWrite(name, opts.write, opts.kind)
+    const { write } = normWrite(name, opts.write, opts.kind, args) // 第 4 参：按 action 认读操作（见 READ_ACTIONS）
     if (write) {
       // 直播弹幕走这条路，绕不到 callRawInner —— 限流要在这里再拦一次。
       const rl = rlOf(name, args)
