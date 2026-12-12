@@ -1,7 +1,7 @@
 // 帧缓存三键一致性 + 跨进程锁 测试（注入 fs=tmpdir 真文件/clock=fake）
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, writeFileSync, existsSync, utimesSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, existsSync, utimesSync, readdirSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeFrameCache, frameKey, isLegacyFrameName } from '../lib/frame-cache.mjs';
@@ -72,4 +72,28 @@ test('锁：释放后可再次获取', async () => {
   await fc.withFrameLock('BV1PUWX69E33', async () => 1);
   const r = await fc.withFrameLock('BV1PUWX69E33', async () => 2);
   assert.equal(r.result, 2);
+});
+
+test('锁：cacheDir 不存在也要能拿（openSync wx 不造目录，ENOENT 会炸）', async () => {
+  const fresh = join(mkdtempSync(join(tmpdir(), 'fc-fresh-')), 'nested', 'frames');
+  assert.equal(existsSync(fresh), false);
+  const f2 = makeFrameCache({ fs, cacheDir: fresh, clock, lockWaitMs: 400, lockStaleMs: 1000, sleep: async () => {} });
+  const r = await f2.withFrameLock('BV1PUWX69E44', async () => 'ok');
+  assert.equal(r.locked, true);
+  assert.equal(r.result, 'ok');
+  assert.equal(existsSync(fresh), true);
+  rmSync(join(fresh, '..'), { recursive: true, force: true });
+});
+
+test('接线：lib/ocr.mjs 单帧抽取真的走缓存+锁（不是只测库）', () => {
+  const src = readFileSync(join(import.meta.dirname, '..', 'lib', 'ocr.mjs'), 'utf8');
+  assert.match(src, /import \{ makeFrameCache \} from '\.\/frame-cache\.mjs'/, '没 import frame-cache');
+  assert.match(src, /withFrameLock\(bvid/, '没套跨进程锁');
+  assert.match(src, /fc\.get\(\{ bvid, cid: fp, at: sec \}\)/, '没按 bvid+指纹+at 查缓存');
+  assert.match(src, /fc\.put\(\{ bvid, cid: fp, at: sec/, '没写缓存');
+  // 两处单帧分支都必须走 frameAt，不能绕过缓存直抽
+  const grabs = src.split('grabFrame(file, at, out)').length - 1;
+  assert.equal(grabs, 2, `frameAt 内部应只有降级与写缓存两处直抽，实际 ${grabs} 处`);
+  assert.ok(src.includes('frameAt({ bvid, file, at })'), '单帧分支没走 frameAt');
+  assert.ok(src.includes('frameAt({ bvid, file, at: t })'), '多帧分支没走 frameAt');
 });
