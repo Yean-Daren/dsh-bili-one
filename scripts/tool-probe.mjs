@@ -26,7 +26,7 @@
  */
 import { pathToFileURL } from 'node:url'
 import { resolve, dirname } from 'node:path'
-import { writeFileSync, readFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, readFileSync, mkdirSync, statSync } from 'node:fs'
 
 const ROOT = resolve(import.meta.dirname ?? '.', '..')
 const mod = await import(pathToFileURL(resolve(ROOT, 'index.js')).href)
@@ -167,6 +167,12 @@ async function call(op, args, timeoutMs = 60_000) {
   return { out, err, timedOut, ms }
 }
 
+// 箱子收缩层识别（box/registry.mjs shrink 的产物形态）：truncated:true 且带 originalLength。
+// 见到它就知道「真返回被换成外壳了」，判据要改看落盘文件，不能再看原始字段名。
+function isShrunk(out) {
+  return !!(out && typeof out === 'object' && out.truncated === true && 'originalLength' in out)
+}
+
 function shape(out) {
   if (out == null) return 'null'
   if (typeof out !== 'object') return typeof out
@@ -208,6 +214,19 @@ for (const s of SPEC) {
     if (/未登录|没有|不存在|没找到|需要|缺|为空|无凭证|not found|login/i.test(note)) kind = 'NOTE'
   } else if (r.out && typeof r.out === 'object' && r.out.env === false) {
     kind = 'ENV'; note = String(r.out.why ?? r.out.hint ?? '依赖缺失').slice(0, 200)
+  } else if (isShrunk(r.out)) {
+    // 箱子的收缩层（box/registry.mjs shrink）：返回超过 trim.cap 就被换成
+    // { ok, op, truncated:true, originalLength, fullTextFile, note } —— 原始字段一个都不剩。
+    // 这种「被收窄」恰恰是返回很大的证据，必须按落盘文件判，不能按 fields 判，
+    // 否则大返回类工具永远 EMPTY，把「有数据」误报成「没字段」。
+    const f = r.out.fullTextFile
+    let bytes = 0
+    if (f) { try { bytes = statSync(f).size } catch { /* 落盘文件读不到就走 originalLength 判 */ } }
+    const hasData = bytes > 0 || (Number(r.out.originalLength) > 0)
+    kind = hasData ? 'OK' : 'EMPTY'
+    note = hasData
+      ? `收窄落盘 ${bytes}B（原始 ${r.out.originalLength} 字符）`
+      : '收窄但落盘为空'
   } else if (s.allowEmpty && r.out && typeof r.out === 'object' && s.fields.every(f => Array.isArray(r.out[f]) || r.out[f] === undefined)) {
     // 新装机器上「没笔记 / 没记忆 / 没手账 / 没草稿 / 没监听记录」是正常态，不是缺字段
     kind = 'OK'; note = '空（本地还没有这类数据）'
