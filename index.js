@@ -103,6 +103,8 @@ import { createNotifier } from './lib/notify.mjs'
 import { missingCredFields } from './lib/cred.mjs'
 import { createBox } from './box/registry.mjs'
 import { planTiles as tilePlanOf } from './lib/tile-limit.mjs' // §5.2 P2：分批拼图限额（9 格/张、最多 4 张）
+import { makeCacheAudit } from './lib/cache-audit.mjs' // §5.2 ⑩：缓存三笔账（视频/帧/ASR）
+import { isLegacyFrameName } from './lib/frame-cache.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -397,6 +399,17 @@ function applyInner(ctx, config) {
   const asrCache = makeAsrCache({
     fs: { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, readdirSync },
     dir: join(CRED_BASE, 'cache', 'asr'),
+  })
+  // §5.2 ⑩（eyes）：三处缓存都悄悄长大，没有面板只能靠 du 手摸（Windows 上慢到不能进工具调用）。
+  // 这里只读统计，不删任何文件 —— 清理是另一件事，别混进来。
+  const cacheAudit = makeCacheAudit({
+    fs: { readdirSync, statSync, existsSync },
+    dirs: {
+      video: join(DSH_HOME, 'bili-one', 'media'),
+      frame: process.env.DSH_FRAME_CACHE_DIR || join(DSH_HOME, 'bili-one', 'frames'),
+      asr: join(CRED_BASE, 'cache', 'asr'),
+    },
+    isLegacyFrameName,
   })
   // R-5（2026-12-11 glm）：来源溯源 + 每日配额。judge 放行即记账，超限降级「只看简介」。
   // 配额 glm 给的是 20/天，个人日常够用但 agent 连刷会误伤，这里抬到 100；
@@ -2852,6 +2865,7 @@ function applyInner(ctx, config) {
         mcp: existsSync(join(CRED_BASE, 'mcp_server.py')) ? '已铺好' : '没铺（跑 bili_setup）',
         traffic: traffic.status(),
         dataDir: cfg.dataDir || join(DSH_HOME, 'bili-one'),
+        cache: cacheAudit.report(),
       }
     },
   })
