@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { avToBv, bvToAv, parse, resolve, normalizeBvidSync } from '../lib/bvid.mjs'
 
@@ -177,4 +178,25 @@ test('normalizeBvidSync：能换就换、认不出原样返回', () => {
   assert.equal(normalizeBvidSync('BV17x411w7KC'), 'BV17x411w7KC')
   assert.equal(normalizeBvidSync('一串怪东西'), '一串怪东西')
   assert.equal(normalizeBvidSync('https://b23.tv/abc'), 'https://b23.tv/abc', '短链同步换不了，原样给')
+})
+
+test('resolve：av 号与整条 av 链接都归一到 BV', async () => {
+  const a = await resolve('av170001')
+  assert.deepEqual({ ok: a.ok, bvid: a.bvid, aid: a.aid, via: a.via },  // aid 是字符串，别按数字比
+    { ok: true, bvid: 'BV17x411w7KC', aid: '170001', via: 'av' })
+  const b = await resolve('170001')
+  assert.equal(b.bvid, 'BV17x411w7KC', '纯数字当 av 号')
+  const c = await resolve('https://www.bilibili.com/video/av170001')
+  assert.equal(c.bvid, 'BV17x411w7KC', '整条 av 链接')
+  const d = await resolve('https://b23.tv/BV1GJ411x7h7')
+  assert.equal(d.ok, true)
+  assert.equal(d.bvid, 'BV1GJ411x7h7', 'b23 链接里带 BV 就直接认，不用联网')
+})
+
+test('接线：box/registry.mjs 真的在入参第一跳归一 bvid', () => {
+  const reg = readFileSync(new URL('../box/registry.mjs', import.meta.url), 'utf8')
+  assert.ok(reg.includes("import { resolve as resolveBvid } from '../lib/bvid.mjs'"),
+    'registry 必须 import lib/bvid.mjs 的 resolve')
+  assert.ok(reg.includes('await resolveBvid(payload.bvid)'),
+    'registry 必须在 execute 里真的调它 —— 只 import 不调等于死代码')
 })
