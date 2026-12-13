@@ -209,12 +209,19 @@ for (const s of SPEC) {
   const r = await call(s.op, s.args, s.timeout ?? 60_000)
   let kind = 'OK', note = ''
   if (r.timedOut) { kind = 'TIMEOUT'; note = `>${s.timeout ?? 60_000}ms` }
-  else if (r.err) { kind = 'ERR'; note = String(r.err?.message ?? r.err).slice(0, 200) }
+  else if (r.err) {
+    const m = String(r.err?.message ?? r.err)
+    // 幂等层（lib/traffic.mjs:253 / lib/idempotency.mjs）拦同参数重放，是**预期行为**不是故障：
+    // 探活会把 stop 这类格跑两次，第二次必然撞上，别记成 ERR 污染绿账。
+    if (/相同操作已经发过一遍|不重复发|idempotentReplay/i.test(m)) { kind = 'REPLAY'; note = '幂等去重拦住（同参数重放，预期行为）' }
+    else { kind = 'ERR'; note = m.slice(0, 200) }
+  }
   else if (r.out && typeof r.out === 'object' && r.out.ok === false) {
     kind = 'ERR'
     note = String(r.out.why ?? r.out.error ?? r.out.hint ?? 'ok:false').slice(0, 200)
     // 业务拒绝（比如没登录、没有这条数据）不是代码坏，单独标出来
-    if (/未登录|没有|不存在|没找到|需要|缺|为空|无凭证|not found|login/i.test(note)) kind = 'NOTE'
+    if (/相同操作已经发过一遍|不重复发|idempotentReplay/i.test(note)) { kind = 'REPLAY'; note = '幂等去重拦住（同参数重放，预期行为）' }
+    else if (/未登录|没有|不存在|没找到|需要|缺|为空|无凭证|not found|login/i.test(note)) kind = 'NOTE'
   } else if (r.out && typeof r.out === 'object' && r.out.env === false) {
     kind = 'ENV'; note = String(r.out.why ?? r.out.hint ?? '依赖缺失').slice(0, 200)
   } else if (isShrunk(r.out)) {
