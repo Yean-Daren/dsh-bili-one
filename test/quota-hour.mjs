@@ -138,7 +138,7 @@ test('index.js 的看画面路径真的走了小时闸', () => {
   assert.match(src, /function gateLook\(bvid, exec, kind\)/, '没有统一闸 gateLook')
   // 小时必须在日配额之前判：先看 hourQuota.check 的调用位置，再找 originQuota.judge
   const iHour = src.indexOf('const h = hourQuota.check(kind)')
-  const iDay = src.indexOf("const g = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind, source: 'tool' })")
+  const iDay = src.indexOf("const g = originQuota.judge({ bvid, who: asker, kind, source: 'tool' })")
   assert.ok(iHour > 0 && iDay > iHour, '闸的顺序不对：小时检查必须在日配额之前')
   // 两处看画面入口都必须换到 gateLook，不能再裸调 originQuota.judge
   assert.equal((src.match(/gateLook\(bvid, exec, '(look|debrief)'\)/g) || []).length, 2, 'look/debrief 两处入口没都改成 gateLook')

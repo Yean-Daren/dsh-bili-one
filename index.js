@@ -446,7 +446,10 @@ function applyInner(ctx, config) {
         hint: '先看 bili_info 简介或 bili_subtitle 字幕，过会儿再细看画面',
       }
     }
-    const g = originQuota.judge({ bvid, who: String(exec?.sessionId ?? ''), kind, source: 'tool' })
+    // trace 的 asker：插件进程拿不到 sessionId（DSH_SESSION_ID 只注入 shell 子进程，
+    // 见 dsh-shell-env/lib/index.js:113），故三级回退：execute 第二参 → 环境变量 → 'unknown'。
+    const asker = String(exec?.sessionId || process.env.DSH_SESSION_ID || 'unknown')
+    const g = originQuota.judge({ bvid, who: asker, kind, source: 'tool' })
     if (g.ok) hourQuota.record(kind)
     return g
   }

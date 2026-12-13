@@ -1,7 +1,7 @@
 // 来源溯源+每日配额测试（node:test + tmpdir，fs/clock 注入）
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeOriginQuota } from '../lib/origin-quota.mjs';
@@ -61,4 +61,23 @@ test('坏 bvid 判定与路径清洗', () => {
   const q = mk();
   assert.equal(q.judge({ bvid: 'BV_bad' }).reason, 'bad-bvid');
   assert.equal(q.trace('../evil'), null);
+});
+
+// ── who 三级回退：插件进程拿不到 sessionId（DSH 只注入 shell 子进程）──
+test('who=unknown 时 trace 的 asker 可辨识', () => {
+  const q = mk();
+  assert.equal(q.judge({ bvid: 'BV1PUWX69EDC', who: 'unknown' }).ok, true);
+  assert.equal(q.trace('BV1PUWX69EDC').asker, 'unknown');
+});
+
+test('who 不传时 asker 是空串（这正是要回退的理由）', () => {
+  const q = mk();
+  assert.equal(q.judge({ bvid: 'BV1PUWX69EAA' }).ok, true);
+  assert.equal(q.trace('BV1PUWX69EAA').asker, '');
+});
+
+test('index.js 的 asker 走三级回退（execute 参 → 环境变量 → unknown）', () => {
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
+  assert.match(src, /const asker = String\(exec\?\.sessionId \|\| process\.env\.DSH_SESSION_ID \|\| 'unknown'\)/, '三级回退链没写全');
+  assert.match(src, /who: asker/, 'asker 没传给 originQuota.judge');
 });
