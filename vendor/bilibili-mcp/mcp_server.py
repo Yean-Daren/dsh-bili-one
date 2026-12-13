@@ -1,7 +1,3 @@
-#      ⑩ `bili_dm_recent` 读私信（分享卡片 msg_type=7/8 要特殊解析；不做身份过滤，交给宿主）
-#      ⑪ `bili_dm_sessions` 看私信会话列表（谁发过、几个没读）—— 宿主先问未读、再只读有新消息的那几个
-#      ⑫ `bili_subtitle` 的 `segments` 给**数组**（`{from,to,content}`，另附 `n` 条数）而不是 `len(texts)`；
-#         `bili_comments` 每条带布尔 `top`（UP 置顶，对 `data.top` / `data.upper.top` 的 rpid 回填）
 #!/usr/bin/env python3
 """
 Bilibili MCP Server
@@ -21,6 +17,12 @@ B站数据采集 MCP 服务，支持 OpenClaw / Claude Code / Cursor / Cline
 #      ⑥ 收到的 @ / 回复两只工具**把条目整理成统一形状**（带 bvid、昵称、正文、rpid、root），
 #         宿主好直接递给人看 —— 原始 msgfeed 的字段名和 business_id 太绕，别让宿主去猜
 #      ⑦ `bili_reply` 的 `bvid` 参数**也接受纯数字 aid**（通知里常常只有 aid；对外参数名不变）
+#      ⑧ `bili_fav_create` 新建收藏夹（`/x/v3/fav/folder/add` 直连 + DedeUserID cookie；库里 favorite 模块只擅长读）
+#      ⑨ 私信两处 + 登录标记的 **dedeuserid 守卫**：凭证缺 DedeUserID 时明确报「请重新扫码登录」，不再静默失败
+#      ⑩ `bili_dm_recent` 读私信（分享卡片 msg_type=7/8 要特殊解析；不做身份过滤，交给宿主）
+#      ⑪ `bili_dm_sessions` 看私信会话列表（谁发过、几个没读）—— 宿主先问未读、再只读有新消息的那几个
+#      ⑫ `bili_subtitle` 的 `segments` 给**数组**（`{from,to,content}`，另附 `n` 条数）而不是 `len(texts)`；
+#         `bili_comments` 每条带布尔 `top`（UP 置顶，对 `data.top` / `data.upper.top` 的 rpid 回填）
 import asyncio
 import json
 import base64

@@ -313,7 +313,12 @@ function applyInner(ctx, config) {
   syncTrafficAccount()
 
   // MCP：mcp_server.py 必须躺在数据目录里（凭证按脚本目录找），所以它由 setup 拷过去
-  const mcp = new McpClient({ pythonPath: pickPython(), homeDir: CRED_BASE })
+  const mcp = new McpClient({
+    pythonPath: pickPython(),
+    homeDir: CRED_BASE,
+    // 直连路（不经 mcpReady）也要把副本校回 vendor 原件，见 lib/mcp.mjs start()
+    vendorScript: join(HERE, 'vendor', 'bilibili-mcp', 'mcp_server.py'),
+  })
   const bili = createBili({ pythonPath: pickPython(), homeDir: CRED_BASE, credFile: paths.credential })
   // 编排层：debrief / thread / cover 都是「把已有零件串起来」，不新写 HTTP
   const debrief = createDebrief({ api, reader, call: (n, a) => mcp.call(n, a), paths, log })
