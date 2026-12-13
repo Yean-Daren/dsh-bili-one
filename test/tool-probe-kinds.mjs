@@ -49,3 +49,28 @@ test('分档统计自动收编新档（tally 由 kind 累加，不写死档名�
   assert.match(SRC, /tally\[/, 'tally 应按 kind 动态累加')
   assert.ok(!/tally = \{[^}]*REPLAY/.test(SRC), 'tally 不该写死档名')
 })
+
+test('SPEC 自带 envNote：r.err 分支也判 NOTE（环境态不是本地坏）', () => {
+  const m = SRC.match(/else if \(r\.err\)[\s\S]{0,900}?else \{ kind = 'ERR'/)
+  assert.ok(m, '应能定位 r.err 分支')
+  assert.match(m[0], /s\.envNote && s\.envNote\.test\(m\)/, 'r.err 分支要认 envNote')
+  assert.ok(m[0].indexOf('envNote') < m[0].lastIndexOf("kind = 'ERR'"), 'envNote 判定必须排在 ERR 兜底之前')
+})
+
+test('SPEC 自带 envNote：ok:false 分支优先于通用词表', () => {
+  const i = SRC.indexOf('note = String(r.out.why')
+  assert.ok(i > 0, '应能定位 ok:false 分支')
+  assert.ok(i > 0, '应能定位 ok:false 分支')
+  const seg = SRC.slice(i, i + 1200)
+  const ie = seg.indexOf('s.envNote && s.envNote.test(note)')
+  const ig = seg.indexOf('未登录|没有|不存在')
+  assert.ok(ie > 0, 'ok:false 分支要认 envNote')
+  assert.ok(ig > 0 && ie < ig, 'envNote 必须排在通用词表之前（泛词会吞掉/误判真故障）')
+})
+
+test('envNote 不许漏进 args（会把判据当参数发给工具）', () => {
+  const specs = SRC.match(/\{ op: '[a-z_]+', args: \{[^}]*\}/g) || []
+  assert.ok(specs.length > 20, '应能切出 SPEC 项，实际 ' + specs.length)
+  const bad = specs.filter(x => /envNote/.test(x))
+  assert.deepEqual(bad, [], 'envNote 只能在外层，不能出现在 args 里')
+})

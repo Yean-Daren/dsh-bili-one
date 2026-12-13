@@ -73,7 +73,8 @@ const SPEC = [
 
   // ── 单视频读 ──
   { op: 'subtitle', args: { bvid: BV }, fields: ['fullTextFile', 'segments'], timeout: 120_000 },
-  { op: 'ai_summary', args: { bvid: BV }, fields: ['summary'] },
+  // 本片官方没生成 AI 总结 / 服务端超时（-504）属环境态，不是本地坏
+  { op: 'ai_summary', args: { bvid: BV }, fields: ['summary'], envNote: /没为这条视频生成|未生成 ?AI ?总结|code=-504|服务调用超时/ },
   { op: 'comments', args: { bvid: BV, num: 3 }, fields: ['comments'] },
   { op: 'danmaku', args: { bvid: BV, num: 5 }, fields: ['danmakus'] },
   { op: 'cover', args: { bvid: BV }, fields: ['url'] },
@@ -99,7 +100,7 @@ const SPEC = [
   { op: 'favorite', args: {}, mode: 'skip', why: '真写收藏' },
   { op: 'history', args: { num: 3 }, fields: ['list'] },
   { op: 'candidates', args: { action: 'list', limit: 3 }, fields: ['candidates'] },
-  { op: 'scan', args: { direction: 'history' }, fields: ['ok'], mode: 'env', why: '要用当前对话的会话权限，探活环境里没有' },
+  { op: 'scan', args: { direction: 'history' }, fields: ['ok'], mode: 'env', why: '要用当前对话的会话权限，探活环境里没有', envNote: /没拿到发起刷 B 站的会话/ },
   { op: 'import', args: {}, mode: 'skip', why: '往账本里写条目（无 dryRun），需要真实 bvid 语义' },
 
   // ── 笔记 / 记忆 / 人格 / 账本 ──
@@ -214,6 +215,9 @@ for (const s of SPEC) {
     // 幂等层（lib/traffic.mjs:253 / lib/idempotency.mjs）拦同参数重放，是**预期行为**不是故障：
     // 探活会把 stop 这类格跑两次，第二次必然撞上，别记成 ERR 污染绿账。
     if (/相同操作已经发过一遍|不重复发|idempotentReplay/i.test(m)) { kind = 'REPLAY'; note = '幂等去重拦住（同参数重放，预期行为）' }
+    // 环境态（本片官方没生成 AI 总结、需要真实对话会话……）也不是本地坏：
+    // SPEC 项自带 envNote 才算，不做全局词表猜谜，免得把真故障吞成 NOTE。
+    else if (s.envNote && s.envNote.test(m)) { kind = 'NOTE'; note = m.slice(0, 200) }
     else { kind = 'ERR'; note = m.slice(0, 200) }
   }
   else if (r.out && typeof r.out === 'object' && r.out.ok === false) {
@@ -221,6 +225,8 @@ for (const s of SPEC) {
     note = String(r.out.why ?? r.out.error ?? r.out.hint ?? 'ok:false').slice(0, 200)
     // 业务拒绝（比如没登录、没有这条数据）不是代码坏，单独标出来
     if (/相同操作已经发过一遍|不重复发|idempotentReplay/i.test(note)) { kind = 'REPLAY'; note = '幂等去重拦住（同参数重放，预期行为）' }
+    // SPEC 自带的 envNote 优先于通用词表：文案千变万化，靠泛词猜会把真故障吞成 NOTE
+    else if (s.envNote && s.envNote.test(note)) kind = 'NOTE'
     else if (/未登录|没有|不存在|没找到|需要|缺|为空|无凭证|not found|login/i.test(note)) kind = 'NOTE'
   } else if (r.out && typeof r.out === 'object' && r.out.env === false) {
     kind = 'ENV'; note = String(r.out.why ?? r.out.hint ?? '依赖缺失').slice(0, 200)
