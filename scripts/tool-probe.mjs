@@ -15,6 +15,7 @@
  *   node scripts/tool-probe.mjs              全量
  *   node scripts/tool-probe.mjs subtitle ocr 只跑指定格
  *   node scripts/tool-probe.mjs --json       只输出 JSON（便于喂给别的脚本）
+ *   node scripts/tool-probe.mjs --isolate    每格独立子进程（慢格不污染后面的格，出账用这个）
  *
  * 判定口径：
  *   OK      返回对象里有非空业务字段
@@ -24,9 +25,10 @@
  *   ENV     环境缺失（依赖探针判定，不是失败）
  *   SKIP    写操作，按纪律不跑
  */
-import { pathToFileURL } from 'node:url'
+import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
 import { writeFileSync, readFileSync, mkdirSync, statSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 
 const ROOT = resolve(import.meta.dirname ?? '.', '..')
 const mod = await import(pathToFileURL(resolve(ROOT, 'index.js')).href)
@@ -199,7 +201,48 @@ function hasField(out, fields, op) {
 }
 
 const rows = []
+// --isolate：每格起独立子进程。同进程连跑多格时，后面的格会莫名变慢 ——
+// 实测同一条视频单跑 ocr 19.5s，串在 watch 之后要 >240s（watch 自己也从 4.8s 涨到 57s）。
+// 探活要报的是产品本身的账，不能让上一格的残留把下一格压成 TIMEOUT。
+const ISOLATE = process.argv.includes('--isolate')
+if (ISOLATE) {
+  const picked = probeAll.length ? SPEC.filter((s) => probeAll.includes(s.op)) : SPEC
+  const self = fileURLToPath(import.meta.url)
+  for (const s of picked) {
+    const name = 'bili_' + s.op
+    if (s.mode === 'skip') {
+      rows.push({ op: name, mode: 'skip', kind: 'SKIP', ms: 0, why: s.why })
+      if (!jsonOnly) console.error(`[skip] ${name} — ${s.why}`)
+      continue
+    }
+    if (!jsonOnly) console.error(`[probe:isolated] ${name} …`)
+    const t0 = Date.now()
+    const r = spawnSync(process.execPath, [self, s.op, '--json'], {
+      encoding: 'utf8',
+      timeout: (s.timeout ?? 60_000) + 30_000,
+      maxBuffer: 64 * 1024 * 1024,
+    })
+    const ms = Date.now() - t0
+    const out = String(r.stdout ?? '')
+    let row = null
+    try { row = JSON.parse(out.slice(out.indexOf('{')))?.rows?.[0] ?? null } catch { /* 子进程没吐 JSON，下面兜底 */ }
+    if (!row) {
+      row = {
+        op: name, mode: 'run',
+        kind: r.error ? 'TIMEOUT' : 'ERR',
+        ms,
+        note: r.error ? `子进程 ${r.error.code ?? 'killed'}（>${(s.timeout ?? 60_000) + 30_000}ms）` : `子进程没给出 JSON（退出码 ${r.status}）`,
+        shape: '',
+      }
+    } else {
+      row = { ...row, ms }
+    }
+    rows.push(row)
+    if (!jsonOnly) console.error(`[${row.kind}] ${name} ${ms}ms ${row.note ?? ''}`)
+  }
+}
 for (const s of SPEC) {
+  if (ISOLATE) break
   if (probeAll.length && !probeAll.includes(s.op)) continue
   const name = 'bili_' + s.op
   if (s.mode === 'skip') {
