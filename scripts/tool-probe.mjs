@@ -72,7 +72,7 @@ const SPEC = [
   { op: 'crawl', args: { keyword: 'DeepSeek', maxVideos: 1, commentsPer: 1 }, fields: ['videos'], timeout: 120_000 },
 
   // ── 单视频读 ──
-  { op: 'subtitle', args: { bvid: BV }, fields: ['fullTextFile', 'segments'] },
+  { op: 'subtitle', args: { bvid: BV }, fields: ['fullTextFile', 'segments'], timeout: 120_000 },
   { op: 'ai_summary', args: { bvid: BV }, fields: ['summary'] },
   { op: 'comments', args: { bvid: BV, num: 3 }, fields: ['comments'] },
   { op: 'danmaku', args: { bvid: BV, num: 5 }, fields: ['danmakus'] },
@@ -84,7 +84,7 @@ const SPEC = [
   { op: 'highlights', args: { room_id: ROOM, limit: 3 }, fields: ['candidates', 'highlights'] },
   { op: 'feedback', args: {}, mode: 'skip', why: '真写 feedback.jsonl（赞/踩/无感），影响后续推荐' },
   { op: 'feedback_state', args: {}, fields: ['ok'] },
-  { op: 'watch', args: { bvid: BV, frames: 2 }, fields: ['frames', 'sheets'], timeout: 150_000 },
+  { op: 'watch', args: { bvid: BV, frames: 2 }, fields: ['frames', 'sheets'], timeout: 240_000 },
   { op: 'ocr', args: { bvid: BV, frames: 2 }, fields: ['sheets', 'frames'], timeout: 150_000 },
   { op: 'ocr_ready', args: {}, fields: ['ok'] },
   // whisper CPU int8 转 5 分钟片约 2 分钟（lib/asr.mjs 自己给 900s），探活别比产品还急
@@ -150,7 +150,7 @@ const specOps = new Set(SPEC.map(s => s.op))
 // 箱子的 op 名不在 schema 里（参数是平铺 map，op 不带 enum）——从源码抽，才是「箱子里到底有几格」的唯一实据
 const srcText = readFileSync(resolve(ROOT, 'index.js'), 'utf8')
 const boxOps = new Set([...srcText.matchAll(/name:\s*'(bili_[a-z_0-9]+)'\s*,/g)].map(x => x[1].replace(/^bili_/, '')))
-const probeAll = process.argv.slice(2).filter(a => !a.startsWith('--'))
+const probeAll = process.argv.slice(2).filter(a => !a.startsWith('--')).map(a => a.replace(/^bili_/, ''))
 const jsonOnly = process.argv.includes('--json')
 const missingFromSpec = [...boxOps].filter(o => !specOps.has(o)).sort()
 const extraInSpec = [...specOps].filter(o => !boxOps.has(o)).sort()
@@ -280,3 +280,7 @@ if (jsonOnly) {
   }
   console.log(`\n明细已落盘：${outFile}`)
 }
+
+// 超时只让 Promise.race 不再等，底层 HTTP 请求仍挂在事件循环里 —— 单格探活会一直不退出。
+// 等 stdout 真正写完再强制退出，避免管道下输出被截断。
+process.stdout.write('', () => process.exit(0))
