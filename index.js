@@ -80,7 +80,7 @@ import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
-import { WRITE_TOOLS, normWrite } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
+import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
 import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from './lib/deadline.mjs' // 矩阵:413（2026-12-11）：命令级时限 + 三类卡法判定
 import { createHumanity } from './lib/humanity.mjs'
 import { linkPersonality } from './lib/personality.mjs' // 施工单 B-3：手账写入后把人格参考挂进指令文件
@@ -331,7 +331,17 @@ function applyInner(ctx, config) {
   }
 
   /** MCP 就绪 = 副本与 vendor 一致（channel-gate 校验）+ mcp_server.py 在数据目录 + python 能跑起来 */
+  let channelsAudited = false // 通道自检只跑一次
   async function mcpReady() {
+    // 自检一次：写工具名单与通道表必须一一对应。加了写工具忘认领通道 -> 这里先炸，
+    // 而不是等它真去发东西时才发现自己没人管。
+    if (!channelsAudited) {
+      const aud = auditChannels()
+      if (!aud.ok) {
+        throw new Error(`写工具通道自检失败：没认领通道 ${aud.noChannel.join('、') || '无'}；名单外孤儿 ${aud.orphan.join('、') || '无'}`)
+      }
+      channelsAudited = true
+    }
     if (!existsSync(join(CRED_BASE, 'mcp_server.py'))) {
       return { ok: false, why: '还没装：先跑 bili_setup（会把 mcp_server.py 铺到数据目录并建 venv）' }
     }
@@ -515,6 +525,12 @@ function applyInner(ctx, config) {
     const ready = await mcpReady()
     if (!ready.ok) throw new Error(ready.why)
     if (write) {
+      // 跨进程协议版本：带 from 的调用方（子进程、桥、探活）必须显式报版本且与本进程相等。
+      // 版本错配时「谁该过闸」两边理解不同，后果是漏拦——宁可拒，也不猜。
+      assertProtocol({ from: opts.from, protocol: opts.protocol })
+      // 通道归属（fail-closed）：写工具必须在 write-guard 里认领通道，认领不到直接拒。
+      // 它同时是出事时的第一手线索——这条写操作归哪个闸管。
+      const channel = channelOf(name)
       // 本地限流放在最前面：纯算术，不发请求、不写状态就能拦下，比撞 B 站风控便宜得多。
       const rl = rlOf(name, args)
       if (rl) {
@@ -524,7 +540,7 @@ function applyInner(ctx, config) {
           if (e && typeof e === 'object') {
             e.biliCode = 'RATE_LIMITED'
             e.retryable = true
-            e.hint = e.hint ?? `本地限流：等 ${e.retryAfter ?? '?'} 秒。`
+            e.hint = e.hint ?? `本地限流（${channel} 通道）：等 ${e.retryAfter ?? '?'} 秒。`
           }
           throw e
         }

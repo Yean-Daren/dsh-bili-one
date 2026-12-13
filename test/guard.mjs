@@ -5,6 +5,7 @@
 //   2. 名单外的工具想要 write，**必须抛错**，不许静默放行；
 //   3. 只读工具不受影响（write=false，且不改 kind）。
 
+import { readFileSync } from 'node:fs'
 import {
   WRITE_TOOLS, normWrite, isWriteTool,
   PROTOCOL_VERSION, assertProtocol, CHANNELS, CHANNEL_KINDS, channelOf, auditChannels,
@@ -97,6 +98,15 @@ ok('未知写工具认领通道：拒', (() => {
 ok('bili_reply 归 comment 通道', channelOf('bili_reply') === 'comment')
 ok('bili_send_message 归 dm 通道', channelOf('bili_send_message') === 'dm')
 ok('bili_live_send 归 live 通道', channelOf('bili_live_send') === 'live')
+
+// ── 接线断言：三个门必须真的挂在写闸路径上（不是只有库和测试） ──────
+// 判据：读 index.js 源码。这一项专门防「库写好了、单测全过、产品零调用」的假接线。
+const idxSrc = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+ok('index.js 真的调 assertProtocol（跨进程协议版本不是摆设）', /assertProtocol\(\{/.test(idxSrc))
+ok('index.js 真的调 channelOf（写工具必须认领通道）', /channelOf\(name\)/.test(idxSrc))
+ok('index.js 真的调 auditChannels（启动自检名单与通道表对齐）', /auditChannels\(\)/.test(idxSrc))
+ok('顺序对：写闸块内先协议版本、再通道归属、且都在限流之前',
+  /if \(write\) \{[\s\S]{0,600}?assertProtocol\(\{[\s\S]{0,400}?channelOf\(name\)[\s\S]{0,400}?rlOf\(name/.test(idxSrc))
 
 // ── 汇总 ──────────────────────────────────────────────────
 console.log(`guard: ${pass} passed, ${fail} failed`)
