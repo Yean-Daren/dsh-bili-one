@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { syncBeforeSpawn } from "../lib/mcp.mjs";
+import { syncBeforeSpawn, McpClient } from "../lib/mcp.mjs";
 
 const dir = () => mkdtempSync(join(tmpdir(), "bili-bridge-sync-"));
 const put = (p, s) => writeFileSync(p, s, "utf8");
@@ -82,5 +82,24 @@ test("接线：index.js 把 vendor 原件的路径传给 McpClient", () => {
 
 test("接线：构造时把 vendorScript 存进 cfg（不然 start 里读不到）", () => {
   const src = readFileSync(new URL("../lib/mcp.mjs", import.meta.url), "utf8");
-  assert.match(src, /vendorScript:\s*opts\.vendorScript\s*\?\?\s*null/);
+  assert.match(src, /vendorScript:\s*opts\.vendorScript\s*\?\?\s*deriveVendorScript\(args\)/);
+});
+
+test("直连构造不给 vendorScript 时也认得 vendor 桥（矩阵:188 补刀二）", () => {
+  const home = mkdtempSync(join(tmpdir(), "bili-mcp-derive-"));
+  const direct = new McpClient({ homeDir: home });
+  assert.ok(direct.cfg.vendorScript, "直连 McpClient 没推导出 vendorScript，副本漂移会漏过");
+  assert.ok(direct.cfg.vendorScript.replace(/\\/g, "/").endsWith("vendor/bili-live/live_mcp.py"),
+    "推导出的 vendorScript 不是包内 vendor 桥：" + direct.cfg.vendorScript);
+
+  const other = new McpClient({ command: "python", args: [join(home, "not_bridge.py")] });
+  assert.strictEqual(other.cfg.vendorScript, null, "跑的不是 mcp_server.py 就不该认 vendor 桥");
+});
+
+test("显式给的 vendorScript 优先，不被推导覆盖", () => {
+  const home = mkdtempSync(join(tmpdir(), "bili-mcp-derive2-"));
+  const mine = join(home, "my_vendor.py");
+  writeFileSync(mine, "x");
+  const c = new McpClient({ homeDir: home, vendorScript: mine });
+  assert.strictEqual(c.cfg.vendorScript, mine);
 });
