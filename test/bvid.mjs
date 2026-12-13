@@ -238,3 +238,37 @@ test('短链跟跳：正常的 bilibili 子域照旧放行', async () => {
   assert.equal(r.bvid, 'BV1GJ411x7h7')
   assert.equal(r.via, 'short')
 })
+
+test('短链跟跳：acg.tv 是 B 站官方短链域，必须放行', async () => {
+  // glm 复核挑出来的：白名单原来只有 b23.tv / bili2233.cn / bili22.cn / bili23.cn，
+  // 漏了 acg.tv —— 官方分享/合作链接大量用它，漏了等于把真短链当站外拒掉。
+  const fetchImpl = async () => ({
+    status: 302,
+    url: 'https://b23.tv/okacg',
+    headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://acg.tv/abc123' : null) },
+    text: async () => '',
+  })
+  const r = await resolve('https://b23.tv/okacg', { fetchImpl })
+  assert.notEqual(r.hopBlocked, 'acg.tv', 'acg.tv 不能被判成站外域名')
+})
+
+test('短链跟跳：acg.tv 的子域同样放行，但 acg.tv 的仿冒域不放行', async () => {
+  const okSub = async () => ({
+    status: 302,
+    url: 'https://b23.tv/okacg2',
+    headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://m.acg.tv/abc' : null) },
+    text: async () => '',
+  })
+  const r1 = await resolve('https://b23.tv/okacg2', { fetchImpl: okSub })
+  assert.notEqual(r1.hopBlocked, 'm.acg.tv', '子域应放行')
+
+  const fake = async () => ({
+    status: 302,
+    url: 'https://b23.tv/badacg',
+    headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://evilacg.tv/abc' : null) },
+    text: async () => '',
+  })
+  const r2 = await resolve('https://b23.tv/badacg', { fetchImpl: fake })
+  assert.equal(r2.ok, false, 'evilacg.tv 是仿冒域，必须拒')
+  assert.equal(r2.hopBlocked, 'evilacg.tv')
+})

@@ -391,6 +391,11 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
         )
         if (unknownKeys.length) {
           const hint = unknownKeys.map((k) => {
+            // 同义参数同时给会被拦在这里（归一不覆盖显式值，见上方 R27）。这种报错
+            // 最常见的成因是「两种写法都抄了一份」，所以要直接说清是同一个参数、二选一，
+            // 否则调用方只会看到「不收这个参数」再去猜名字。 —— glm 复核建议（2026-12-13）
+            const same = declared.find((d) => canonKey(d) === canonKey(k))
+            if (same) return `${k}（和 ${same} 是同一个参数，二选一）`
             const g = declared.find((d) => d.length > 2 && (d.includes(k) || k.includes(d)))
             return g ? `${k}（是不是要 ${g}）` : k
           })
