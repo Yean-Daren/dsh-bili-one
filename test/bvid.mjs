@@ -200,3 +200,41 @@ test('接线：box/registry.mjs 真的在入参第一跳归一 bvid', () => {
   assert.ok(reg.includes('await resolveBvid(payload.bvid)'),
     'registry 必须在 execute 里真的调它 —— 只 import 不调等于死代码')
 })
+
+test('短链跟跳：跳到站外域名就停，不替别人发请求', async () => {
+  const fetchImpl = async () => ({
+    status: 302,
+    url: 'https://b23.tv/evil1',
+    headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://evil.example/payload' : null) },
+    text: async () => '',
+  })
+  const r = await resolve('https://b23.tv/evil1', { fetchImpl })
+  assert.equal(r.ok, false, '站外跳转必须拒绝，不能跟过去')
+  assert.ok(String(r.note).includes('站外域名'), `note 要说清是站外：${r.note}`)
+  assert.equal(r.hopBlocked, 'evil.example')
+})
+
+test('短链跟跳：后缀伪造域名（bilibili.com.evil.example）也拦', async () => {
+  const fetchImpl = async () => ({
+    status: 302,
+    url: 'https://b23.tv/evil2',
+    headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://bilibili.com.evil.example/x' : null) },
+    text: async () => '',
+  })
+  const r = await resolve('https://b23.tv/evil2', { fetchImpl })
+  assert.equal(r.ok, false, 'endsWith(".bilibili.com") 不能放过 bilibili.com.evil.example')
+  assert.equal(r.hopBlocked, 'bilibili.com.evil.example')
+})
+
+test('短链跟跳：正常的 bilibili 子域照旧放行', async () => {
+  const fetchImpl = async () => ({
+    status: 302,
+    url: 'https://b23.tv/ok1',
+    headers: { get: (k) => (k.toLowerCase() === 'location' ? 'https://m.bilibili.com/video/BV1GJ411x7h7' : null) },
+    text: async () => '',
+  })
+  const r = await resolve('https://b23.tv/ok1', { fetchImpl })
+  assert.equal(r.ok, true)
+  assert.equal(r.bvid, 'BV1GJ411x7h7')
+  assert.equal(r.via, 'short')
+})
