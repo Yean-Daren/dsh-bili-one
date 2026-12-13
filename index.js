@@ -67,7 +67,7 @@ import { migrateLegacyCache } from './lib/cache-migrate.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
-import { transcribe as asrTranscribe, asrReady } from './lib/asr.mjs'
+import { transcribe as asrTranscribe, asrReady, asrReadyDeep } from './lib/asr.mjs'
 import { assessSubtitle } from './lib/credibility.mjs'
 import { aiSummary } from './lib/ai-summary.mjs' // P2（2026-12-11）：官方 AI 总结，比塞整篇字幕省得多
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
@@ -1328,7 +1328,8 @@ function applyInner(ctx, config) {
     description: '查 ASR 就绪状态：A 路（远程）和 B 路（本地 whisper）各配了什么、缺什么。',
     parameters: {},
     async execute() {
-      return asrReady()
+      // 深探测：在 asrReady() 基础上补「实际会走哪条设备」——device 只报 env 的 auto，看不出真会走 cuda 还是 cpu（有 N 卡但缺 cublas 会静默降 CPU，慢 3-5 倍）。
+      return asrReadyDeep()
     },
   })
 
