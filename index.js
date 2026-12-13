@@ -958,7 +958,9 @@ function applyInner(ctx, config) {
       // 原来写 if (r && r.ok) 导致整块永远跳过 —— 2026-12-08 3100 实测 credibility 恒 null 的原因。
       if (r && !r.error && !r.message) {
         try {
-          const text = r.text || r.subtitle || (Array.isArray(r.segments) ? r.segments.map((s) => s?.text || '').join(' ') : '')
+          // 2026-12-13：字幕段字段是 `content`（B 站字幕 JSON），原来只认 `s?.text`，
+          // MCP 路兜上来时拼出空串 → credibility 永远算不出语速。两种字段都认。
+          const text = r.text || r.subtitle || (Array.isArray(r.segments) ? r.segments.map((s) => s?.content ?? s?.text ?? '').join(' ') : '')
           if (text && text.length >= 20) {
             const v = { title: r.title, owner: r.owner?.name || r.owner, dur: r.duration || r.dur }
             // R-18：call('bili_subtitle') 只回 {bvid,title,language,segments,text}，没有 duration/owner，

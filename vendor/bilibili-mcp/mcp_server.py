@@ -1,5 +1,7 @@
 #      ⑩ `bili_dm_recent` 读私信（分享卡片 msg_type=7/8 要特殊解析；不做身份过滤，交给宿主）
 #      ⑪ `bili_dm_sessions` 看私信会话列表（谁发过、几个没读）—— 宿主先问未读、再只读有新消息的那几个
+#      ⑫ `bili_subtitle` 的 `segments` 给**数组**（`{from,to,content}`，另附 `n` 条数）而不是 `len(texts)`；
+#         `bili_comments` 每条带布尔 `top`（UP 置顶，对 `data.top` / `data.upper.top` 的 rpid 回填）
 #!/usr/bin/env python3
 """
 Bilibili MCP Server
@@ -350,6 +352,18 @@ async def bili_comments(bvid: str, num: int = 30) -> str:
             if not replies:
                 break
 
+            # 2026-12-13（glm 内容级验证抓出）：原来全列表没有置顶标识，
+            # UP 置顶和普通高赞不可区分（首条 like=432 是置顶还是最热无法判定）。
+            # B 站把置顶单独放在 data.top（单条对象）和 data.upper.top（UP 主置顶），
+            # 都不在 replies 里，所以要按 rpid 对表后回填 top 布尔。
+            top_rpids = set()
+            for holder in (resp.get("top"), (resp.get("upper") or {}).get("top") if isinstance(resp.get("upper"), dict) else None):
+                if isinstance(holder, dict) and holder.get("rpid"):
+                    try:
+                        top_rpids.add(int(holder["rpid"]))
+                    except (TypeError, ValueError):
+                        pass
+
             for r in replies:
                 member = r.get("member", {})
                 content = r.get("content", {})
@@ -360,6 +374,7 @@ async def bili_comments(bvid: str, num: int = 30) -> str:
                     "like": r.get("like", 0),
                     "reply_count": r.get("rcount", 0),
                     "time": r.get("ctime", 0),
+                    "top": int(r.get("rpid", 0)) in top_rpids,
                 }
                 # 子评论
                 sub_replies = []
@@ -436,14 +451,23 @@ async def bili_subtitle(bvid: str) -> str:
         async with session.get(sub_url) as resp:
             sub_data = await resp.json()
 
-    texts = [item.get("content", "") for item in sub_data.get("body", [])]
+    body = sub_data.get("body", []) or []
+    texts = [item.get("content", "") for item in body]
     full_text = "\n".join(texts)
+    # 2026-12-13 修（glm 内容级验证抓出）：原来 `"segments": len(texts)` 只给条数，
+    # 把 from/to 全丢了 —— 下游按 segments[i].from 抽帧的地方（bili_ocr at、WATCH_PROMPT 第 3 步）
+    # 会拿 int 当数组直接炸。直连路 lib/bili.mjs:257 一直是数组，两条路形状必须一致。
+    segments = [
+        {"from": item.get("from", 0), "to": item.get("to", 0), "content": item.get("content", "")}
+        for item in body
+    ]
 
     return json.dumps({
         "bvid": bvid,
         "title": info.get("title", ""),
         "language": target.get("lan_doc", ""),
-        "segments": len(texts),
+        "segments": segments,
+        "n": len(segments),
         "text": full_text,
     }, ensure_ascii=False)
 
