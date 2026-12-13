@@ -86,7 +86,8 @@ const SPEC = [
   { op: 'feedback', args: {}, mode: 'skip', why: '真写 feedback.jsonl（赞/踩/无感），影响后续推荐' },
   { op: 'feedback_state', args: {}, fields: ['ok'] },
   { op: 'watch', args: { bvid: BV, frames: 2 }, fields: ['frames', 'sheets'], timeout: 240_000 },
-  { op: 'ocr', args: { bvid: BV, frames: 2 }, fields: ['sheets', 'frames'], timeout: 150_000 },
+  // 首次含视频下载 + ffmpeg 抽帧 + Paddle 模型冷启，全量排队时实测撞 150s 上限；热启 34s。
+  { op: 'ocr', args: { bvid: BV, frames: 2 }, fields: ['sheets', 'frames'], timeout: 240_000 },
   { op: 'ocr_ready', args: {}, fields: ['ok'] },
   // whisper CPU int8 转 5 分钟片约 2 分钟（lib/asr.mjs 自己给 900s），探活别比产品还急
   // 超长正文会被 registry 出口裁剪成 {truncated,fullTextFile,note}，只认 text 会误判 EMPTY
