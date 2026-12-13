@@ -1529,10 +1529,13 @@ async def bili_live_asr_probe() -> str:
     if not AUDIO_PROBE.is_file():
         return json.dumps({"ok": False, "error": "找不到探测脚本：" + str(AUDIO_PROBE)}, ensure_ascii=False)
     try:
+        # stdin 必须断开：MCP 的 stdin 是 node 写进来的协议管道，
+        # 子进程继承这个句柄后 communicate() 会一直等管道释放，体检就永远回不来。
         proc = subprocess.run(  # noqa: S603
             [_asr_python(), str(AUDIO_PROBE)],
             capture_output=True,
             timeout=180,
+            stdin=subprocess.DEVNULL,
             env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"},
         )
         text = (proc.stdout or b"").decode("utf-8", "replace")
