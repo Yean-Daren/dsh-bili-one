@@ -341,6 +341,27 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
         // 只把参数原样递进去，不做改写 —— 各格子的 execute 自己知道要什么
         const { op: _drop, ...payload } = args ?? {}
 
+        // 参数名等价归一并（R27）：68 格里有 20 个参数用 snake（room_id / until_offline /
+        // max_items / judge_sec …），其余全 camel，模型不可能每次都记对哪格用哪种。
+        // 声明表只写其中一边，另一边进来以前会被下面的「未知参数」直接拒掉 ——
+        // 那不是安全，是记不住。规则：去掉 _ - 并小写后相等即视为同一个参数；
+        // 只在「目标已声明、源未声明、目标没被显式给值」时改名，绝不覆盖调用方给的值。
+        const declaredKeysEarly = Object.keys(spec.parameters ?? {})
+        const canonKey = (k) => String(k).replace(/[_-]/g, '').toLowerCase()
+        const aliasedKeys = {}
+        for (const k of Object.keys(payload)) {
+          if (declaredKeysEarly.includes(k)) continue
+          if (payload[k] === undefined) continue
+          const hit = declaredKeysEarly.find((d) => canonKey(d) === canonKey(k))
+          if (!hit || payload[hit] !== undefined) continue
+          payload[hit] = payload[k]
+          delete payload[k]
+          aliasedKeys[k] = hit
+        }
+        if (Object.keys(aliasedKeys).length) {
+          log(`[box] ${op} 参数名归一：${Object.entries(aliasedKeys).map(([a, b]) => `${a}→${b}`).join(', ')}`)
+        }
+
         // 视频号归一（矩阵 §5.2 P1）：模型给进来的多是整条链接、av 号、b23 短链。
         // 在入参第一跳换成 BV，后面 66 个格子就不用各写各的正则了。
         // 认不出**不拦**：原样往下传，让格子报它自己更具体的话术；
