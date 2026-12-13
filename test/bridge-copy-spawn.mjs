@@ -89,11 +89,33 @@ test("直连构造不给 vendorScript 时也认得 vendor 桥（矩阵:188 补�
   const home = mkdtempSync(join(tmpdir(), "bili-mcp-derive-"));
   const direct = new McpClient({ homeDir: home });
   assert.ok(direct.cfg.vendorScript, "直连 McpClient 没推导出 vendorScript，副本漂移会漏过");
-  assert.ok(direct.cfg.vendorScript.replace(/\\/g, "/").endsWith("vendor/bili-live/live_mcp.py"),
-    "推导出的 vendorScript 不是包内 vendor 桥：" + direct.cfg.vendorScript);
+  // 仓里是两个不同的桥：mcp_server.py 必须对 vendor/bilibili-mcp/。
+  // 早先这里写死了一个 live 桥常量，触发条件却是 mcp_server.py —— 那种写法会拿
+  // live 桥的内容覆盖 bili MCP 副本，60+ 格全灭（glm 2026-12-13 用 tmp 假家实锤）。
+  assert.ok(direct.cfg.vendorScript.replace(/\\/g, "/").endsWith("vendor/bilibili-mcp/mcp_server.py"),
+    "mcp_server.py 推导到了错的源（会拿 live 桥覆盖 bili MCP 副本）：" + direct.cfg.vendorScript);
 
   const other = new McpClient({ command: "python", args: [join(home, "not_bridge.py")] });
   assert.strictEqual(other.cfg.vendorScript, null, "跑的不是 mcp_server.py 就不该认 vendor 桥");
+});
+
+test("live_mcp.py 推到 live 桥那头（两个桥不能串）", () => {
+  const home = mkdtempSync(join(tmpdir(), "bili-mcp-derive-live-"));
+  const c = new McpClient({ command: "python", args: [join(home, "live_mcp.py")] });
+  assert.ok(c.cfg.vendorScript && c.cfg.vendorScript.replace(/\\/g, "/").endsWith("vendor/bili-live/live_mcp.py"),
+    "live_mcp.py 没推到 live 桥：" + c.cfg.vendorScript);
+});
+
+test("按真名推导出来的源，sync 后副本字节等于源（覆盖方向不能反）", () => {
+  const home = mkdtempSync(join(tmpdir(), "bili-mcp-derive-hash-"));
+  const copy = join(home, "mcp_server.py");
+  writeFileSync(copy, "stale copy");
+  const c = new McpClient({ homeDir: home });
+  syncBeforeSpawn({ vendorScript: c.cfg.vendorScript, scriptPath: copy, log: () => {} });
+  const want = readFileSync(c.cfg.vendorScript, "utf8");
+  const got = readFileSync(copy, "utf8");
+  assert.strictEqual(got, want, "副本内容与推导出的源不一致");
+  assert.ok(got.length > 10_000, "副本被写成了别的东西（长度 " + got.length + "）");
 });
 
 test("显式给的 vendorScript 优先，不被推导覆盖", () => {
