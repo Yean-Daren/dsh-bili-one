@@ -6,6 +6,7 @@
  * 退出码：全 PASS 或 PASS+SKIP = 0；有 FAIL = 1。
  */
 import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { McpClient } from '../lib/mcp.mjs'
@@ -17,7 +18,15 @@ const BV = 'BV1PUWX69EDC' // 固定样本：AI 编程课推广视频，有 CC、
 const KW = '深度学习 入门 教程'
 
 const HOME = process.env.BILI_ONE_HOME || join(homedir(), '.dsh', 'bili-one')
-const PY = `${HOME}/.venv/Scripts/python.exe`
+// 解释器不写死：Windows 在 .venv/Scripts，POSIX 在 .venv/bin，都没有就退回 PATH 上的 python
+function pickPy() {
+  if (process.env.BILI_ONE_PY) return process.env.BILI_ONE_PY
+  for (const c of [join(HOME, '.venv', 'Scripts', 'python.exe'), join(HOME, '.venv', 'bin', 'python')]) {
+    if (existsSync(c)) return c
+  }
+  return process.platform === 'win32' ? 'python' : 'python3'
+}
+const PY = pickPy()
 
 function parse(raw) { return typeof raw === 'string' ? JSON.parse(raw) : raw }
 function check(rows, name, pass, got) { rows.push({ name, pass: !!pass, got: String(got).slice(0, 120) }) }
