@@ -1,4 +1,4 @@
-// vendor 补丁守卫的测试 —— 守的是「重新 vendor 后 12 处改动还在不在」。
+// vendor 补丁守卫的测试 —— 守的是「重新 vendor 后 13 处改动还在不在」。
 // 脚本本身在 scripts/vendor-patch-check.mjs，这里复用它的 CHECKS 表，不复制一份。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,9 +7,9 @@ import { VENDOR_FILE, CHECKS, check, stripComments } from "../scripts/vendor-pat
 
 const src = readFileSync(VENDOR_FILE, "utf8");
 
-test("真实 vendor 文件：12 处补丁全在位", () => {
+test("真实 vendor 文件：13 处补丁全在位", () => {
   const rows = check(src);
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 13);
   const bad = rows.filter((r) => !r.ok);
   assert.deepEqual(
     bad.map((r) => `${r.no}${r.missing.length ? " 缺" + r.missing.map(String) : ""}${r.backslid.length ? " 回退" + r.backslid.map(String) : ""}`),
@@ -18,9 +18,9 @@ test("真实 vendor 文件：12 处补丁全在位", () => {
   );
 });
 
-test("检查表覆盖 ①②…⑫ 十二个编号，不缺号不重号", () => {
+test("检查表覆盖 ①②…⑬ 十三个编号，不缺号不重号", () => {
   const nos = CHECKS.map((c) => c[0]);
-  assert.deepEqual(nos, ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫"]);
+  assert.deepEqual(nos, ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬"]);
 });
 
 test("每一条都得有「必须存在」的正向证据", () => {

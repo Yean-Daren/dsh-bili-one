@@ -624,6 +624,12 @@ async def bili_video_info(bvid: str) -> str:
         "title": info.get("title"),
         "description": info.get("desc"),
         "author": info.get("owner", {}).get("name"),
+        "owner": {
+            # 补：mid 是 user_info / user_videos 的唯一入参，只留 author 字符串等于把它丢了
+            "mid": info.get("owner", {}).get("mid"),
+            "name": info.get("owner", {}).get("name"),
+            "face": info.get("owner", {}).get("face"),
+        },
         "duration": info.get("duration"),
         "pages": len(info.get("pages", [])),
         "tags": [t.get("tag_name") for t in info.get("tag", []) if t.get("tag_name")],
