@@ -141,38 +141,46 @@ async function main() {
       check(rows, 'nonEmptyText>=30', nonEmpty.length >= 30, `nonEmpty=${nonEmpty.length}/${segs.length}`)
       check(rows, 'time.allNumeric', segs.every(s => typeof s?.time === 'number'), 'all numeric time')
       const maxT = Math.max(0, ...segs.map(s => s?.time ?? 0))
-      check(rows, 'maxTime.near609', maxT > 500 && maxT <= 620, `maxT=${maxT}（片长 609s；实测段序非单调，尾段可空弹幕 time=0）`)
+      check(rows, 'maxTime.600-609', maxT >= 600 && maxT <= 609, `maxT=${maxT}（她实测 maxTime=602.341，最晚弹幕不钉 609）`)
       out.suites.push({ op: 'bili_danmaku', status: rows.every(r => r.pass) ? 'PASS' : 'FAIL', ms: Date.now() - t0, rows })
     } catch (e) { out.suites.push({ op: 'bili_danmaku', status: 'SKIP', why: String(e.message ?? e).slice(0, 160) }) }
   }
 
-  // ── ⑦ bili_user_info：uid 回显防参数串（锚=登录号运行时取）──
+  // ── ⑦ bili_user_info：真链路锚（owner.mid+name 双回显防参数串，vendor ④ 修复后作者 mid 断链已通）──
   {
     const rows = []
     try {
       const t0 = Date.now()
-      const cred = parse(await mcp.call('bili_check_credential', {}))
-      const uid = Number(cred?.uid)
-      check(rows, 'uid.derivable', Number.isFinite(uid) && uid > 0, `uid=${cred?.uid}`)
-      const o = parse(await mcp.call('bili_user_info', { uid }))
-      check(rows, 'uid.echo', Number(o?.uid) === uid, `echo=${o?.uid} want=${uid}`)
-      check(rows, 'name.nonEmpty', typeof o?.name === 'string' && o.name.length > 0, `name=${String(o?.name ?? '').slice(0, 20)}`)
+      const vi = parse(await mcp.call('bili_video_info', { bvid: BV }))
+      const owner = vi?.video?.owner ?? vi?.owner ?? {}
+      const mid = Number(owner?.mid)
+      check(rows, 'owner.mid.derivable', Number.isFinite(mid) && mid > 0, `mid=${owner?.mid}`)
+      const o = parse(await mcp.call('bili_user_info', { uid: mid }))
+      check(rows, 'mid.echo', Number(o?.mid ?? o?.uid) === mid, `echo=${o?.mid ?? o?.uid} want=${mid}`)
+      check(rows, 'name.echo', o?.name === owner?.name, `echo=${String(o?.name ?? '').slice(0, 20)} want=${String(owner?.name ?? '').slice(0, 20)}`)
       check(rows, 'level.numeric', typeof o?.level === 'number', `level=${o?.level}`)
       out.suites.push({ op: 'bili_user_info', status: rows.every(r => r.pass) ? 'PASS' : 'FAIL', ms: Date.now() - t0, rows })
     } catch (e) { out.suites.push({ op: 'bili_user_info', status: 'SKIP', why: String(e.message ?? e).slice(0, 160) }) }
   }
 
-  // ── ⑧ bili_user_videos：结构合法弱断言（登录号可能无投稿，列表可空）──
+  // ── ⑧ bili_user_videos：真链路强断言（owner.mid=523995133 林粒粒呀，已知有投稿）──
   {
     const rows = []
     try {
       const t0 = Date.now()
-      const cred = parse(await mcp.call('bili_check_credential', {}))
-      const o = parse(await mcp.call('bili_user_videos', { uid: Number(cred?.uid), num: 5 }))
+      const vi = parse(await mcp.call('bili_video_info', { bvid: BV }))
+      const mid = Number((vi?.video?.owner ?? vi?.owner)?.mid)
+      const o = parse(await mcp.call('bili_user_videos', { uid: mid, num: 5 }))
       const list = o?.videos ?? o?.list ?? o?.data ?? (Array.isArray(o) ? o : [])
-      check(rows, 'list.isArray', Array.isArray(list), `typeof=${typeof list}`)
+      check(rows, 'list.nonEmpty', Array.isArray(list) && list.length >= 1, `n=${Array.isArray(list) ? list.length : typeof list}`)
       check(rows, 'rows.bvidShape', list.every(v => typeof v?.bvid === 'string' && /^BV[0-9A-Za-z]{10}$/.test(v.bvid) && typeof v?.title === 'string'), `bad=${list.filter(v => !(typeof v?.bvid === 'string' && /^BV[0-9A-Za-z]{10}$/.test(v.bvid) && typeof v?.title === 'string')).length}`)
-      out.suites.push({ op: 'bili_user_videos', status: rows.every(r => r.pass) ? 'PASS' : 'FAIL', ms: Date.now() - t0, rows, note: '弱断言：登录号可能无投稿，列表可空；强断言需已知有投稿 UP 的 mid' })
+      // 实测：UP 可手动调整某条发布时间（林粒粒呀 i=12 created=1796203927 插在 1791513840 后），全量 every 会假红——
+      // 改为主序递减容忍少量乱序：递减对占比 ≥90% 且首条为全列表最大
+      const pairs = Math.max(1, list.length - 1)
+      const descPairs = list.filter((v, i) => i === 0 || Number(v?.pubdate ?? v?.created ?? 0) <= Number(list[i - 1]?.pubdate ?? list[i - 1]?.created ?? 0)).length
+      const maxCreated = Math.max(0, ...list.map(v => Number(v?.pubdate ?? v?.created ?? 0)))
+      check(rows, 'sortedByPubdate.main', descPairs / pairs >= 0.9 && Number(list[0]?.pubdate ?? list[0]?.created ?? 0) === maxCreated, `descPairs=${descPairs}/${pairs} first=${list[0]?.pubdate ?? list[0]?.created} max=${maxCreated}`)
+      out.suites.push({ op: 'bili_user_videos', status: rows.every(r => r.pass) ? 'PASS' : 'FAIL', ms: Date.now() - t0, rows })
     } catch (e) { out.suites.push({ op: 'bili_user_videos', status: 'SKIP', why: String(e.message ?? e).slice(0, 160) }) }
   }
 
@@ -231,15 +239,18 @@ async function main() {
     } catch (e) { out.suites.push({ op: 'bili_weekly_hot', status: 'SKIP', why: String(e.message ?? e).slice(0, 160) }) }
   }
 
-  // ── ⑬ bili_video_zones：分区树（probe 实测 n=0，跑出 FAIL 即真发现报审）──
+  // ── ⑬ bili_video_zones：分类字典（她裁定：vendor 返回 {方向:{tid:分区名}} 静态字典，非数组）──
   {
     const rows = []
     try {
       const t0 = Date.now()
       const o = parse(await mcp.call('bili_video_zones', {}))
-      const tree = o?.zones ?? o?.list ?? o?.data ?? (Array.isArray(o) ? o : [])
-      check(rows, 'tree.nonEmpty', Array.isArray(tree) && tree.length >= 1, `n=${Array.isArray(tree) ? tree.length : typeof tree}`)
-      check(rows, 'rows.idNameNumeric', tree.every(z => Number.isFinite(Number(z?.id)) && typeof z?.name === 'string'), `bad=${tree.filter(z => !(Number.isFinite(Number(z?.id)) && typeof z?.name === 'string')).length}`)
+      const dict = (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}
+      const dirs = Object.keys(dict)
+      const leaves = dirs.reduce((n, k) => n + (dict[k] && typeof dict[k] === 'object' ? Object.keys(dict[k]).length : 0), 0)
+      check(rows, 'dirs>=7', dirs.length >= 7, `dirs=${dirs.length} (${dirs.slice(0, 3).join(',')}…）`)
+      check(rows, 'leaves>=29', leaves >= 29, `leaves=${leaves}（29 个分区 id）`)
+      check(rows, 'leaf.valuesAreNames', dirs.every(k => Object.values(dict[k] ?? {}).every(v => typeof v === 'string' && v.length > 0)), 'all string values')
       out.suites.push({ op: 'bili_video_zones', status: rows.every(r => r.pass) ? 'PASS' : 'FAIL', ms: Date.now() - t0, rows })
     } catch (e) { out.suites.push({ op: 'bili_video_zones', status: 'SKIP', why: String(e.message ?? e).slice(0, 160) }) }
   }
