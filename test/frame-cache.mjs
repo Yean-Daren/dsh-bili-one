@@ -95,5 +95,14 @@ test('接线：lib/ocr.mjs 单帧抽取真的走缓存+锁（不是只测库）'
   const grabs = src.split('grabFrame(file, at, out)').length - 1;
   assert.equal(grabs, 2, `frameAt 内部应只有降级与写缓存两处直抽，实际 ${grabs} 处`);
   assert.ok(src.includes('frameAt({ bvid, file, at })'), '单帧分支没走 frameAt');
-  assert.ok(src.includes('frameAt({ bvid, file, at: t })'), '多帧分支没走 frameAt');
+  // 多帧分支改走 framesAt：一次拿锁、锁内并发。不能 Promise.all 套 frameAt ——
+  // frameAt 内部是跨进程文件锁，同一 bvid 的并发调用会 EEXIST 卡到超时降级，既没并发又丢缓存。
+  assert.ok(src.includes('framesAt({ bvid, file, ts: plan })'), '多帧分支没走批量取帧（会退化成逐帧串行）');
+  const from = src.indexOf('async function framesAt(');
+  const to = src.indexOf('* 读画面里的字');
+  const fnBody = from >= 0 && to > from ? src.slice(from, to) : '';
+  assert.ok(fnBody.length > 200, 'framesAt 函数体没找到');
+  assert.ok(fnBody.includes('withFrameLock(bvid'), 'framesAt 没拿锁');
+  assert.ok(fnBody.includes('Promise.all('), 'framesAt 没并发');
+  assert.ok(!/Promise\.all\(\s*(plan|timestamps)/.test(src), '不能 Promise.all 套 plan 逐帧调 frameAt —— 跨进程锁会把它串行化');
 });
