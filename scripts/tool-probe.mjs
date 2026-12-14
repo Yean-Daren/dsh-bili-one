@@ -1,9 +1,9 @@
 /**
- * tool-probe.mjs —— 全量箱子探活（68 格，主人 2026-12-12「全量可用」）
+ * tool-probe.mjs —— 全量箱子探活（69 格，主人 2026-12-12「全量可用」）
  *
  * 与 op-smoke.mjs 的分工：
  *   op-smoke  覆盖 45 格真跑 + 8 格 SKIP = 53 格，深但不全（R-03 那批的验收面）。
- *   tool-probe 覆盖**全部 68 格**，每格都给最小合法参数，目的不是深挖业务正确性，
+ *   tool-probe 覆盖**全部 69 格**，每格都给最小合法参数，目的不是深挖业务正确性，
  *              而是回答一个问题：**这一格现在到底能不能用**——OK / EMPTY / ERR / TIMEOUT / SKIP / ENV。
  *
  * 三档纪律（写操作绝不真发）：
@@ -52,7 +52,7 @@ if (!boxDef?.execute) { console.error('PROBE_FAIL: boxDef 未捕获'); process.e
 const BV = 'BV1PUWX69EDC'
 const ROOM = '6'
 
-/* ── 68 格的总表 ─────────────────────────────────────────────────────────────
+/* ── 69 格的总表 ─────────────────────────────────────────────────────────────
    args   = 最小合法参数
    mode   = 'run' | 'skip' | 'env'
    why    = skip/env 的理由（会原样进报告，别写空话）
@@ -71,6 +71,7 @@ const SPEC = [
   { op: 'search', args: { keyword: 'DeepSeek', num: 2 }, fields: ['videos'] },
   { op: 'zones', args: {}, fields: ['zones'] },
   { op: 'uservideos', args: { uid: 1082891594 }, fields: ['videos'] },
+  { op: 'dynamics', args: { uid: 1082891594 }, fields: ['items'] },
   { op: 'crawl', args: { keyword: 'DeepSeek', maxVideos: 1, commentsPer: 1 }, fields: ['videos'], timeout: 120_000 },
 
   // ── 单视频读 ──

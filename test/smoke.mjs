@@ -124,11 +124,11 @@ if (!boxTool) {
   ]
   // 格子数会随施工变化：改了箱子（tool() 增删）就同步改这里 —— 数字写死是为了一眼看出少了/多了
   // 加/删 op 时**必须**同步改这里：这是防「某个 op 悄悄掉出注册」的唯一闸门。
-  // 78 = 76（门面瘦身时的基数）+ bili_ai_summary + bili_reply_draft
-  if (ops.length !== 78) bad(`op 数量应该是 78，实际 ${ops.length}`)
+  // 79 = 78 + bili_dynamics（2026-12-14）
+  if (ops.length !== 79) bad(`op 数量应该是 79，实际 ${ops.length}`)
   else ok(`op 数量 ${ops.length}（箱子里的格子）`)
   for (const must of [
-    'search', 'subtitle', 'watch', 'comments', 'danmaku', 'debrief', 'hot', 'inbox',
+    'search', 'subtitle', 'watch', 'comments', 'danmaku', 'debrief', 'hot', 'inbox', 'dynamics',
     'reply', 'triple', 'send_message', 'send_dynamic', 'note', 'memory', 'quota',
     'whoami', 'status', 'login_start', 'login_poll', 'setup', 'config', 'scan',
   ]) {

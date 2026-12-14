@@ -77,7 +77,7 @@ import { summarize as alignDanmaku } from './lib/danmaku-align.mjs' // §5.2 P2�
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
+import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
@@ -1980,6 +1980,24 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_dynamics',
+    description: '看某个人发的动态流（视频投稿 / 图文 / 纯文字 / 转发 合一页）。不传 uid 就是自己。翻页把上一页返回的 offset 原样传回。',
+    parameters: {
+      uid: { type: 'number', description: 'UP 主的 uid；不填 = 自己' },
+      mid: { type: 'number', description: 'uid 的别名（老习惯），两个都传以 uid 为准' },
+      offset: { type: 'string', description: '翻页游标：首屏不填，把上一页返回的 offset 原样传回' },
+    },
+    async execute(args) {
+      const cred = readCred()
+      const uid = String(args.uid ?? args.mid ?? cred?.dedeuserid ?? '').trim()
+      if (!uid) return { ok: false, why: '缺 uid（凭证里也没有自己的 uid，先 login_start 扫码）' }
+      const r = await reader.myDynamics(uid, cred, args.offset ? String(args.offset) : '')
+      if (!r.ok) return { ok: false, why: r.why }
+      return { ok: true, via: 'direct', ...slimDynamics(r.data) }
+    },
+  })
+
+  tool({
     name: 'bili_favlists',
     description: '看收藏夹有哪些（自己的或别人的）。拿到 media_id 才能用 favcontent 翻里面的东西。',
     parameters: {
@@ -3436,6 +3454,7 @@ async function coverFor(req, res, bv, u) {
     'bili_source',
     'bili_debrief',
     'bili_uservideos',
+    'bili_dynamics',
     'bili_check',
     'bili_live_info',
     'bili_live_history',
