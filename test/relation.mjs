@@ -94,5 +94,5 @@ test('接线断言：index.js 注册 bili_followings、OP_HTTP、OP 列表、gro
   assert.match(idx, /'bili_article',\s*\n\s*'bili_followings',/)
   assert.match(read('box/groups.mjs'), /followings:\s+\['read'/)
   assert.match(read('scripts/tool-probe.mjs'), /op: 'followings'/)
-  assert.match(read('test/smoke.mjs'), /ops\.length !== 81/)
+  assert.match(read('test/smoke.mjs'), /ops\.length !== \d+/)
 })

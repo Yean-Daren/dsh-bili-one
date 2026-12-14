@@ -1,9 +1,9 @@
 /**
- * tool-probe.mjs —— 全量箱子探活（71 格，主人 2026-12-12「全量可用」）
+ * tool-probe.mjs —— 全量箱子探活（72 格，主人 2026-12-12「全量可用」）
  *
  * 与 op-smoke.mjs 的分工：
  *   op-smoke  覆盖 45 格真跑 + 8 格 SKIP = 53 格，深但不全（R-03 那批的验收面）。
- *   tool-probe 覆盖**全部 71 格**，每格都给最小合法参数，目的不是深挖业务正确性，
+ *   tool-probe 覆盖**全部 72 格**，每格都给最小合法参数，目的不是深挖业务正确性，
  *              而是回答一个问题：**这一格现在到底能不能用**——OK / EMPTY / ERR / TIMEOUT / SKIP / ENV。
  *
  * 三档纪律（写操作绝不真发）：
@@ -52,7 +52,7 @@ if (!boxDef?.execute) { console.error('PROBE_FAIL: boxDef 未捕获'); process.e
 const BV = 'BV1PUWX69EDC'
 const ROOM = '6'
 
-/* ── 71 格的总表 ─────────────────────────────────────────────────────────────
+/* ── 72 格的总表 ─────────────────────────────────────────────────────────────
    args   = 最小合法参数
    mode   = 'run' | 'skip' | 'env'
    why    = skip/env 的理由（会原样进报告，别写空话）
@@ -128,6 +128,7 @@ const SPEC = [
   // ── 直播（只读为主） ──
   { op: 'live', args: { room: ROOM, msg: 'probe ping', dryRun: true }, fields: ['ok'], note: 'dryRun 探活，不发' },
   { op: 'live_info', args: { room_id: ROOM }, fields: ['ok'] },
+  { op: 'live_shot', args: { room_id: ROOM }, fields: ['path'] },
   { op: 'live_status', args: { room: ROOM }, fields: ['ok'] },
   { op: 'live_history', args: { room: ROOM, limit: 3 }, fields: ['messages'], allowEmpty: true },
   { op: 'live_log', args: { room_id: ROOM, num: 3 }, fields: ['ok'] },

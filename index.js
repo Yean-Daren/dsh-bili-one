@@ -55,6 +55,7 @@ import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
 import { liveInfo, liveHistory, sendLiveDm } from './lib/live.mjs'
+import { createLiveShot } from './lib/live-shot.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
 import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
@@ -303,6 +304,7 @@ function applyInner(ctx, config) {
   })
   const reader = createReader(api)
   const relation = makeRelation({ api })
+  const liveShot = createLiveShot({ saveDir: join(paths.dir, 'live-shots') })
   const traffic = createTrafficGuard({
     file: join(CRED_BASE, 'traffic-state.json'),
     now: () => Date.now(),
@@ -1098,6 +1100,19 @@ function applyInner(ctx, config) {
     async execute(args) {
       const rd = needRoom(args, 'room_id'); if (rd) return rd
       return liveCall('bili_live_info', { room_id: asRoom(args.room_id), history_size: Number(args.history_size ?? 10) || 10 })
+    },
+  })
+
+  tool({
+    name: 'bili_live_shot',
+    description: '抓一张直播间当前画面（keyframe/封面落盘成图片文件），返回本地路径可直接给视觉模型看。只读。',
+    parameters: {
+      room_id: { type: 'string', description: '房间号（长号/短号）' },
+    },
+    async execute(args) {
+      const room = String(args.room_id ?? '').trim()
+      if (!/^\d+$/.test(room)) return { ok: false, why: `room_id 要是纯数字：${room}` }
+      return liveShot(room, readCred())
     },
   })
 
@@ -3512,6 +3527,7 @@ async function coverFor(req, res, bv, u) {
     'bili_followings',
     'bili_check',
     'bili_live_info',
+    'bili_live_shot',
     'bili_live_history',
     'bili_live_status',
     'bili_live_feed',

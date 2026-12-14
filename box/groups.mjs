@@ -119,6 +119,7 @@ export const OP_INFO = {
   // ── 播·直播 MCP（2026-12-08 R-19：vendor/bili-live/live_mcp.py 16 工具 + doctor）──
   // 旧 live_status/live/live_history 是 REST 直读面；这批走 live_mcp.py（放行名单+双闸）。
   live_info:      ['live', '看直播间状态+弹幕快照', 'room_id / history_size'],
+  live_shot:      ['live', '抓直播间当前画面（落盘图片）', 'room_id'],
   live_feed:      ['live', '坐进直播间听一会儿',   'room_id / seconds(1~60) / max_items'],
   live_send:      ['live', '发直播间弹幕（写，reason+双闸）', 'reason / room_id / text / confirm'],
   live_log:       ['live', '读弹幕落盘日志',       'num / room_id'],
