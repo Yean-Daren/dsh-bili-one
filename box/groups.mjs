@@ -48,6 +48,7 @@ export const OP_INFO = {
   zones:         ['read',  '看分区',        '（无参数）'],
   uservideos:    ['read',  '看某人投过什么', 'uid / page / order'],
   dynamics:      ['read',  '看某人的动态流', 'uid / offset'],
+  article:       ['read',  '看专栏文章全文/列表', 'id / mid / pn'],
   favlists:      ['read',  '看我的收藏夹',  'uid'],
   favcontent:    ['read',  '看收藏夹里有什么', 'media_id / page'],
   fav_create:    ['write', '新建收藏夹',      'title / privacy'],

@@ -77,7 +77,7 @@ import { summarize as alignDanmaku } from './lib/danmaku-align.mjs' // §5.2 P2�
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
+import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
@@ -1998,6 +1998,34 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_article',
+    description: '看专栏文章。传 id（cv 号）读单篇全文+统计；不传 id 传 mid（或 uid）列该 UP 发过的文章（pn/ps 翻页）。',
+    parameters: {
+      id: { type: 'string', description: '专栏 cv 号（数字或 cv123 都认）' },
+      mid: { type: 'number', description: 'UP 主 mid（列该 UP 的文章）' },
+      uid: { type: 'number', description: 'mid 的别名' },
+      pn: { type: 'number', description: '列表第几页（默认 1）' },
+      ps: { type: 'number', description: '列表每页几条（默认 10，最多 50）' },
+    },
+    async execute(args) {
+      const cred = readCred()
+      const rawId = String(args.id ?? '').trim()
+      if (rawId) {
+        const cv = rawId.replace(/^cv/i, '').trim()
+        if (!/^\d+$/.test(cv)) return { ok: false, why: 'id 要是专栏 cv 号（数字，可带 cv 前缀）' }
+        const r = await articleDirect(cv, cred)
+        if (!r.ok) return { ok: false, why: r.why }
+        return { ok: true, via: 'direct', ...slimArticle(r.data) }
+      }
+      const mid = String(args.mid ?? args.uid ?? '').trim()
+      if (!mid) return { ok: false, why: '缺 id（读单篇）或 mid（列 UP 的文章）' }
+      const r = await articleListDirect(mid, cred, Math.max(1, Number(args.pn) || 1), Math.min(50, Number(args.ps) || 10))
+      if (!r.ok) return { ok: false, why: r.why }
+      return { ok: true, via: 'direct', ...slimArticleList(r.data) }
+    },
+  })
+
+  tool({
     name: 'bili_favlists',
     description: '看收藏夹有哪些（自己的或别人的）。拿到 media_id 才能用 favcontent 翻里面的东西。',
     parameters: {
@@ -3455,6 +3483,7 @@ async function coverFor(req, res, bv, u) {
     'bili_debrief',
     'bili_uservideos',
     'bili_dynamics',
+    'bili_article',
     'bili_check',
     'bili_live_info',
     'bili_live_history',

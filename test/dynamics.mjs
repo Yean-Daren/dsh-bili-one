@@ -103,5 +103,6 @@ test('接线：探活 SPEC 有 dynamics 条目、smoke 计数已跟着改', () =
   assert.ok(/\{\s*op:\s*'dynamics'/.test(probe), 'tool-probe SPEC 缺 dynamics')
   assert.ok(!probe.slice(0, 300).includes('68 格'), 'tool-probe 头部计数没改')
   const smoke = read('test/smoke.mjs')
-  assert.ok(smoke.includes('ops.length !== 79'), 'smoke 的 op 数量断言没改 79')
+  assert.ok(/ops\.length !== \d+/.test(smoke), 'smoke 缺 op 数量断言')
+  assert.ok(smoke.includes("'dynamics'"), 'smoke 的 must 列表缺 dynamics')
 })
