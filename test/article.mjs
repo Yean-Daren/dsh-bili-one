@@ -20,7 +20,7 @@ test('slimArticle：单篇压出标题/作者/统计/正文', () => {
     title: '一个月38元值吗？Apple Creator Studio软件上手体验',
     summary: '摘要',
     author: { mid: 946974, name: '影视飓风' },
-    stats: { view: 1936417, like: 9794, reply: 392, favorite: 496, coin: 72, share: 1 },
+    stats: { view: 1936417, like: 9794, reply: 392, favorite: 496, coin: 72, share: 1, dislike: 0, dynamic: 0 },
     publish_time: 1769748398,
     content: '大家好我是大橙…',
     words: 2362,
@@ -30,7 +30,7 @@ test('slimArticle：单篇压出标题/作者/统计/正文', () => {
   assert.equal(a.title, '一个月38元值吗？Apple Creator Studio软件上手体验')
   assert.equal(a.author.mid, '946974')
   assert.equal(a.author.name, '影视飓风')
-  assert.deepEqual(a.stats, { view: 1936417, like: 9794, reply: 392, favorite: 496, coin: 72, share: 1 })
+  assert.deepEqual(a.stats, { view: 1936417, like: 9794, reply: 392, favorite: 496, coin: 72, share: 1, dislike: 0, dynamic: 0 })
   assert.equal(a.publish_time, 1769748398)
   assert.equal(a.content, '大家好我是大橙…')
 })
@@ -40,7 +40,7 @@ test('slimArticle：空数据/缺字段不炸', () => {
   assert.equal(a.id, 0)
   assert.equal(a.title, '')
   assert.equal(a.content, '')
-  assert.deepEqual(a.stats, { view: 0, like: 0, reply: 0, favorite: 0, coin: 0, share: 0 })
+  assert.deepEqual(a.stats, { view: 0, like: 0, reply: 0, favorite: 0, coin: 0, share: 0, dislike: 0, dynamic: 0 })
 })
 
 test('slimArticleList：列表条目压出 id/title/author/stats 与分页壳', () => {
