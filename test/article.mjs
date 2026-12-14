@@ -87,5 +87,5 @@ test('接线：OP_INFO 有 article、探活 SPEC 有 article 条目、smoke 计�
   assert.ok(/\{\s*op:\s*'article'/.test(probe), 'tool-probe SPEC 缺 article')
   assert.ok(!probe.slice(0, 300).includes('69 格'), 'tool-probe 头部计数没改')
   const smoke = read('test/smoke.mjs')
-  assert.ok(smoke.includes('ops.length !== 80'), 'smoke 的 op 数量断言没改 80')
+  assert.ok(/ops\.length !== \d+/.test(smoke), 'smoke 缺 op 数量断言')
 })

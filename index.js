@@ -75,7 +75,8 @@ import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { planWindow, DEFAULT_WINDOW_SEC } from './lib/watch-window.mjs' // §5.2 P2：长视频窗口裁剪
 import { summarize as alignDanmaku } from './lib/danmaku-align.mjs' // §5.2 P2：弹幕归到被反应的那个镜头 + 密度条
 import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
-import { createApi, createReader, UA } from './lib/wbi.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
+import { createApi, createReader, UA } from './lib/wbi.mjs'
+import { makeRelation } from './lib/relation.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
@@ -301,6 +302,7 @@ function applyInner(ctx, config) {
     log,
   })
   const reader = createReader(api)
+  const relation = makeRelation({ api })
   const traffic = createTrafficGuard({
     file: join(CRED_BASE, 'traffic-state.json'),
     now: () => Date.now(),
@@ -2027,6 +2029,26 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_followings',
+    description: '看关注/粉丝列表（只读）。kind=following 看关注（默认），kind=fans 看粉丝；mid 不填 = 自己。带 wbi 签名与 cookie。',
+    parameters: {
+      mid: { type: 'number', description: '谁的列表；不填 = 自己' },
+      uid: { type: 'number', description: 'mid 的别名' },
+      kind: { type: 'string', description: 'following（关注，默认）或 fans（粉丝）' },
+      pn: { type: 'number', description: '第几页（默认 1）' },
+      ps: { type: 'number', description: '每页几条（默认 20，最多 50）' },
+    },
+    async execute(args) {
+      const cred = readCred()
+      if (!cred) return { ok: false, why: '没有登录凭证（先 bili_login_start 扫码）' }
+      const kind = String(args.kind || 'following').toLowerCase() === 'fans' ? 'fans' : 'following'
+      const r = await relation.list(cred, { vmid: args.mid ?? args.uid ?? cred.dedeuserid, kind, pn: Number(args.pn) || 1, ps: Number(args.ps) || 20 })
+      if (!r.ok) return r
+      return { ok: true, via: 'direct', ...r }
+    },
+  })
+
+  tool({
     name: 'bili_favlists',
     description: '看收藏夹有哪些（自己的或别人的）。拿到 media_id 才能用 favcontent 翻里面的东西。',
     parameters: {
@@ -3467,6 +3489,7 @@ async function coverFor(req, res, bv, u) {
     'bili_zones', // 分区表（内联静态常量，不碰 venv/MCP/网络；040372f 加了 op 但漏了白名单）
     'bili_search', // T5 兴趣轴：前端按兴趣词去搜，只读
     'bili_history',
+    'bili_followings', // 2026-12-14 关注/粉丝列表直连（只读，wbi 签名）
     'bili_comments', 'bili_subtitle', 'bili_ai_summary', 'bili_audio', // bili_audio=G11 音频流直连（只读，大肥鱼刀单 2026-12-10）；bili_ai_summary=官方 AI 总结（只读，P2 2026-12-11）
     'bili_asr', 'bili_asr_ready', // R-16 T1：语音转写（只读）
     'bili_feedback', 'bili_feedback_state', // R-17 D：反馈（写本地 feedback.jsonl，不触 B 站）
@@ -3486,6 +3509,7 @@ async function coverFor(req, res, bv, u) {
     'bili_uservideos',
     'bili_dynamics',
     'bili_article',
+    'bili_followings',
     'bili_check',
     'bili_live_info',
     'bili_live_history',
