@@ -88,6 +88,7 @@ import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补�
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
+import { makeMsgfeed } from './lib/msgfeed.mjs'
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { spriteFrames } from './lib/sprite.mjs' // §5.2 P2：官方 videoshot 取帧（不下载整段）
@@ -2251,6 +2252,7 @@ function applyInner(ctx, config) {
     tool, mcpReady, call,
     simpleCall,
     trimArrays,
+    msgfeed: makeMsgfeed({ getJson, readCred }),
   })
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
