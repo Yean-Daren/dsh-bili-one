@@ -27,6 +27,8 @@ B站数据采集 MCP 服务，支持 OpenClaw / Claude Code / Cursor / Cline
 #         action=1 赞 / 0 取消，同样要 bili_jct 当 csrf）
 #      ⑭ `bili_user_follow` 关注/取关用户（原生 `/x/relation/modify` 直连：act=1 关注 / 2 取关，
 #         re_src=11；csrf=bili_jct，同样带 SESSDATA/DedeUserID cookie）
+#      ⑮ `bili_dm_recent` / `bili_dm_sessions` 解析 content 时兜住**非 dict 的 JSON**
+#         （裸数字 content 会 json.loads 成 int，原先 c.get 直接 AttributeError 崩掉整只工具）
 import asyncio
 import json
 import base64
@@ -1835,6 +1837,11 @@ async def bili_dm_recent(size: int = 20, talker_id: int = 0, pages: int = 1) -> 
             c = json.loads(m.get("content") or "{}")
         except Exception:
             c = {}
+        if not isinstance(c, dict):
+            # 有的消息 content 就是裸数字（如 "0"），json.loads 出来是 int，
+            # 后面 c.get 会崩成 'int' object has no attribute 'get'
+            # （2026-12-16 探活 bili_dmlog 实测：会话 3747574714469909 触发）
+            c = {"content": "" if c is None else str(c)}
         bv = ""
         is_card = False
         if mt in (7, 8) and (c.get("jump_url") or c.get("bvid") or c.get("author") or c.get("title")):
@@ -1911,6 +1918,8 @@ async def bili_dm_sessions(size: int = 10) -> str:
             c = json.loads(lm.get("content") or "{}")
         except Exception:
             c = {}
+        if not isinstance(c, dict):
+            c = {"content": "" if c is None else str(c)}
         is_card = mt in (7, 8)
         text = "[分享视频] " + str(c.get("title") or c.get("headline") or "")[:80] if is_card \
             else str(c.get("content") or c.get("text") or "")

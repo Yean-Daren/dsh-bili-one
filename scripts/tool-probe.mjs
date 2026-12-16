@@ -1,9 +1,9 @@
 /**
- * tool-probe.mjs —— 全量箱子探活（72 格，主人 2026-12-12「全量可用」）
+ * tool-probe.mjs —— 全量箱子探活（85 格，主人 2026-12-12「全量可用」）
  *
  * 与 op-smoke.mjs 的分工：
  *   op-smoke  覆盖 45 格真跑 + 8 格 SKIP = 53 格，深但不全（R-03 那批的验收面）。
- *   tool-probe 覆盖**全部 72 格**，每格都给最小合法参数，目的不是深挖业务正确性，
+ *   tool-probe 覆盖**全部 85 格**，每格都给最小合法参数，目的不是深挖业务正确性，
  *              而是回答一个问题：**这一格现在到底能不能用**——OK / EMPTY / ERR / TIMEOUT / SKIP / ENV。
  *
  * 三档纪律（写操作绝不真发）：
@@ -27,7 +27,7 @@
  */
 import { pathToFileURL, fileURLToPath } from 'node:url'
 import { resolve, dirname } from 'node:path'
-import { writeFileSync, readFileSync, mkdirSync, statSync } from 'node:fs'
+import { writeFileSync, readFileSync, mkdirSync, statSync, readdirSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
 const ROOT = resolve(import.meta.dirname ?? '.', '..')
@@ -52,7 +52,7 @@ if (!boxDef?.execute) { console.error('PROBE_FAIL: boxDef 未捕获'); process.e
 const BV = 'BV1PUWX69EDC'
 const ROOM = '6'
 
-/* ── 72 格的总表 ─────────────────────────────────────────────────────────────
+/* ── 85 格的总表 ─────────────────────────────────────────────────────────────
    args   = 最小合法参数
    mode   = 'run' | 'skip' | 'env'
    why    = skip/env 的理由（会原样进报告，别写空话）
@@ -154,13 +154,32 @@ const SPEC = [
   { op: 'live_audio_start', args: {}, mode: 'skip', why: '起音频采集 + ASR 常驻进程' },
   { op: 'live_audio_stop', args: { room_id: ROOM }, fields: ['ok'], note: '同理，停一个没在采的' },
   { op: 'check', args: { kind: 'comment', bvid: BV, text: 'probe acceptance text' }, fields: ['ok'] },
+
+  // ── 榜 / 热搜 / 推荐（lib/ops/discover.mjs）──
+  { op: 'hot', args: { size: 2 }, fields: ['videos'] },
+  { op: 'recommend', args: { size: 2 }, fields: ['videos'] },
+  { op: 'buzzwords', args: { size: 2 }, fields: ['buzzwords'] },
+  { op: 'weekly', args: { week: 0 }, fields: ['list', 'data'] },
+  { op: 'rank', args: { category: 'all', day: 3, limit: 3 }, fields: ['videos', 'list'] },
+
+  // ── 信箱（lib/ops/mailbox.mjs，MCP 不可用走 msgfeed 直连兜底）──
+  { op: 'inbox', args: {}, fields: ['at', 'chat', 'recv_reply'], allowZero: true },
+  { op: 'dms', args: { size: 3 }, fields: ['items'] },
+  // 取一个真实会话的 talker_id（只读）；dmlog 缺 uid 会直接拒
+  { op: 'dmlog', args: { uid: 3747574714469909, size: 3 }, fields: ['items'] },
+  { op: 'replies', args: { limit: 3 }, fields: ['items'] },
+  { op: 'atme', args: { limit: 3 }, fields: ['items'] },
 ]
 
 // ── 与总表对账：有格漏了就直接报出来，别让「全量」变成口号 ────────────────
 const specOps = new Set(SPEC.map(s => s.op))
 // 箱子的 op 名不在 schema 里（参数是平铺 map，op 不带 enum）——从源码抽，才是「箱子里到底有几格」的唯一实据
 const srcText = readFileSync(resolve(ROOT, 'index.js'), 'utf8')
-const boxOps = new Set([...srcText.matchAll(/name:\s*'(bili_[a-z_0-9]+)'\s*,/g)].map(x => x[1].replace(/^bili_/, '')))
+// 箱子不是只有 index.js 在挂格：lib/ops/*.mjs 也各自 tool({...}) 注册（discover 5 格 + mailbox 5 格）。
+// 只扫 index.js 会把 10 格漏在对账外，总表缺口永远报不出来（2026-12-16 查实）。
+const opsDir = resolve(ROOT, 'lib', 'ops')
+const opSrcs = [srcText, ...readdirSync(opsDir).filter(f => f.endsWith('.mjs')).map(f => readFileSync(resolve(opsDir, f), 'utf8'))]
+const boxOps = new Set(opSrcs.flatMap(t => [...t.matchAll(/name:\s*'(bili_[a-z_0-9]+)'\s*,/g)].map(x => x[1].replace(/^bili_/, ''))))
 const probeAll = process.argv.slice(2).filter(a => !a.startsWith('--')).map(a => a.replace(/^bili_/, ''))
 const jsonOnly = process.argv.includes('--json')
 const missingFromSpec = [...boxOps].filter(o => !specOps.has(o)).sort()
@@ -297,6 +316,9 @@ for (const s of SPEC) {
   } else if (s.allowEmpty && r.out && typeof r.out === 'object' && s.fields.every(f => Array.isArray(r.out[f]) || r.out[f] === undefined)) {
     // 新装机器上「没笔记 / 没记忆 / 没手账 / 没草稿 / 没监听记录」是正常态，不是缺字段
     kind = 'OK'; note = '空（本地还没有这类数据）'
+  } else if (s.allowZero && r.out && typeof r.out === 'object' && s.fields.every(f => f in r.out) && s.fields.every(f => r.out[f] === 0 || r.out[f] === false || r.out[f] === null || (Array.isArray(r.out[f]) && !r.out[f].length))) {
+    // 未读类：字段齐全、值全是 0 —— 「今天没人找你」是正常态，不是缺字段
+    kind = 'OK'; note = '字段齐，值全 0（无未读属正常态）'
   } else if (s.fields && !hasField(r.out, s.fields, s.op)) {
     kind = 'EMPTY'; note = `期望 ${s.fields.join('/')} 非空，实际 ${shape(r.out)}`
   }

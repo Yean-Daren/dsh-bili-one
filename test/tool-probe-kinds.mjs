@@ -12,7 +12,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 
 const SRC = readFileSync(new URL('../scripts/tool-probe.mjs', import.meta.url), 'utf8')
 
@@ -73,4 +73,36 @@ test('envNote 不许漏进 args（会把判据当参数发给工具）', () => {
   assert.ok(specs.length > 20, '应能切出 SPEC 项，实际 ' + specs.length)
   const bad = specs.filter(x => /envNote/.test(x))
   assert.deepEqual(bad, [], 'envNote 只能在外层，不能出现在 args 里')
+})
+
+
+test('对账扫描要包含 lib/ops（只扫 index.js 会漏 10 格，75 vs 85 假绿）', () => {
+  assert.match(SRC, /resolve\(ROOT, 'lib', 'ops'\)/, 'boxOps 扫描目录应是 lib/ops')
+  assert.match(SRC, /readdirSync\(opsDir\)/, '应枚举 lib/ops 下的 .mjs')
+})
+
+test('SPEC 与实际注册格集合完全对齐（85 格，不缺不多）', async () => {
+  const { fileURLToPath } = await import('node:url')
+  const { resolve, dirname } = await import('node:path')
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const idx = readFileSync(resolve(root, 'index.js'), 'utf8')
+  const opsDir = resolve(root, 'lib', 'ops')
+  const srcs = [idx, ...readdirSync(opsDir).filter(f => f.endsWith('.mjs')).map(f => readFileSync(resolve(opsDir, f), 'utf8'))]
+  const box = new Set(srcs.flatMap(t => [...t.matchAll(/name:\s*'(bili_[a-z_0-9]+)'\s*,/g)].map(x => x[1].replace(/^bili_/, ''))))
+  const spec = new Set([...SRC.matchAll(/\{ op: '([a-z_0-9]+)'/g)].map(m => m[1]))
+  assert.deepEqual([...box].filter(o => !spec.has(o)).sort(), [], '有格没进探活总表')
+  assert.deepEqual([...spec].filter(o => !box.has(o)).sort(), [], '总表里有不存在的格')
+  assert.equal(spec.size, box.size)
+})
+
+test('inbox 的零值正常态：allowZero 分支存在且排在 allowEmpty 之后、ERR 兜底之前', () => {
+  const iEmpty = SRC.indexOf("s.allowEmpty && r.out")
+  const iZero = SRC.indexOf("s.allowZero && r.out")
+  assert.ok(iEmpty > 0, '应有 allowEmpty 分支')
+  assert.ok(iZero > iEmpty, 'allowZero 必须排在 allowEmpty 之后')
+  assert.match(SRC, /op: 'inbox', args: \{\}, fields: \['at', 'chat', 'recv_reply'\], allowZero: true/)
+})
+
+test('buzzwords 的字段名是 buzzwords（不是旧猜的 trending/list）', () => {
+  assert.match(SRC, /op: 'buzzwords', args: \{ size: 2 \}, fields: \['buzzwords'\]/)
 })

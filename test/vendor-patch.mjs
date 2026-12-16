@@ -7,9 +7,9 @@ import { VENDOR_FILE, CHECKS, check, stripComments } from "../scripts/vendor-pat
 
 const src = readFileSync(VENDOR_FILE, "utf8");
 
-test("真实 vendor 文件：13 处补丁全在位", () => {
+test("真实 vendor 文件：14 处补丁全在位", () => {
   const rows = check(src);
-  assert.equal(rows.length, 13);
+  assert.equal(rows.length, 14);
   const bad = rows.filter((r) => !r.ok);
   assert.deepEqual(
     bad.map((r) => `${r.no}${r.missing.length ? " 缺" + r.missing.map(String) : ""}${r.backslid.length ? " 回退" + r.backslid.map(String) : ""}`),
@@ -18,9 +18,9 @@ test("真实 vendor 文件：13 处补丁全在位", () => {
   );
 });
 
-test("检查表覆盖 ①②…⑬ 十三个编号，不缺号不重号", () => {
+test("检查表覆盖 ①②…⑭ 十四个编号，不缺号不重号", () => {
   const nos = CHECKS.map((c) => c[0]);
-  assert.deepEqual(nos, ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬"]);
+  assert.deepEqual(nos, ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩", "⑪", "⑫", "⑬", "⑭"]);
 });
 
 test("每一条都得有「必须存在」的正向证据", () => {

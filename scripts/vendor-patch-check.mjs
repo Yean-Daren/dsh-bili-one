@@ -30,6 +30,7 @@ export const CHECKS = [
   ["⑪", "私信会话列表", [/dm_sessions/], []],
   ["⑫", "字幕 segments 是数组 / 评论带 top", [/"segments": segments/, /"top":/], [/"segments": len\(/]],
   ["⑬", "video_info 带 owner 对象（mid 是 user_info/user_videos 的唯一入参）", [/"mid": info\.get\("owner", \{\}\)\.get\("mid"\)/], []],
+  ["⑭", "私信 content 解析兜住非 dict（裸数字 content 会崩 int.get）", [/isinstance\(c, dict\)/], []],
 ];
 
 // 只在「真代码」上判断：文件头的清单注释本身就会提到 `"segments": len(texts)`
