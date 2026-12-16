@@ -68,7 +68,7 @@ import { migrateLegacyCache } from './lib/cache-migrate.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
-import { transcribe as asrTranscribe, asrReady, asrReadyDeep } from './lib/asr.mjs'
+import { transcribe as asrTranscribe, transcribeByBcut, asrReady, asrReadyDeep } from './lib/asr.mjs'
 import { assessSubtitle } from './lib/credibility.mjs'
 import { aiSummary } from './lib/ai-summary.mjs' // P2（2026-12-11）：官方 AI 总结，比塞整篇字幕省得多
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
@@ -1040,13 +1040,15 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_asr',
-    description: '把一个视频里「说了什么」转成文字（语音转写）。字幕为空的视频靠它兜底。两路自动降级：A 路=远程 ASR（DSH_ASR_BASE_URL + DSH_ASR_API_KEY）；B 路=本地 whisper（deps/.venv-asr）。返回 segments 逐句时间戳，可配合 bili_ocr 的 at 参数抽那一秒的画面。',
+    description: '把一个视频里「说了什么」转成文字（语音转写）。字幕为空的视频靠它兜底。三路自动降级：A 路=远程 ASR（DSH_ASR_BASE_URL + DSH_ASR_API_KEY）；B 路=本地 whisper（deps/.venv-asr）；C 路=必剪 AI 字幕（无 CC 兜底，匿名）。source=bcut 可强制走必剪。返回 segments 逐句时间戳，可配合 bili_ocr 的 at 参数抽那一秒的画面。',
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
       lang: { type: 'string', description: '语言（默认 zh）' },
+      source: { type: 'string', description: 'auto（默认，A→B→C 自动降级）| bcut（强制必剪 AI 字幕）' },
     },
     async execute(args) {
       const bvid = String(args.bvid ?? '')
+      const forceBcut = String(args.source ?? '').trim().toLowerCase() === 'bcut'
       // R-4③：先查缓存。命中=已完整转写过（尾哨兵在才算），直接回，不再调 whisper。
       let cached = null
       try { cached = asrCache.read(bvid) } catch {}
@@ -1054,7 +1056,9 @@ function applyInner(ctx, config) {
         const segs = Array.isArray(cached.meta?.segments) ? cached.meta.segments : []
         return { ok: true, bvid, source: 'asr-cache', text: cached.text, segments: segs, n: segs.length, cachedAt: cached.meta?.savedAt }
       }
-      const r = await asrTranscribe(bvid, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
+      const r = forceBcut
+        ? await transcribeByBcut(bvid)
+        : await asrTranscribe(bvid, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
       // 只有真转成功才落缓存；失败/跳过不落，避免把错误当有效结果缓存起来
       if (r && r.ok) {
         try { asrCache.write(bvid, r.text, { source: r.source, segments: r.segments, n: r.n }) } catch {}
