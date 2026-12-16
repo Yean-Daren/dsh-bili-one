@@ -25,7 +25,7 @@ const expected = [
   'bili_send_message', 'bili_send_dynamic',
   'bili_live_send', 'bili_live_allow', 'bili_live_request',
   'bili_live_watch_start', 'bili_live_watch_stop', 'bili_live_audio_start', 'bili_live_audio_stop',
-  'bili_like_comment',
+  'bili_like_comment', 'bili_user_follow',
 ]
 ok(`名单条数 = ${expected.length}`, WRITE_TOOLS.size === expected.length)
 for (const n of expected) ok(`名单含 ${n}`, isWriteTool(n))

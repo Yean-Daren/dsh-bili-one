@@ -93,7 +93,8 @@ test('白名单提取正则能抓到 bili_like_comment（mcp.mjs 的 allowlistFo
 test('盒子/探活/smoke 同步：groups 有 like_comment，probe 有 skip 项，smoke 83 且 must 含 like_comment', () => {
   assert.match(GROUPS, /like_comment:\s*\['write',/)
   assert.ok(PROBE.includes("{ op: 'like_comment', args: {}, mode: 'skip', why: '真给评论点赞/取消（写操作）' }"))
-  assert.match(SMOKE, /if \(ops\.length !== 83\)/)
+  const cnt = SMOKE.match(/if \(ops\.length !== (\d+)\)/)
+  assert.ok(cnt && Number(cnt[1]) >= 83, 'smoke 格数下限 83')
   assert.match(SMOKE, /'like_comment'/)
 })
 

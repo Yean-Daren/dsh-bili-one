@@ -262,6 +262,7 @@ function applyInner(ctx, config) {
     bili_reply: 'comment',
     bili_del_reply: 'del',
     bili_like_comment: 'like',
+    bili_user_follow: 'follow',
     bili_fav_deal: 'favorite',
     bili_fav_create: 'fav_create',
     bili_send_message: 'dm',
@@ -2061,6 +2062,31 @@ function applyInner(ctx, config) {
       const r = await relation.list(cred, { vmid: args.mid ?? args.uid ?? cred.dedeuserid, kind, pn: Number(args.pn) || 1, ps: Number(args.ps) || 20 })
       if (!r.ok) return r
       return { ok: true, via: 'direct', ...r }
+    },
+  })
+
+  tool({
+    name: 'bili_user_follow',
+    description:
+      '关注 / 取消关注某个用户。uid 是对方的 mid（followings/comments 返回里的 mid 或 user.mid）。'
+      + '🔴 写操作：会改账号状态；必须给 reason（写进手账备查）。',
+    parameters: {
+      uid: { type: 'string', description: '目标用户 mid（纯数字字符串，别传数字以免精度丢失）' },
+      mid: { type: 'string', description: 'uid 的别名' },
+      action: { type: 'string', enum: ['follow', 'unfollow'], description: 'follow=关注（默认）/ unfollow=取消关注' },
+      reason: { type: 'string', description: '为什么关注/取关（写进手账备查）' },
+    },
+    async execute(args) {
+      const ready = await mcpReady()
+      if (!ready.ok) return { ok: false, why: ready.why }
+      const _g = requireReason('bili_user_follow', args); if (_g) return _g
+      const uid = asId(args.uid ?? args.mid)
+      if (!uid || !/^\d+$/.test(String(uid))) return { ok: false, why: '缺 uid（目标用户 mid，纯数字字符串）' }
+      const action = args.action === 'unfollow' ? 'unfollow' : 'follow'
+      const _reason = String(args.reason || '').trim()
+      const r = await call('bili_user_follow', { uid: String(uid), action }, { write: true, kind: 'follow' })
+      if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_user_follow', _reason)) } catch {} }
+      return r
     },
   })
 

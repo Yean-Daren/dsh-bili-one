@@ -25,6 +25,8 @@ B站数据采集 MCP 服务，支持 OpenClaw / Claude Code / Cursor / Cline
 #         `bili_comments` 每条带布尔 `top`（UP 置顶，对 `data.top` / `data.upper.top` 的 rpid 回填）
 #      ⑬ `bili_like_comment` 给视频下的评论点赞/取消点赞（原生 `/x/v2/reply/action` 直连：库里没有这个封装；
 #         action=1 赞 / 0 取消，同样要 bili_jct 当 csrf）
+#      ⑭ `bili_user_follow` 关注/取关用户（原生 `/x/relation/modify` 直连：act=1 关注 / 2 取关，
+#         re_src=11；csrf=bili_jct，同样带 SESSDATA/DedeUserID cookie）
 import asyncio
 import json
 import base64
@@ -634,6 +636,59 @@ async def bili_like_comment(bvid: str, rpid: str, action: str = "like") -> str:
         "message": j.get("message", ""),
         "bvid": bvid,
         "rpid": rpid_s,
+        "action": act,
+    }, ensure_ascii=False)
+
+
+@tool()
+async def bili_user_follow(uid: str, action: str = "follow") -> str:
+    """
+    关注 / 取消关注某个用户
+
+    Args:
+        uid: 目标用户 mid（字符串，别传 int 以免精度丢失）
+        action: follow=关注（默认） / unfollow=取消关注
+
+    Returns:
+        操作结果（ok/code/message/uid/action）
+    """
+    cred = get_cred()
+    if not getattr(cred, "bili_jct", None):
+        return json.dumps({"ok": False, "code": -101, "message": "缺少 bili_jct（未登录或凭证缺失），先扫码登录"}, ensure_ascii=False)
+    act = str(action or "follow").strip().lower()
+    if act not in ("follow", "unfollow"):
+        return json.dumps({"ok": False, "code": -400, "message": "action 只能是 follow 或 unfollow"}, ensure_ascii=False)
+    uid_s = str(uid or "").strip()
+    if not uid_s.isdigit():
+        return json.dumps({"ok": False, "code": -400, "message": "uid 必须是数字字符串"}, ensure_ascii=False)
+    my_mid = str(getattr(cred, "dedeuserid", "") or "")
+    if my_mid and uid_s == my_mid:
+        return json.dumps({"ok": False, "code": -400, "message": "不能关注/取关自己"}, ensure_ascii=False)
+
+    import aiohttp
+    cookies = {"SESSDATA": cred.sessdata or "", "bili_jct": cred.bili_jct or ""}
+    if my_mid:
+        cookies["DedeUserID"] = my_mid
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        "Referer": "https://space.bilibili.com/%s" % uid_s,
+        "Origin": "https://space.bilibili.com",
+    }
+    payload = {
+        "fid": uid_s,
+        "act": 1 if act == "follow" else 2,
+        "re_src": 11,
+        "csrf": cred.bili_jct or "",
+    }
+    async with aiohttp.ClientSession(cookies=cookies) as session:
+        async with session.post("https://api.bilibili.com/x/relation/modify", data=payload, headers=headers) as resp:
+            j = await resp.json(content_type=None)
+    code = j.get("code")
+    return json.dumps({
+        "ok": code == 0,
+        "code": code,
+        "message": j.get("message", ""),
+        "uid": uid_s,
         "action": act,
     }, ensure_ascii=False)
 

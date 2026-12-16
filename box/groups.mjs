@@ -81,6 +81,7 @@ export const OP_INFO = {
   reply_draft:   ['write', '待审评论草稿',   'action=list/show/drop / draftId（只在本机，不碰 B 站）'],
   del:           ['write', '撤回自己的评论', 'bvid / rpid（只能删自己的）'],
   like_comment:  ['write', '给评论点赞/取消', 'bvid / rpid / action=like|unlike'],
+  user_follow:   ['write', '关注/取关用户', 'uid / action=follow|unfollow'],
   triple:        ['write', '三连',          'bvid / mode'],
   favorite:      ['write', '收藏到收藏夹',  'bvid / folder（不给就用默认收藏夹）'],
   send_message:  ['write', '发私信',        'uid / text'],
