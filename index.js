@@ -82,7 +82,8 @@ import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
-import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs' // P0：写工具门卫（fail-closed，名单内强制走写闸门）
+import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs'
+import { refreshCookie } from './lib/cookie-refresh.mjs' // cookie 续期（bili_cookie_refresh） // P0：写工具门卫（fail-closed，名单内强制走写闸门）
 import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from './lib/deadline.mjs' // 矩阵:413（2026-12-11）：命令级时限 + 三类卡法判定
 import { createHumanity } from './lib/humanity.mjs'
 import { linkPersonality } from './lib/personality.mjs' // 施工单 B-3：手账写入后把人格参考挂进指令文件
@@ -263,6 +264,7 @@ function applyInner(ctx, config) {
     bili_del_reply: 'del',
     bili_like_comment: 'like',
     bili_user_follow: 'follow',
+    bili_cookie_refresh: 'cookie_refresh',
     bili_fav_deal: 'favorite',
     bili_fav_create: 'fav_create',
     bili_send_message: 'dm',
@@ -2091,6 +2093,48 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_cookie_refresh',
+    description:
+      '用 refresh_token 给 Cookie 续期：换一份新的 SESSDATA / bili_jct / refresh_token，免扫码。'
+      + '凭据里没有 refresh_token 时直接回 ok:false、不发任何请求（先重新扫码登录把 refresh_token 拿回来）。'
+      + '⚠️ 确认成功后旧 refresh_token 立刻失效；续期失败时旧 SESSDATA 可能仍在，但别盲目重试。必须给 reason。',
+    parameters: {
+      reason: { type: 'string', description: '为什么要续期（写进手账备查）' },
+    },
+    async execute(args) {
+      const _g = requireReason('bili_cookie_refresh', args); if (_g) return _g
+      const cred = readCred()
+      if (!cred) return { ok: false, why: '还没有登录凭证，先用 bili_login_start 扫码登录' }
+      const _reason = String(args.reason || '').trim()
+      let id = null
+      try {
+        const channel = channelOf('bili_cookie_refresh')
+        const rl = rlOf('bili_cookie_refresh', args)
+        if (rl) {
+          try { ratelimit.check(rl.action, rl.units) } catch (e) {
+            if (e && typeof e === 'object') { e.biliCode = 'RATE_LIMITED'; e.retryable = true; e.hint = e.hint ?? `本地限流（${channel} 通道）：等 ${e.retryAfter ?? '?'} 秒。` }
+            throw e
+          }
+        }
+        id = traffic.beforeWrite({ url: 'direct://bili_cookie_refresh', body: { args }, kind: 'cookie_refresh' })
+        const r = await refreshCookie(cred)
+        if (r.ok === true) {
+          traffic.markSent(id)
+          if (rl) ratelimit.record(rl.action, rl.units)
+          saveCredBoth(r.cred)
+          if (_reason) { try { await call('bili_note', reasonNote('bili_cookie_refresh', _reason)) } catch {} }
+          return { ok: true, changed: r.changed, refreshedAt: new Date().toISOString(), note: '新凭证已落盘；旧 refresh_token 已失效' }
+        }
+        traffic.markSent(id)
+        return { ok: false, why: r.why, code: r.code, hint: r.hint }
+      } catch (e) {
+        if (id) traffic.markUncertain(id)
+        throw e
+      }
+    },
+  })
+
+  tool({
     name: 'bili_favlists',
     description: '看收藏夹有哪些（自己的或别人的）。拿到 media_id 才能用 favcontent 翻里面的东西。',
     parameters: {
@@ -3567,6 +3611,7 @@ async function coverFor(req, res, bv, u) {
     /* 安装与账号：设置页「运行」tab 必须能点得动，否则新装机永远没法初始化
        （体检抓出：bili_setup 只在 MCP 工具层暴露，前端没有入口，全链路死锁） */
     'bili_setup', 'bili_login_start', 'bili_login_poll', 'bili_whoami', 'bili_quota',
+    'bili_cookie_refresh',
     'bili_cover',
     'bili_danmaku',
     'bili_watch',

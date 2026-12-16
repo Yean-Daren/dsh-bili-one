@@ -1,7 +1,7 @@
 // test/guard.mjs —— 写工具门卫的回归测试（node test/guard.mjs）
 //
 // 要守的三件事：
-//   1. 名单内的 15 个写工具，**不传 write 也必须被判成写**（漏传不再等于免检）；
+//   1. 名单内的 17 个写工具，**不传 write 也必须被判成写**（漏传不再等于免检）；
 //   2. 名单外的工具想要 write，**必须抛错**，不许静默放行；
 //   3. 只读工具不受影响（write=false，且不改 kind）。
 
@@ -26,6 +26,7 @@ const expected = [
   'bili_live_send', 'bili_live_allow', 'bili_live_request',
   'bili_live_watch_start', 'bili_live_watch_stop', 'bili_live_audio_start', 'bili_live_audio_stop',
   'bili_like_comment', 'bili_user_follow',
+  'bili_cookie_refresh',
 ]
 ok(`名单条数 = ${expected.length}`, WRITE_TOOLS.size === expected.length)
 for (const n of expected) ok(`名单含 ${n}`, isWriteTool(n))

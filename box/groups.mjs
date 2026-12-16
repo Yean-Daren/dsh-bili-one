@@ -107,6 +107,7 @@ export const OP_INFO = {
   status:        ['sys',   '看当前状态',    '（无参数）'],
   login_start:   ['sys',   '开始扫码登录',  '（无参数，出二维码）'],
   login_poll:    ['sys',   '轮询扫码结果',  'key'],
+  cookie_refresh: ['sys',  'Cookie 续期（refresh_token 换新凭证）', 'reason'],
   setup:         ['sys',   '装 Python 环境', '（无参数）'],
   config:        ['sys',   '读写设置',      'patch'],
 

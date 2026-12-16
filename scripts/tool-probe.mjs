@@ -121,6 +121,7 @@ const SPEC = [
   { op: 'del', args: {}, mode: 'skip', why: '真撤回已发评论' },
   { op: 'like_comment', args: {}, mode: 'skip', why: '真给评论点赞/取消（写操作）' },
   { op: 'user_follow', args: {}, mode: 'skip', why: '真关注/取关用户（写操作）' },
+  { op: 'cookie_refresh', args: {}, mode: 'skip', why: '真续期：换掉 cookie 并写盘（写操作）' },
   { op: 'triple', args: {}, mode: 'skip', why: '真点赞/投币/收藏' },
   { op: 'send_message', args: {}, mode: 'skip', why: '真发私信' },
   { op: 'send_dynamic', args: {}, mode: 'skip', why: '真发动态' },
