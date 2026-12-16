@@ -23,6 +23,8 @@ B站数据采集 MCP 服务，支持 OpenClaw / Claude Code / Cursor / Cline
 #      ⑪ `bili_dm_sessions` 看私信会话列表（谁发过、几个没读）—— 宿主先问未读、再只读有新消息的那几个
 #      ⑫ `bili_subtitle` 的 `segments` 给**数组**（`{from,to,content}`，另附 `n` 条数）而不是 `len(texts)`；
 #         `bili_comments` 每条带布尔 `top`（UP 置顶，对 `data.top` / `data.upper.top` 的 rpid 回填）
+#      ⑬ `bili_like_comment` 给视频下的评论点赞/取消点赞（原生 `/x/v2/reply/action` 直连：库里没有这个封装；
+#         action=1 赞 / 0 取消，同样要 bili_jct 当 csrf）
 import asyncio
 import json
 import base64
@@ -569,6 +571,70 @@ async def bili_del_reply(bvid: str, rpid: int) -> str:
         "message": j.get("message", ""),
         "bvid": bvid,
         "rpid": int(rpid),
+    }, ensure_ascii=False)
+
+
+@tool()
+async def bili_like_comment(bvid: str, rpid: str, action: str = "like") -> str:
+    """
+    给视频下的某条评论点赞 / 取消点赞
+
+    Args:
+        bvid: 视频BV号（也可传 aid 纯数字）
+        rpid: 评论 ID（字符串；>15 位必须原样传，别转成 int 再传回来）
+        action: like=点赞（默认） / unlike=取消点赞
+
+    Returns:
+        操作结果（ok/code/message/bvid/rpid/action）
+    """
+    cred = get_cred()
+    if not getattr(cred, "bili_jct", None):
+        return json.dumps({"ok": False, "code": -101, "message": "缺少 bili_jct（未登录或凭证缺失），先扫码登录"}, ensure_ascii=False)
+    act = str(action or "like").strip().lower()
+    if act not in ("like", "unlike"):
+        return json.dumps({"ok": False, "code": -400, "message": "action 只能是 like 或 unlike"}, ensure_ascii=False)
+    rpid_s = str(rpid or "").strip()
+    if not rpid_s.isdigit():
+        return json.dumps({"ok": False, "code": -400, "message": "rpid 必须是数字字符串"}, ensure_ascii=False)
+    bvid = str(bvid or "").strip()
+    if bvid.isdigit():
+        try:
+            from bilibili_api.utils.aid_bvid_transformer import aid2bvid
+            bvid = str(aid2bvid(int(bvid)))
+        except Exception:
+            pass
+    v = video.Video(bvid=bvid, credential=cred)
+    info = await v.get_info()
+    aid = info["aid"]
+
+    # 原生接口直连：/x/v2/reply/action 的 csrf 必须等于 bili_jct，且要带 cookie。
+    import aiohttp
+    cookies = {"SESSDATA": cred.sessdata or "", "bili_jct": cred.bili_jct or ""}
+    if getattr(cred, "dedeuserid", None):
+        cookies["DedeUserID"] = str(cred.dedeuserid)
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+        "Referer": "https://www.bilibili.com/video/%s/" % bvid,
+        "Origin": "https://www.bilibili.com",
+    }
+    payload = {
+        "oid": aid,
+        "type": 1,
+        "rpid": rpid_s,
+        "action": 1 if act == "like" else 0,
+        "csrf": cred.bili_jct or "",
+    }
+    async with aiohttp.ClientSession(cookies=cookies) as session:
+        async with session.post("https://api.bilibili.com/x/v2/reply/action", data=payload, headers=headers) as resp:
+            j = await resp.json(content_type=None)
+    code = j.get("code")
+    return json.dumps({
+        "ok": code == 0,
+        "code": code,
+        "message": j.get("message", ""),
+        "bvid": bvid,
+        "rpid": rpid_s,
+        "action": act,
     }, ensure_ascii=False)
 
 

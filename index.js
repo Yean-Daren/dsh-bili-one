@@ -261,6 +261,7 @@ function applyInner(ctx, config) {
   const RL_BY_OP = {
     bili_reply: 'comment',
     bili_del_reply: 'del',
+    bili_like_comment: 'like',
     bili_fav_deal: 'favorite',
     bili_fav_create: 'fav_create',
     bili_send_message: 'dm',
@@ -2496,6 +2497,32 @@ function applyInner(ctx, config) {
       const rpid = asId(args.rpid)
       if (!bvid || !rpid || rpid === '0') return { ok: false, why: '缺 bvid 或 rpid' }
       const r = await call('bili_del_reply', { bvid, rpid }, { write: true, kind: 'del' })
+      return r
+    },
+  })
+
+  tool({
+    name: 'bili_like_comment',
+    description:
+      '给视频下的某条评论点赞 / 取消点赞。rpid 从 comments / replies 里拿（超过 15 位必须传字符串）。'
+      + '🔴 写操作：会改账号状态，只能操作你看得见的公开评论；必须给 reason（写进手账备查）。',
+    parameters: {
+      bvid: { type: 'string', description: 'BV号（或纯数字 aid）' },
+      rpid: { type: 'string', description: '评论 id（字符串；超过 15 位必须原样传）' },
+      action: { type: 'string', enum: ['like', 'unlike'], description: 'like=点赞（默认）/ unlike=取消点赞' },
+      reason: { type: 'string', description: '为什么要给这条点赞/取消（写进手账备查）' },
+    },
+    async execute(args, exec) {
+      const ready = await mcpReady()
+      if (!ready.ok) return { ok: false, why: ready.why }
+      const _g = requireReason('bili_like_comment', args); if (_g) return _g
+      const bvid = String(args.bvid ?? '').trim()
+      const rpid = asId(args.rpid)
+      if (!bvid || !rpid || rpid === '0') return { ok: false, why: '缺 bvid 或 rpid' }
+      const action = args.action === 'unlike' ? 'unlike' : 'like'
+      const _reason = String(args.reason || '').trim()
+      const r = await call('bili_like_comment', { bvid, rpid, action }, { write: true, kind: 'like' })
+      if (r?.ok !== false && _reason) { try { await call('bili_note', reasonNote('bili_like_comment', _reason)) } catch {} }
       return r
     },
   })

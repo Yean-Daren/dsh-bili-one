@@ -119,6 +119,7 @@ const SPEC = [
   // ── 写操作（一律 SKIP） ──
   { op: 'reply', args: {}, mode: 'skip', why: '真发评论，不可撤' },
   { op: 'del', args: {}, mode: 'skip', why: '真撤回已发评论' },
+  { op: 'like_comment', args: {}, mode: 'skip', why: '真给评论点赞/取消（写操作）' },
   { op: 'triple', args: {}, mode: 'skip', why: '真点赞/投币/收藏' },
   { op: 'send_message', args: {}, mode: 'skip', why: '真发私信' },
   { op: 'send_dynamic', args: {}, mode: 'skip', why: '真发动态' },
