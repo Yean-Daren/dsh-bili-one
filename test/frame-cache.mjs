@@ -106,3 +106,54 @@ test('接线：lib/ocr.mjs 单帧抽取真的走缓存+锁（不是只测库）'
   assert.ok(fnBody.includes('Promise.all('), 'framesAt 没并发');
   assert.ok(!/Promise\.all\(\s*(plan|timestamps)/.test(src), '不能 Promise.all 套 plan 逐帧调 frameAt —— 跨进程锁会把它串行化');
 });
+
+test('TTL：超期帧报 stale 当 miss（不悄悄复用旧画面）', () => {
+  const dir2 = mkdtempSync(join(tmpdir(), 'fc-ttl-'));
+  const base = Date.now();
+  const c2 = makeFrameCache({ fs, cacheDir: dir2, ttlMs: 60_000, clock: () => base, sleep: async () => {} });
+  const r = c2.put({ bvid: 'BV1PUWX69EDC', cid: 1, at: 5, data: Buffer.from('x') });
+  const old = new Date(base - 120_000);
+  utimesSync(r.path, old, old);
+  const g = c2.get({ bvid: 'BV1PUWX69EDC', cid: 1, at: 5 });
+  assert.equal(g.hit, false);
+  assert.equal(g.stale, true);
+  assert.equal(g.why, 'expired');
+  // 未过期照常命中
+  const r2 = c2.put({ bvid: 'BV1PUWX69EDC', cid: 1, at: 6, data: Buffer.from('y') });
+  utimesSync(r2.path, new Date(base), new Date(base));
+  assert.equal(c2.get({ bvid: 'BV1PUWX69EDC', cid: 1, at: 6 }).hit, true);
+});
+
+test('prune：删过期 v2 帧 + 死锁残留，留新鲜帧与未超时锁', () => {
+  const dir3 = mkdtempSync(join(tmpdir(), 'fc-prune-'));
+  const base = Date.now();
+  const c3 = makeFrameCache({ fs, cacheDir: dir3, ttlMs: 60_000, lockStaleMs: 30_000, clock: () => base, sleep: async () => {} });
+  const dead = c3.put({ bvid: 'BV1PUWX69EDC', cid: 1, at: 5, data: Buffer.from('x') });
+  const live = c3.put({ bvid: 'BV1PUWX69EDC', cid: 1, at: 6, data: Buffer.from('y') });
+  const old = new Date(base - 120_000);
+  utimesSync(dead.path, old, old);
+  utimesSync(live.path, new Date(base), new Date(base));
+  const oldLock = join(dir3, '.lock-BV1OLD0000001');
+  const newLock = join(dir3, '.lock-BV1NEW0000002');
+  writeFileSync(oldLock, ''); utimesSync(oldLock, old, old);
+  writeFileSync(newLock, ''); utimesSync(newLock, new Date(base), new Date(base));
+  const legacy = join(dir3, 'BV1LEGACY1.png');
+  writeFileSync(legacy, 'legacy'); utimesSync(legacy, old, old);
+  const pr = c3.prune();
+  assert.equal(pr.removed.length, 1);
+  assert.ok(pr.removed[0].startsWith('v2_'));
+  assert.equal(existsSync(dead.path), false);
+  assert.equal(existsSync(live.path), true);
+  assert.equal(existsSync(oldLock), false);
+  assert.equal(existsSync(newLock), true);
+  assert.equal(existsSync(legacy), true); // legacy 不归 prune 管
+  assert.equal(pr.kept, 1);
+  assert.deepEqual(pr.locksRemoved, ['.lock-BV1OLD0000001']);
+});
+
+test('接线：ocr.mjs 给帧缓存传 ttlMs 并调 prune（不是只测库）', () => {
+  const src = readFileSync(new URL('../lib/ocr.mjs', import.meta.url), 'utf8');
+  assert.match(src, /makeFrameCache\(\{[^}]*ttlMs:/);
+  assert.match(src, /BILI_FRAME_TTL_HOURS/);
+  assert.match(src, /\.prune\(\)/);
+});
