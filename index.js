@@ -82,7 +82,8 @@ import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-stor
 import { createApi, createReader, UA } from './lib/wbi.mjs'
 import { makeRelation } from './lib/relation.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs' // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
+import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs'
+import { makeLinkCache } from './lib/link-cache.mjs' // 直链缓存 TTL 30 分钟 + CDN 优选（矩阵 :327） // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs'
@@ -245,6 +246,8 @@ function applyInner(ctx, config) {
   // 回复草稿文件：必须在这个作用域里定义 —— paths 是 createPaths 的局部量，
   // 放模块顶层会 ReferenceError: paths is not defined（bili_reply_draft 曾整体不可用）。
   const DRAFT_FILE = () => join(paths.dir, 'reply-drafts.json')
+  // 直链缓存（音频 dash 直链，TTL 30 分钟 + deadline 约束；矩阵 :327）
+  const audioLinkCache = makeLinkCache({ file: join(paths.dir, 'audio-links.json') })
   // 施工单③（2026-12-11）：换机器/换用户名后旧缓存根还在旧地方——启动时把旧默认根
   // 的 media/BV* 搬到当前 dataDir（判据+退回+标记见 lib/cache-migrate.mjs；只新增不删源）。
   try {
@@ -1064,7 +1067,7 @@ function applyInner(ctx, config) {
     async execute(args) {
       const bvid = String(args.bvid ?? '')
       const quality = String(args.quality || '132k')
-      const r = await audioDirect(bvid, quality, { cred: readCred(), api })
+      const r = await audioDirect(bvid, quality, { cred: readCred(), api, linkCache: audioLinkCache })
       return r?.ok ? r.data : r
     },
   })
