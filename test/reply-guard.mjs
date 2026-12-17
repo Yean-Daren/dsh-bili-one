@@ -11,7 +11,10 @@ import { normalize } from '../lib/config.mjs'
 import {
   GUARD_JUNK, GUARD_AD, parseWhitelist, worthReplying,
   normComment, guardPass, filterGuard, seenKey, makeReplyGuard, guardPromptPart,
+  guardAnswered, readGuardAnswered, appendGuardLog,
 } from '../lib/reply-guard.mjs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
@@ -180,7 +183,7 @@ test('guardPromptPart：空/非数组回空串；有候选时带 rpid 与回复�
 test('接线：bili_guard 返回里带 promptPart', () => {
   const idx = read('index.js')
   assert.ok(idx.includes('guardPromptPart(r.picked)'), 'bili_guard 没把 promptPart 拼进返回')
-  assert.ok(/import\s*\{\s*makeReplyGuard,\s*guardPromptPart\s*\}/.test(idx), 'index.js 没导入 guardPromptPart')
+  assert.ok(/import\s*\{[^}]*guardPromptPart[^}]*\}\s*from\s*'\.\/lib\/reply-guard\.mjs'/.test(idx), 'index.js 没导入 guardPromptPart')
 })
 
 test('guardWhitelist 配置：落盘 + normalize 修剪 + 产品接线（工具参数缺省走配置）', () => {
@@ -193,4 +196,58 @@ test('guardWhitelist 配置：落盘 + normalize 修剪 + 产品接线（工具�
   assert.ok(idx.includes("String(cfg.guardWhitelist || '')"), 'bili_guard 没接 cfg.guardWhitelist')
   const cli = read('client.js')
   assert.ok(cli.includes('path: ["guardWhitelist"]'), '设置页缺 guardWhitelist 字段')
+})
+
+test('guardAnswered：只认 reply 且 ok===true 的 rpid（失败/草稿/其它类型不算），today 按本地日归属', () => {
+  const now = new Date(2026, 11, 17, 12, 0, 0).getTime()
+  const yesterday = new Date(2026, 11, 16, 12, 0, 0).getTime()
+  const r = guardAnswered([
+    { type: 'reply', ok: true, rpid: '11', ts: now },
+    { type: 'reply', ok: true, rpid: '22', ts: yesterday },
+    { type: 'reply', ok: false, rpid: '33', ts: now },
+    { type: 'draft', ok: true, rpid: '44', ts: now },
+    { type: 'reply', ok: true, rpid: '', ts: now },
+    { type: 'reply', ok: true, rpid: '55', ts: now },
+  ], now)
+  assert.deepEqual([...r.all].sort(), ['11', '22', '55'])
+  assert.deepEqual([...r.today].sort(), ['11', '55'])
+  assert.equal(guardAnswered(null, now).all.size, 0)
+})
+
+test('guardAnswered：落盘读写往返（坏行跳过），scan 会滤掉已真回过的 rpid', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bili-guard-'))
+  try {
+    const file = join(dir, 'guard-log.jsonl')
+    assert.deepEqual([...readGuardAnswered(file).all], [])
+    assert.equal(appendGuardLog(file, { type: 'reply', ok: true, rpid: 55 }), true)
+    appendGuardLog(file, { type: 'reply', ok: false, rpid: 66 })
+    const got = readGuardAnswered(file, { now: Date.now() })
+    assert.deepEqual([...got.all], ['55'])
+    assert.deepEqual([...got.today], ['55'])
+
+    const msg = '这个原理能再讲讲吗？'
+    const g = makeReplyGuard({
+      msgfeed: { atme: async () => ({ ok: true, items: [] }) },
+      reader: null,
+      getCred: () => ({ dedeuserid: '1' }),
+      comments: async () => ({ ok: true, data: { aid: 9, comments: [
+        { rpid: 55, root: 0, member: { mid: 7, uname: 'a' }, content: { message: msg }, ctime: 1 },
+        { rpid: 77, root: 0, member: { mid: 8, uname: 'b' }, content: { message: msg }, ctime: 2 },
+      ] } }),
+      getAnswered: () => ({ all: new Set(['55']), today: new Set(['55']) }),
+    })
+    const r = await g.scan({ bvid: 'BV1zz', limit: 5 })
+    assert.equal(r.ok, true)
+    assert.deepEqual(r.picked.map((x) => String(x.rpid)), ['77'])
+    assert.equal(r.skipped.byReason.answered, 1)
+    assert.equal(r.answered.total, 1)
+    assert.equal(r.answered.today, 1)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('接线：bili_guard 走 guard-log.jsonl，bili_reply 成功只记 reply/ok:true', () => {
+  const idx = read('index.js')
+  assert.ok(idx.includes("readGuardAnswered(join(paths.dir, 'guard-log.jsonl'))"), 'replyGuard 没接 guard-log 读取')
+  assert.ok(idx.includes("appendGuardLog(join(paths.dir, 'guard-log.jsonl'), { type: 'reply', ok: true, rpid: asId(args.rpid)"), 'bili_reply 成功没落守护账本')
+  assert.ok(idx.includes('getAnswered:'), 'makeReplyGuard 调用没传 getAnswered')
 })

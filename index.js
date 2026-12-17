@@ -102,7 +102,7 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
-import { makeReplyGuard, guardPromptPart } from './lib/reply-guard.mjs'
+import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog } from './lib/reply-guard.mjs'
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
@@ -2458,7 +2458,7 @@ function applyInner(ctx, config) {
     trimArrays,
     msgfeed: makeMsgfeed({ getJson, readCred }),
   })
-  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred })
+  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')) })
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
   tool({
@@ -2597,6 +2597,10 @@ function applyInner(ctx, config) {
           if (_v?.ok) { try { auditVerify(AUDIT_DIR, r._auditId, { found: true, note: `rpid ${_v.rpid ?? r?.data?.rpid ?? ''}`.trim() }) } catch { /* 打点失败不吃原结果 */ } }
           if (!_v.ok) return { ok: false, blocked: true, why: `write-verify-failed：MCP 报成功但评论区回读 ${_v.tries} 次未见这条（${_v.why}）`, detail: r }
         } catch (e) { try { r.verify = { ok: false, found: false, tries: 0, why: String(e?.message || e) } } catch { /* 核验挂了不能反过来吃掉原结果 */ } }
+      }
+      // 守护账本：只记「真回过」（ok===true）的 rpid，guardAnswered 只数这一种
+      if (r?.ok === true && !isNew) {
+        try { appendGuardLog(join(paths.dir, 'guard-log.jsonl'), { type: 'reply', ok: true, rpid: asId(args.rpid), bvid: String(args.bvid ?? '') }) } catch { /* 账本失败不吃结果 */ }
       }
       // 待审回复队列（whale）：从草稿发出去并成功了，草稿定案为 sent（不删，留着当初审的那份）
       if (r?.ok && args.draftId) {
