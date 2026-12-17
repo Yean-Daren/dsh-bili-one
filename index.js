@@ -2080,14 +2080,14 @@ function applyInner(ctx, config) {
       bvid: { type: 'string', description: '只扫这个视频的评论；不填 = 自己最近 scope 条投稿' },
       scope: { type: 'number', description: '扫几条最近投稿（默认 5，最多 20）' },
       limit: { type: 'number', description: '最多挑几条（默认 10，最多 20）' },
-      whitelist: { type: 'string', description: '只留下的 uid 白名单，空格/逗号分隔；不填 = 不限' },
+      whitelist: { type: 'string', description: '只留下的 uid 白名单，空格/逗号分隔；不填 = 用配置 guardWhitelist，仍空 = 不限' },
     },
     async execute(args) {
       const r = await replyGuard.scan({
         bvid: args.bvid ? String(args.bvid) : '',
         scope: Number(args.scope) || 5,
         limit: Number(args.limit) || 10,
-        whitelist: args.whitelist ? String(args.whitelist) : '',
+        whitelist: args.whitelist ? String(args.whitelist) : String(cfg.guardWhitelist || ''),
       })
       return { ...r, ...(r.ok ? { promptPart: guardPromptPart(r.picked) } : {}) }
     },

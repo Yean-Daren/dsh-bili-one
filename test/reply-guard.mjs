@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { normalize } from '../lib/config.mjs'
 import {
   GUARD_JUNK, GUARD_AD, parseWhitelist, worthReplying,
   normComment, guardPass, filterGuard, seenKey, makeReplyGuard, guardPromptPart,
@@ -180,4 +181,16 @@ test('接线：bili_guard 返回里带 promptPart', () => {
   const idx = read('index.js')
   assert.ok(idx.includes('guardPromptPart(r.picked)'), 'bili_guard 没把 promptPart 拼进返回')
   assert.ok(/import\s*\{\s*makeReplyGuard,\s*guardPromptPart\s*\}/.test(idx), 'index.js 没导入 guardPromptPart')
+})
+
+test('guardWhitelist 配置：落盘 + normalize 修剪 + 产品接线（工具参数缺省走配置）', () => {
+  const cfgSrc = read('lib/config.mjs')
+  assert.ok(cfgSrc.includes('guardWhitelist'), 'config 缺 guardWhitelist')
+  const cfg = normalize({ guardWhitelist: '  123, 456  ' })
+  assert.equal(cfg.guardWhitelist, '123, 456')
+  assert.equal(normalize({}).guardWhitelist, '')
+  const idx = read('index.js')
+  assert.ok(idx.includes("String(cfg.guardWhitelist || '')"), 'bili_guard 没接 cfg.guardWhitelist')
+  const cli = read('client.js')
+  assert.ok(cli.includes('path: ["guardWhitelist"]'), '设置页缺 guardWhitelist 字段')
 })
