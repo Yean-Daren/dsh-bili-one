@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   GUARD_JUNK, GUARD_AD, parseWhitelist, worthReplying,
-  normComment, guardPass, filterGuard, seenKey, makeReplyGuard,
+  normComment, guardPass, filterGuard, seenKey, makeReplyGuard, guardPromptPart,
 } from '../lib/reply-guard.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -160,4 +160,24 @@ test('接线：index.js 注册 bili_guard / OP_HTTP / groups / probe / smoke', (
   assert.ok(/\{\s*op:\s*'guard'/.test(probe), 'tool-probe SPEC 缺 guard')
   assert.ok(probe.includes('86 格'), 'tool-probe 头部计数没改 86')
   assert.ok(/ops\.length !== 86/.test(read('test/smoke.mjs')), 'smoke 计数没改 86')
+})
+
+test('guardPromptPart：空/非数组回空串；有候选时带 rpid 与回复规矩', () => {
+  assert.equal(guardPromptPart([]), '')
+  assert.equal(guardPromptPart(null), '')
+  const p = guardPromptPart([{ kind: 'comment', rpid: 42, root: 7, mid: 9, nickname: '小鱼', content: '这个怎么做的？', bvid: 'BV1ab' }])
+  assert.ok(p.includes('rpid=42'))
+  assert.ok(p.includes('root=7'))
+  assert.ok(p.includes('bvid=BV1ab'))
+  assert.ok(p.includes('1-3 句'))
+  assert.ok(p.includes('≤120 字'))
+  const long = guardPromptPart([{ kind: 'comment', rpid: 1, content: '字'.repeat(200) }])
+  assert.ok(!long.includes('字'.repeat(81)), '正文没截断到 80')
+  assert.equal(guardPromptPart([{ rpid: 1, content: 'x' }, { rpid: 2, content: 'y' }], { max: 1 }).split('rpid=').length - 1, 1)
+})
+
+test('接线：bili_guard 返回里带 promptPart', () => {
+  const idx = read('index.js')
+  assert.ok(idx.includes('guardPromptPart(r.picked)'), 'bili_guard 没把 promptPart 拼进返回')
+  assert.ok(/import\s*\{\s*makeReplyGuard,\s*guardPromptPart\s*\}/.test(idx), 'index.js 没导入 guardPromptPart')
 })

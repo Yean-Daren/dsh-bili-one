@@ -102,7 +102,7 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
-import { makeReplyGuard } from './lib/reply-guard.mjs' // 守护守卫：值得回的 @/评论（只过滤）
+import { makeReplyGuard, guardPromptPart } from './lib/reply-guard.mjs' // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { spriteFrames } from './lib/sprite.mjs' // §5.2 P2：官方 videoshot 取帧（不下载整段）
@@ -2062,7 +2062,7 @@ function applyInner(ctx, config) {
         limit: Number(args.limit) || 10,
         whitelist: args.whitelist ? String(args.whitelist) : '',
       })
-      return r
+      return { ...r, ...(r.ok ? { promptPart: guardPromptPart(r.picked) } : {}) }
     },
   })
 
