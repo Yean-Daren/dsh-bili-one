@@ -104,6 +104,7 @@ import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
 import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog } from './lib/reply-guard.mjs'
+import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
@@ -2462,6 +2463,11 @@ function applyInner(ctx, config) {
     msgfeed: makeMsgfeed({ getJson, readCred }),
   })
   const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')) })
+  // 守护定时器（矩阵 :228，吸收自 dsh-bili-pond :2668-2704）：60s 跳 + pollMs 节流；BILI_GUARD_POLL_MIN>0 才启用
+  const guardPollMs = parseGuardPollMs(process.env.BILI_GUARD_POLL_MIN)
+  const guardTimer = guardPollMs > 0
+    ? makeGuardTimer({ pollMs: guardPollMs, job: () => replyGuard.scan({ scope: 5, limit: 10, whitelist: String(cfg.guardWhitelist || '') }) })
+    : null
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
   tool({
@@ -3562,6 +3568,7 @@ function applyInner(ctx, config) {
         .then(() => health.tick())
         .catch((e) => { health.tickError('uncaught', e); log(`tick 出错：${e?.message ?? e}`) })
       inboxTick().catch(() => {}) // R-19：与刷站并行，互不阻塞
+      guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228 守护定时器
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
     const boot = setTimeout(() => { tick()
@@ -3569,6 +3576,7 @@ function applyInner(ctx, config) {
       .catch((e) => { health.tickError('boot', e); log(`boot tick 出错：${e?.message ?? e}`) })
       // 启动即首查一次收件箱，不等首个 60s 轮（大肥鱼观察项采纳）
       inboxTick().catch(() => {})
+      guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器（启动首跳）：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228
     }, 8_000)
     log('调度器已启动（每 60 秒 tick）')
     return () => {
