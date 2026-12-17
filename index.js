@@ -50,7 +50,8 @@ import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writ
 import { makeAsrCache } from './lib/asr-cache.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
 import { makeHourQuota } from './lib/quota-hour.mjs' // §5.2 P2：小时滑动窗口（日配额太粗）
-import { makeQuietHours } from './lib/quiet-hours.mjs' // §5.2：静默时段（跨零点）写闸（BILI_QUIET_HOURS）
+import { makeQuietHours } from './lib/quiet-hours.mjs'
+import { makeStyleWheel } from './lib/comment-style.mjs' // 矩阵 :123：评论口吻轮盘（七种口吻轮转） // §5.2：静默时段（跨零点）写闸（BILI_QUIET_HOURS）
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { syncBridgeCopy } from './lib/channel-gate.mjs' // 矩阵:188（2026-12-11 glm）：桥副本一致性校验（旧副本自动覆盖同步）
 import { homedir } from 'node:os'
@@ -461,6 +462,8 @@ function applyInner(ctx, config) {
   })
   // 静默时段（跨零点）：BILI_QUIET_HOURS=23:00-08:00 时，写操作一律本地拦下；未配置即关闭。
   const quietHours = makeQuietHours({})
+  // 评论口吻轮盘（矩阵 :123）：游标落盘，读评论时给模型一个起头口吻，避免每条一个调门
+  const styleWheel = makeStyleWheel({ file: join(CRED_BASE, 'comment-style.json') })
   /** 看画面的统一闸：小时先、天次之。小时紧了说「缓一缓」比「明天再来」像人话，也不白耗当天额度。 */
   function gateLook(bvid, exec, kind) {
     const h = hourQuota.check(kind)
@@ -1649,13 +1652,19 @@ function applyInner(ctx, config) {
       const axesTop = Math.min(8, Number(args.axesTop) || 5)
       // 分歧轴挂在三条返回路径上（MCP 直返 / MCP 空回 / 直连兜底），统一走这里收口
       const withAxes = (data) => {
-        if (!wantAxes || !data) return data
-        const list = data.comments ?? data.replies ?? data.data?.comments ?? data.data?.replies ?? data.list ?? (Array.isArray(data) ? data : null)
-        if (!Array.isArray(list) || !list.length) return data
-        try {
-          const a = buildAxes(list, { topN: axesTop })
-          return { ...data, axes: a.axes, curator: a.curator, axesText: renderAxes(a, { maxAxes: axesTop }) }
-        } catch { return data }
+        let out = data
+        if (wantAxes && data) {
+          const list = data.comments ?? data.replies ?? data.data?.comments ?? data.data?.replies ?? data.list ?? (Array.isArray(data) ? data : null)
+          if (Array.isArray(list) && list.length) {
+            try {
+              const a = buildAxes(list, { topN: axesTop })
+              out = { ...data, axes: a.axes, curator: a.curator, axesText: renderAxes(a, { maxAxes: axesTop }) }
+            } catch { out = data }
+          }
+        }
+        // 口吻轮盘（矩阵 :123）：读完评论顺手给一个起头口吻，回评论时照着写
+        if (out && typeof out === 'object' && !Array.isArray(out)) out = { ...out, styleHint: styleWheel.next() }
+        return out
       }
       const ready = await mcpReady()
       if (!ready.ok) {
