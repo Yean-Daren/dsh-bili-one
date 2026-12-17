@@ -91,6 +91,7 @@ import { createHumanity } from './lib/humanity.mjs'
 import { linkPersonality } from './lib/personality.mjs'
 import { ensureAgentsTemplate } from './lib/agents-template.mjs' // 矩阵 §4.5：没有才写的 AGENTS.md 模板 // 施工单 B-3：手账写入后把人格参考挂进指令文件
 import { scanReportNote, shouldWriteReport } from './lib/report-level.mjs'
+import { personaBlock } from './lib/persona-inject.mjs' // 矩阵 §4.3：人设注入（AGENTS.md 4000 字截断）
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -3299,12 +3300,14 @@ function applyInner(ctx, config) {
       //    传 id 或把 prompt 直接摊在顶层都会报 "reading 'parent'"。
       //    signal 也不能省：内部直接调 spec.signal.throwIfAborted()，undefined 会报 "reading 'throwIfAborted'"。
       //    返回 { childId, messageId } —— 只是启动，不等结果；报告由子代理自己 send_message 回来。
+      // 人设注入：<workspace>/AGENTS.md（超 4000 字截断）拼在这轮提示词尾部
+      const fullPrompt = prompt + personaBlock(cfg.workspace)
       const started = await sub.startActivation({
         delivery: 'parent',
         provider,
         label: String(meta.label || (meta.bvid ? `看一条 ${meta.bvid}` : '刷一轮 B站')).slice(0, 60),
         request: {
-          prompt,
+          prompt: fullPrompt,
           parent,
           ...(cfg.subModel ? { model: cfg.subModel } : {}),
         },
