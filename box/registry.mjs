@@ -20,6 +20,7 @@
 import { GROUPS, FALLBACK_GROUP, groupOf, briefOf, needsOf } from './groups.mjs'
 import { trimForModel } from '../lib/trim.mjs'
 import { resolve as resolveBvid } from '../lib/bvid.mjs'
+import { matchSingleVideoLink } from '../lib/auto-trigger.mjs'
 import { clampArgs } from '../lib/limits.mjs' // 矩阵:165（2026-12-11 glm 写、大肥鱼接线）：资源护栏
 
 /** 门面工具名。改这里就够了，全项目只有这一个名字。 */
@@ -367,7 +368,10 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
         // 认不出**不拦**：原样往下传，让格子报它自己更具体的话术；
         // 只有短链跟跳失败才这里拦 —— 那种情况往下传只会得到「要给 bvid」，等于白问。
         if (typeof payload.bvid === 'string' && payload.bvid) {
-          const r = await resolveBvid(payload.bvid)
+          // 矩阵 :167：只贴一条视频链接（可带客户端壳）—— 先走 auto-trigger 的快路，
+          // 命中 full/bare 直接拿 BV，不用再 resolve；短链仍交给 resolveBvid 跟跳。
+          const at = matchSingleVideoLink(payload.bvid)
+          const r = at.hit && at.bv ? { ok: true, bvid: at.bv } : await resolveBvid(payload.bvid)
           if (r.ok) payload.bvid = r.bvid
           else if (r.note && /短链/.test(r.note)) {
             return {
