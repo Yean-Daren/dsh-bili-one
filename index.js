@@ -92,6 +92,7 @@ import { linkPersonality } from './lib/personality.mjs'
 import { ensureAgentsTemplate } from './lib/agents-template.mjs' // 矩阵 §4.5：没有才写的 AGENTS.md 模板 // 施工单 B-3：手账写入后把人格参考挂进指令文件
 import { scanReportNote, shouldWriteReport } from './lib/report-level.mjs'
 import { personaBlock } from './lib/persona-inject.mjs' // 矩阵 §4.3：人设注入（AGENTS.md 4000 字截断）
+import { inboxHint, renderWithHint } from './lib/inbox-hint.mjs'
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -3926,13 +3927,20 @@ async function coverFor(req, res, bv, u) {
   //   早挂一格说明就少一格。
   // -------------------------------------------------------------------------
   try {
+    /** 矩阵 :199：工具回话尾巴补一句收件箱未读提示（读本地状态，不碰网络） */
+    function inboxHintForRender() {
+      try {
+        if (cfg.inboxOn === false) return ''
+        return inboxHint(readJson(paths.state, {}) || {})
+      } catch { return '' }
+    }
     const boxSpec = box.toolSpec()
     ctx.tools.register(
       hostDeps.defineTool({
         ...boxSpec,
         output: {
           schema: { type: 'object', properties: {}, additionalProperties: true },
-          render: (_a, v) => [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }],
+          render: (_a, v) => [{ type: 'text', text: renderWithHint(v, inboxHintForRender()) }],
         },
       }),
     )
