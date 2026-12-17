@@ -88,7 +88,8 @@ import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from
 import { refreshCookie } from './lib/cookie-refresh.mjs' // cookie 续期（bili_cookie_refresh） // P0：写工具门卫（fail-closed，名单内强制走写闸门）
 import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from './lib/deadline.mjs' // 矩阵:413（2026-12-11）：命令级时限 + 三类卡法判定
 import { createHumanity } from './lib/humanity.mjs'
-import { linkPersonality } from './lib/personality.mjs' // 施工单 B-3：手账写入后把人格参考挂进指令文件
+import { linkPersonality } from './lib/personality.mjs'
+import { ensureAgentsTemplate } from './lib/agents-template.mjs' // 矩阵 §4.5：没有才写的 AGENTS.md 模板 // 施工单 B-3：手账写入后把人格参考挂进指令文件
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -2268,7 +2269,11 @@ function applyInner(ctx, config) {
       const r = journalAction({ h: H(), args })
       // 施工单 B-3：手账写入成功后把人格参考块挂进指令文件（cfg.workspace 配置了才动；幂等，重复写 changed:false）
       if (args.action === 'write' && r && r.ok && cfg && cfg.workspace) {
-        try { linkPersonality(join(String(cfg.workspace), 'AGENTS.md')) } catch { /* 链接失败不阻断手账 */ }
+        try {
+          const agentsFile = join(String(cfg.workspace), 'AGENTS.md')
+          ensureAgentsTemplate(agentsFile) // 没有才写（已有就一个字不动）；再挂人格参考块
+          linkPersonality(agentsFile)
+        } catch { /* 链接失败不阻断手账 */ }
       }
       return r
     },
