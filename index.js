@@ -102,7 +102,8 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
-import { makeReplyGuard, guardPromptPart } from './lib/reply-guard.mjs' // 守护守卫：值得回的 @/评论（只过滤）
+import { makeReplyGuard, guardPromptPart } from './lib/reply-guard.mjs'
+import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { spriteFrames } from './lib/sprite.mjs' // §5.2 P2：官方 videoshot 取帧（不下载整段）
@@ -2047,6 +2048,32 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_circle_scan',
+    description: '圈地自萌：只读扫描某条视频一级评论区，找出 UP 主本人发的是在邀请大肥鱼/鱼塘来玩的那几条（否定句优先排除）。不回不发。',
+    parameters: {
+      bvid: { type: 'string', description: '要扫的视频 BV 号' },
+      num: { type: 'number', description: '扫多少条一级评论（默认 60，最多 100）' },
+      order: { type: 'string', description: '排序：hot=热门（默认）/ time=时间' },
+    },
+    async execute(args) {
+      const bvid = String(args.bvid ?? '').trim()
+      if (!bvid) return { ok: false, why: '缺 bvid' }
+      const vi = await bili.videoInfo(bvid)
+      if (!vi?.ok) return { ok: false, why: `拿不到视频信息：${vi?.why || 'view 失败'}` }
+      const ownerMid = Number(vi.data?.owner?.mid) || 0
+      if (!ownerMid) return { ok: false, why: '视频信息里没有 UP 主 mid' }
+      const cred = readCred()
+      const ps = Math.min(100, Math.max(1, Number(args.num) || 60))
+      const cr = await commentsDirect(bvid, cred, { ps, pn: 1, sort: String(args.order) === 'time' ? 0 : 2 })
+      if (!cr.ok) return { ok: false, why: cr.why }
+      const list = cr.data?.comments || []
+      const logFile = join(paths.dir, 'circle-log.jsonl')
+      const invites = circlePickInvites(list, ownerMid, { hasReplied: (rpid) => circleHasReplied(logFile, bvid, rpid) })
+      return { ok: true, bvid, owner: ownerMid, scanned: list.length, invites: invites.map((c) => ({ rpid: String(c.rpid), user: c.user, content: c.content, time: c.time, reply_count: c.reply_count, already_replied: c.already_replied })) }
+    },
+  })
+
+  tool({
     name: 'bili_guard',
     description: '守护：看 @我的 和 我视频下的新评论，筛出「值得回」的那些（水评/广告/太短直接滤掉；问句和够长的话留下）。只读，不回不发。',
     parameters: {
@@ -3687,6 +3714,7 @@ async function coverFor(req, res, bv, u) {
     'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
     'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',
     'bili_guard',
+    'bili_circle_scan',
     /* 安装与账号：设置页「运行」tab 必须能点得动，否则新装机永远没法初始化
        （体检抓出：bili_setup 只在 MCP 工具层暴露，前端没有入口，全链路死锁） */
     'bili_setup', 'bili_login_start', 'bili_login_poll', 'bili_whoami', 'bili_quota',

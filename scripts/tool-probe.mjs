@@ -1,9 +1,9 @@
 /**
- * tool-probe.mjs —— 全量箱子探活（86 格，主人 2026-12-12「全量可用」）
+ * tool-probe.mjs —— 全量箱子探活（87 格，主人 2026-12-12「全量可用」）
  *
  * 与 op-smoke.mjs 的分工：
  *   op-smoke  覆盖 45 格真跑 + 8 格 SKIP = 53 格，深但不全（R-03 那批的验收面）。
- *   tool-probe 覆盖**全部 86 格**，每格都给最小合法参数，目的不是深挖业务正确性，
+ *   tool-probe 覆盖**全部 87 格**，每格都给最小合法参数，目的不是深挖业务正确性，
  *              而是回答一个问题：**这一格现在到底能不能用**——OK / EMPTY / ERR / TIMEOUT / SKIP / ENV。
  *
  * 三档纪律（写操作绝不真发）：
@@ -76,6 +76,7 @@ const SPEC = [
   { op: 'followings', args: { kind: 'following', ps: 5 }, fields: ['items'] },
   // 守护：只读筛值得回的 @/评论；自己的投稿可能一条都没有 → scanned 有就行（allowEmpty）
   { op: 'guard', args: { scope: 3, limit: 5 }, fields: ['scanned'], allowEmpty: true },
+  { op: 'circle_scan', args: { bvid: BV, num: 20 }, fields: ['scanned'], allowEmpty: true },
   { op: 'crawl', args: { keyword: 'DeepSeek', maxVideos: 1, commentsPer: 1 }, fields: ['videos'], timeout: 120_000 },
 
   // ── 单视频读 ──
