@@ -90,6 +90,7 @@ import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from '.
 import { createHumanity } from './lib/humanity.mjs'
 import { linkPersonality } from './lib/personality.mjs'
 import { ensureAgentsTemplate } from './lib/agents-template.mjs' // 矩阵 §4.5：没有才写的 AGENTS.md 模板 // 施工单 B-3：手账写入后把人格参考挂进指令文件
+import { scanReportNote, shouldWriteReport } from './lib/report-level.mjs'
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -3213,7 +3214,7 @@ function applyInner(ctx, config) {
   // 2. 子代理（刷站 / 定点看一条）
   // -------------------------------------------------------------------------
 
-  const SCAN_PROMPT = (direction, n) =>
+  const SCAN_PROMPT = (direction, n, reportLevel = 'full') =>
     `你去 B 站帮我转一圈，看看有什么值得看的。\n\n`
     + `这次想看的：${direction || '随便，你挑'}\n\n`
     + `按这个来：\n`
@@ -3223,7 +3224,8 @@ function applyInner(ctx, config) {
     + `看到演示、界面、操作画面这类「嘴上说不清」的东西，用 bili_watch 拿一张分镜图，然后**用 read_image 打开它**再看。\n`
     + `字幕和转写是它说了什么，OCR 和分镜是它长什么样；只摸一层会漏掉一半。\n`
     + `顺手翻评论区，看大家真实怎么说。\n\n`
-    + `最后挑最值得的，最多 ${n} 条。每条说清：标题、BV号、讲了什么、为什么值得、评论区反响。\n`
+    + `最后挑最值得的，最多 ${n} 条。` + scanReportNote(reportLevel) + `
+`
     + `每条再单独标一行「**档位：值得看 / 可以看 / 不值当**」（三选一，别写别的词）。\n`
     + `⚠️ 每条第一行单独写「### BV号」，方便我统计。\n`
     + `写完把报告交给我，不用替我发评论、也不用发私信——那些我自己来。`
@@ -3242,7 +3244,7 @@ function applyInner(ctx, config) {
     return WATCH_PROMPT(bvid)
   }
   function buildScanPrompt(direction, n) {
-    return SCAN_PROMPT(direction, n)
+    return SCAN_PROMPT(direction, n, cfg.reportLevel)
   }
 
   /**
@@ -3351,11 +3353,13 @@ function applyInner(ctx, config) {
     state.lastWhy = meta.bvid ? `定点看 ${meta.bvid}` : `刷「${meta.direction || '随便'}」`
     atomicWriteJson(paths.state, state)
 
-    try {
-      mkdirSync(paths.out, { recursive: true })
-      atomicWriteText(join(paths.out, `${dayKey()}.md`), `# ${dayKey()} 刷站报告\n\n${text}\n`)
-    } catch {
-      /* 报告写不进去不影响返回 */
+    if (shouldWriteReport(cfg.reportLevel)) {
+      try {
+        mkdirSync(paths.out, { recursive: true })
+        atomicWriteText(join(paths.out, `${dayKey()}.md`), `# ${dayKey()} 刷站报告\n\n${text}\n`)
+      } catch {
+        /* 报告写不进去不影响返回 */
+      }
     }
     return bvs
   }
