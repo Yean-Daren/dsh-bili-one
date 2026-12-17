@@ -93,6 +93,7 @@ import { ensureAgentsTemplate } from './lib/agents-template.mjs' // 矩阵 §4.5
 import { scanReportNote, shouldWriteReport } from './lib/report-level.mjs'
 import { personaBlock } from './lib/persona-inject.mjs' // 矩阵 §4.3：人设注入（AGENTS.md 4000 字截断）
 import { inboxHint, renderWithHint } from './lib/inbox-hint.mjs'
+import { writeStateMd } from './lib/statefile.mjs'
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -3092,7 +3093,7 @@ function applyInner(ctx, config) {
       const state = readJson(paths.state, {}) || {}
       const cred = readCred()
       const now = new Date()
-      return {
+      const view = {
         ok: true,
         enabled: cfg.enabled,
         autoMode: cfg.autoMode,
@@ -3111,7 +3112,10 @@ function applyInner(ctx, config) {
         traffic: traffic.status(),
         dataDir: cfg.dataDir || join(DSH_HOME, 'bili-one'),
         cache: cacheAudit.report(),
+        stateMd: paths.stateMd,
       }
+      try { writeStateMd(paths.stateMd, view, { now }) } catch {}
+      return view
     },
   })
 
