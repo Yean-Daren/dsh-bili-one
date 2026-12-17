@@ -49,6 +49,7 @@ import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writ
 import { makeAsrCache } from './lib/asr-cache.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
 import { makeHourQuota } from './lib/quota-hour.mjs' // §5.2 P2：小时滑动窗口（日配额太粗）
+import { makeQuietHours } from './lib/quiet-hours.mjs' // §5.2：静默时段（跨零点）写闸（BILI_QUIET_HOURS）
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
 import { syncBridgeCopy } from './lib/channel-gate.mjs' // 矩阵:188（2026-12-11 glm）：桥副本一致性校验（旧副本自动覆盖同步）
 import { homedir } from 'node:os'
@@ -450,6 +451,8 @@ function applyInner(ctx, config) {
     file: join(CRED_BASE, 'quota-hour.json'),
     limit: Math.max(1, Number(process.env.BILI_QUOTA_PER_HOUR || 60)),
   })
+  // 静默时段（跨零点）：BILI_QUIET_HOURS=23:00-08:00 时，写操作一律本地拦下；未配置即关闭。
+  const quietHours = makeQuietHours({})
   /** 看画面的统一闸：小时先、天次之。小时紧了说「缓一缓」比「明天再来」像人话，也不白耗当天额度。 */
   function gateLook(bvid, exec, kind) {
     const h = hourQuota.check(kind)
@@ -548,6 +551,8 @@ function applyInner(ctx, config) {
       // 通道归属（fail-closed）：写工具必须在 write-guard 里认领通道，认领不到直接拒。
       // 它同时是出事时的第一手线索——这条写操作归哪个闸管。
       const channel = channelOf(name)
+      // 静默时段（跨零点）闸：在限流之前，纯时钟算术，不碰网络。未配 BILI_QUIET_HOURS 恒放行。
+      { const q = quietHours.check(name); if (q) { const e = new Error(q.hint); e.biliCode = q.biliCode; e.retryable = q.retryable; e.hint = q.hint; throw e } }
       // 本地限流放在最前面：纯算术，不发请求、不写状态就能拦下，比撞 B 站风控便宜得多。
       const rl = rlOf(name, args)
       if (rl) {
@@ -602,6 +607,8 @@ function applyInner(ctx, config) {
     if (!LIVE_TOOLS.includes(name)) return { ok: false, why: `未知直播工具：${name}` }
     const { write } = normWrite(name, opts.write, opts.kind, args) // 第 4 参：按 action 认读操作（见 READ_ACTIONS）
     if (write) {
+      // 静默时段（跨零点）闸：直播写同样受管。
+      { const q = quietHours.check(name); if (q) { const e = new Error(q.hint); e.biliCode = q.biliCode; e.retryable = q.retryable; e.hint = q.hint; throw e } }
       // 直播弹幕走这条路，绕不到 callRawInner —— 限流要在这里再拦一次。
       const rl = rlOf(name, args)
       if (rl) {
