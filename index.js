@@ -41,6 +41,7 @@ import { asId, pickId } from './lib/id.mjs' // 长 rpid 一律字符串：20 位
 import { createUserLookup } from './lib/user-lookup.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
+import { makeRunLog } from './lib/runlog.mjs'
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
@@ -268,6 +269,8 @@ function applyInner(ctx, config) {
   const CRED_BASE = paths.dir
   // 错误快照与调用日志：落 <数据目录>/logs。写盘失败不抛、凭证键名自动脱敏（lib/errlog.mjs）
   const errlog = makeErrLog({ dir: join(paths.dir, 'logs') })
+  // 本轮进度 runlog：读 run.log（有则优先）或 logs/runs.jsonl 尾部推断阶段（吸收自 dsh-bili-pond index.js:3298-3311）
+  const runLog = makeRunLog({ runFile: join(paths.dir, 'run.log'), runsFile: join(paths.dir, 'logs', 'runs.jsonl') })
   // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
   // 状态放在数据目录（不是 logs/），因为它是限流依据，不是日志。
   const ratelimit = makeRatelimit({ dir: paths.dir })
@@ -3925,6 +3928,12 @@ async function coverFor(req, res, bv, u) {
       tools_registered: 1,
       workspace: String(cfg.workspace || ''),
     })),
+    /* 本轮进度 runlog（吸收自 dsh-bili-pond index.js:3298-3311）：读 runs.jsonl / run.log 尾部推断阶段 */
+    'GET /runlog': route('GET', '/runlog', async (body, q) => {
+      let n = 30
+      try { n = Number(new URL(q.url, 'http://x').searchParams.get('n')) || 30 } catch {}
+      return runLog.snapshot(n)
+    }),
 
     /* workspaces: settings-page workspace dropdown data source (absorbed from bili-scroll index.js:3030-3041) */
     'GET /workspaces': route('GET', '/workspaces', async () => {
