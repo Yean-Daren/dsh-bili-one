@@ -124,8 +124,8 @@ if (!boxTool) {
   ]
   // 格子数会随施工变化：改了箱子（tool() 增删）就同步改这里 —— 数字写死是为了一眼看出少了/多了
   // 加/删 op 时**必须**同步改这里：这是防「某个 op 悄悄掉出注册」的唯一闸门。
-  // 85 = 80 + bili_followings + bili_live_shot（2026-12-14）+ bili_like_comment + bili_user_follow + bili_cookie_refresh（2026-12-16）
-  if (ops.length !== 85) bad(`op 数量应该是 85，实际 ${ops.length}`)
+  // 86 = 85 + bili_guard（2026-12-17 守护守卫：值得回的 @/评论，只读过滤）
+  if (ops.length !== 86) bad(`op 数量应该是 86，实际 ${ops.length}`)
   else ok(`op 数量 ${ops.length}（箱子里的格子）`)
   for (const must of [
     'search', 'subtitle', 'watch', 'comments', 'danmaku', 'debrief', 'hot', 'inbox', 'dynamics', 'article', 'followings', 'live_shot',

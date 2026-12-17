@@ -102,6 +102,7 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
+import { makeReplyGuard } from './lib/reply-guard.mjs' // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
 import { spriteFrames } from './lib/sprite.mjs' // §5.2 P2：官方 videoshot 取帧（不下载整段）
@@ -2046,6 +2047,26 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_guard',
+    description: '守护：看 @我的 和 我视频下的新评论，筛出「值得回」的那些（水评/广告/太短直接滤掉；问句和够长的话留下）。只读，不回不发。',
+    parameters: {
+      bvid: { type: 'string', description: '只扫这个视频的评论；不填 = 自己最近 scope 条投稿' },
+      scope: { type: 'number', description: '扫几条最近投稿（默认 5，最多 20）' },
+      limit: { type: 'number', description: '最多挑几条（默认 10，最多 20）' },
+      whitelist: { type: 'string', description: '只留下的 uid 白名单，空格/逗号分隔；不填 = 不限' },
+    },
+    async execute(args) {
+      const r = await replyGuard.scan({
+        bvid: args.bvid ? String(args.bvid) : '',
+        scope: Number(args.scope) || 5,
+        limit: Number(args.limit) || 10,
+        whitelist: args.whitelist ? String(args.whitelist) : '',
+      })
+      return r
+    },
+  })
+
+  tool({
     name: 'bili_dynamics',
     description: '看某个人发的动态流（视频投稿 / 图文 / 纯文字 / 转发 合一页）。不传 uid 就是自己。翻页把上一页返回的 offset 原样传回。',
     parameters: {
@@ -2410,6 +2431,7 @@ function applyInner(ctx, config) {
     trimArrays,
     msgfeed: makeMsgfeed({ getJson, readCred }),
   })
+  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred })
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
   tool({
@@ -3664,6 +3686,7 @@ async function coverFor(req, res, bv, u) {
     'bili_ocr', 'bili_ocr_ready', // R-16 T2/T6：画面读字（只读）
     'bili_favlists', 'bili_favcontent', 'bili_favorite_lists', 'bili_favorite_content',
     'bili_inbox', 'bili_dms', 'bili_dmlog', 'bili_replies', 'bili_atme',
+    'bili_guard',
     /* 安装与账号：设置页「运行」tab 必须能点得动，否则新装机永远没法初始化
        （体检抓出：bili_setup 只在 MCP 工具层暴露，前端没有入口，全链路死锁） */
     'bili_setup', 'bili_login_start', 'bili_login_poll', 'bili_whoami', 'bili_quota',

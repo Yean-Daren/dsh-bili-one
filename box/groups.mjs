@@ -75,6 +75,7 @@ export const OP_INFO = {
   dmlog:         ['feed',  '某个会话的最近私信', 'uid / limit'],
   replies:       ['feed',  '谁回复了我',    '（无参数）'],
   atme:          ['feed',  '@ 我的和赞我的', '（无参数）'],
+  guard:         ['feed',  '守护：筛出值得回的@/评论（水评广告滤掉）', 'bvid / scope / limit / whitelist'],
 
   // ── 发 ────────────────────────────────────────────────────────────────
   reply:         ['write', '发评论',        'bvid / text / dryRun（只存草稿不发）/ draftId（发草稿）'],

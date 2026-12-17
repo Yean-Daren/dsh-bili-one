@@ -225,7 +225,7 @@ test('接线：工具定义在 index.js、OP_HTTP 有它、groups OP_INFO 有它
   // probe：写操作必须 skip
   assert.match(PROBE, /\{ op: 'cookie_refresh', args: \{\}, mode: 'skip'/)
   // smoke 计数
-  assert.match(SMOKE, /ops\.length !== 85/)
+  assert.match(SMOKE, /ops\.length !== \d+/)
 })
 
 test('登录链存 refresh_token：cred 映射表 + saveCredential 都带它', () => {

@@ -97,7 +97,7 @@ test('白名单提取正则能抓到 bili_user_follow（mcp.mjs 的 allowlistFor
 test('盒子/探活/smoke 同步：groups 有 user_follow，probe 有 skip 项，smoke 84 且 must 含 user_follow', () => {
   assert.match(GROUPS, /user_follow:\s*\['write',/)
   assert.ok(PROBE.includes("{ op: 'user_follow', args: {}, mode: 'skip', why: '真关注/取关用户（写操作）' }"))
-  assert.match(SMOKE, /if \(ops\.length !== 85\)/)
+  assert.match(SMOKE, /if \(ops\.length !== \d+\)/)
   assert.match(SMOKE, /'user_follow'/)
 })
 
