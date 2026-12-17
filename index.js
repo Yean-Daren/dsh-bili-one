@@ -42,6 +42,7 @@ import { createUserLookup } from './lib/user-lookup.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
+import { makeLater } from './lib/later.mjs'
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
@@ -272,6 +273,8 @@ function applyInner(ctx, config) {
   const errlog = makeErrLog({ dir: join(paths.dir, 'logs') })
   // 本轮进度 runlog：读 run.log（有则优先）或 logs/runs.jsonl 尾部推断阶段（吸收自 dsh-bili-pond index.js:3298-3311）
   const runLog = makeRunLog({ runFile: join(paths.dir, 'run.log'), runsFile: join(paths.dir, 'logs', 'runs.jsonl') })
+  // 待看清单 later.json（矩阵 §5.2「待看 later.json」）：/later 路由读写，按 bvid 去重
+  const laterStore = makeLater({ file: join(paths.dir, 'later.json') })
   // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
   // 状态放在数据目录（不是 logs/），因为它是限流依据，不是日志。
   const ratelimit = makeRatelimit({ dir: paths.dir })
@@ -3937,6 +3940,13 @@ async function coverFor(req, res, bv, u) {
       workspace: String(cfg.workspace || ''),
     })),
     /* 本轮进度 runlog（吸收自 dsh-bili-pond index.js:3298-3311）：读 runs.jsonl / run.log 尾部推断阶段 */
+    /* 待看清单 later.json（矩阵 §5.2「待看 `later.json`」）：看 / 加 / 标看完 / 删 */
+    'GET /later': route('GET', '/later', async () => laterStore.list()),
+    'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
+      bvid: body?.bvid, title: body?.title, note: body?.note,
+    })),
+    'POST /later/done': route('POST', '/later/done', async (body) => laterStore.done(body?.bvid)),
+    'POST /later/remove': route('POST', '/later/remove', async (body) => laterStore.remove(body?.bvid)),
     'GET /runlog': route('GET', '/runlog', async (body, q) => {
       let n = 30
       try { n = Number(new URL(q.url, 'http://x').searchParams.get('n')) || 30 } catch {}
