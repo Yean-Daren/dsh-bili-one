@@ -106,3 +106,11 @@ test('inbox 的零值正常态：allowZero 分支存在且排在 allowEmpty 之�
 test('buzzwords 的字段名是 buzzwords（不是旧猜的 trending/list）', () => {
   assert.match(SRC, /op: 'buzzwords', args: \{ size: 2 \}, fields: \['buzzwords'\]/)
 })
+
+test('SPEC 里 uid 类参数必须是字符串（zod 拒 number，glm 侧三格 ERR 的根因）', () => {
+  assert.match(SRC, /op: 'uservideos', args: \{ uid: '1082891594' \}/)
+  assert.match(SRC, /op: 'dynamics', args: \{ uid: '1082891594' \}/)
+  assert.match(SRC, /op: 'dmlog', args: \{ uid: '3747574714469909', size: 3 \}/)
+  const bad = [...SRC.matchAll(/args:\s*\{[^}]*\buid:\s*\d+/g)].map(m => m[0])
+  assert.deepEqual(bad, [], 'SPEC 的 args 里不许出现数字 uid：' + bad.join(' | '))
+})

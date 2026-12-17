@@ -70,8 +70,8 @@ const SPEC = [
   // ── 搜索 / 内容 ──
   { op: 'search', args: { keyword: 'DeepSeek', num: 2 }, fields: ['videos'] },
   { op: 'zones', args: {}, fields: ['zones'] },
-  { op: 'uservideos', args: { uid: 1082891594 }, fields: ['videos'] },
-  { op: 'dynamics', args: { uid: 1082891594 }, fields: ['items'] },
+  { op: 'uservideos', args: { uid: '1082891594' }, fields: ['videos'] },
+  { op: 'dynamics', args: { uid: '1082891594' }, fields: ['items'] },
   { op: 'article', args: { id: '45123193' }, fields: ['title'] },
   { op: 'followings', args: { kind: 'following', ps: 5 }, fields: ['items'] },
   { op: 'crawl', args: { keyword: 'DeepSeek', maxVideos: 1, commentsPer: 1 }, fields: ['videos'], timeout: 120_000 },
@@ -166,7 +166,7 @@ const SPEC = [
   { op: 'inbox', args: {}, fields: ['at', 'chat', 'recv_reply'], allowZero: true },
   { op: 'dms', args: { size: 3 }, fields: ['items'] },
   // 取一个真实会话的 talker_id（只读）；dmlog 缺 uid 会直接拒
-  { op: 'dmlog', args: { uid: 3747574714469909, size: 3 }, fields: ['items'] },
+  { op: 'dmlog', args: { uid: '3747574714469909', size: 3 }, fields: ['items'] },
   { op: 'replies', args: { limit: 3 }, fields: ['items'] },
   { op: 'atme', args: { limit: 3 }, fields: ['items'] },
 ]
