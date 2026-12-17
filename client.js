@@ -901,6 +901,8 @@ window.__ModuleLoader__.load({
           { className: "bo-actions", hidden: tab !== "daily" },
           h("button", { className: "bo-btn", disabled: busy === "save", onClick: save, title: cfg && savedRef.current && JSON.stringify(cfg) !== savedRef.current ? "有未保存的修改" : "没有改动" }, busy === "save" ? "保存中…" : "保存"),
           h("button", { className: "bo-btn2 bo-btn", disabled: busy !== "", onClick: load }, "刷新"),
+          h("button", { className: "bo-btn2 bo-btn", onClick: () => { api("POST", "/open", { what: "out" }).then((r) => setMsg("已打开报告目录：" + (r.opened || ""))).catch((e) => setMsg("打开失败：" + (e && e.message ? e.message : e))) }, title: "在文件管理器中打开每轮报告目录" }, "打开报告目录"),
+          h("button", { className: "bo-btn2 bo-btn", onClick: () => { api("POST", "/open", { what: "data" }).then((r) => setMsg("已打开数据目录：" + (r.opened || ""))).catch((e) => setMsg("打开失败：" + (e && e.message ? e.message : e))) }, title: "在文件管理器中打开数据目录" }, "打开数据目录"),
         ),
 
         /* ── 账号 ── */

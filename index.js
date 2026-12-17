@@ -94,6 +94,7 @@ import { scanReportNote, shouldWriteReport } from './lib/report-level.mjs'
 import { personaBlock } from './lib/persona-inject.mjs' // 矩阵 §4.3：人设注入（AGENTS.md 4000 字截断）
 import { inboxHint, renderWithHint } from './lib/inbox-hint.mjs'
 import { writeStateMd } from './lib/statefile.mjs'
+import { openDir } from './lib/open-dir.mjs'
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -3877,6 +3878,14 @@ async function coverFor(req, res, bv, u) {
         bvid: body?.bvid,
       })
       return r
+    }),
+    /* 打开输出/数据目录（吸收自 bili-scroll index.js:3171-3197 的 /api/bili-duty/open：Windows 三路依次试）
+       what: 'out'（默认，每轮报告目录）| 'data'（数据根）。只做本地打开，不联网。 */
+    'POST /open': route('POST', '/open', async (body) => {
+      const what = String(body?.what || 'out')
+      const dir = what === 'data' ? paths.dir : paths.out
+      try { mkdirSync(dir, { recursive: true }) } catch {}
+      return openDir(dir)
     }),
     'POST /op': route('POST', '/op', async (body) => {
       const name = String(body?.op || '').trim()
