@@ -103,7 +103,7 @@ export const OP_INFO = {
   upload:        ['run',   '投稿一个视频',  'biliupPath / videoPath / title / tag / tid / onlySelf / dryRun（dryRun 默认 true，真传要 force）'],
 
   // ── 账号 ──────────────────────────────────────────────────────────────
-  whoami:        ['sys',   '看登录的是谁',  '（无参数）'],
+  whoami:        ['sys',   '看登录的是谁 / UID 解析成昵称',  'uid / mid（都省略 = 查登录账号；给 uid = 解析昵称）'],
   status:        ['sys',   '看当前状态',    '（无参数）'],
   login_start:   ['sys',   '开始扫码登录',  '（无参数，出二维码）'],
   login_poll:    ['sys',   '轮询扫码结果',  'key'],

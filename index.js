@@ -38,6 +38,7 @@ try {
 import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
 import { asId, pickId } from './lib/id.mjs' // 长 rpid 一律字符串：20 位过 Number 静默丢精度
+import { createUserLookup } from './lib/user-lookup.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeVerify } from './lib/verify.mjs'
@@ -309,6 +310,7 @@ function applyInner(ctx, config) {
   })
   const reader = createReader(api)
   const relation = makeRelation({ api })
+  const userLookup = createUserLookup({ user: (mid, cred) => reader.user(mid, cred) })
   const liveShot = createLiveShot({ saveDir: join(paths.dir, 'live-shots') })
   const traffic = createTrafficGuard({
     file: join(CRED_BASE, 'traffic-state.json'),
@@ -789,10 +791,23 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_whoami',
-    description: '看 B站 那边登录的是谁（凭证是否有效、昵称、mid）。第一次用要先扫码登录（bili_login_start）。',
-    parameters: {},
-    async execute() {
+    description: '看 B站 那边登录的是谁（凭证是否有效、昵称、mid）。第一次用要先扫码登录（bili_login_start）。传 uid（或 mid）= 把 B 站 UID 解析成昵称：评论 @ 只认昵称文本，先解析再 @ 最稳。',
+    parameters: {
+      uid: { type: 'string', description: '可选：要解析成昵称的 B 站 UID（不填 = 查登录账号）' },
+      mid: { type: 'string', description: 'uid 的别名' },
+    },
+    async execute(args) {
       const cred = syncTrafficAccount()
+      const target = asId(args?.uid ?? args?.mid ?? '')
+      if (target) {
+        if (!cred) {
+          return { ok: false, why: '没带凭证（wbi 接口要 cookie）', hint: '先调 bili_login_start 扫码登录' }
+        }
+        const r = await userLookup.resolve(target, cred)
+        return r.ok
+          ? r
+          : { ok: false, why: r.why, hint: r.why.includes('不存在') ? undefined : '确认 UID 是纯数字；风控时过一会儿再试' }
+      }
       if (!cred) {
         return { ok: false, loggedIn: false, why: '还没登录', hint: '先调 bili_login_start 拿二维码，扫完用 bili_login_poll 收凭证' }
       }
