@@ -39,6 +39,7 @@ import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
 import { asId, pickId } from './lib/id.mjs' // 长 rpid 一律字符串：20 位过 Number 静默丢精度
 import { createUserLookup } from './lib/user-lookup.mjs'
+import { looksLikeReport, pickTripleTargets } from './lib/triple-auto.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
@@ -2969,6 +2970,12 @@ function applyInner(ctx, config) {
       },
     },
     async execute(args) {
+      return runTriple(args)
+    },
+  })
+
+  /** bili_triple 本体：工具入口和「报告下来自动三连」共用同一套闸（reason / 写回开关 / 账本 / 不确定） */
+  async function runTriple(args) {
 
       const _g = requireReason('bili_triple', args); if (_g) return _g
       const _reason = String(args.reason || '').trim()
@@ -3112,8 +3119,7 @@ function applyInner(ctx, config) {
         did: okd.map((x) => ({ mode: x.mode, ...(x.r ?? {}) })),
         failed: results.filter((x) => x.r?.ok === false).map((x) => ({ mode: x.mode, why: x.r?.why })),
       }
-    },
-  })
+  }
 
   tool({
     name: 'bili_send_message',
@@ -3501,6 +3507,29 @@ function applyInner(ctx, config) {
         /* 报告写不进去不影响返回 */
       }
     }
+
+    // 自动三连闭环：报告里「值得看」的段（一段都没标就退到 lastBvs 前 5）→ 逐条走 runTriple 本体，
+    // 写回开关 / 已点账本 / 结果不确定不重试这些闸全部生效（不绕过）。
+    try {
+      const mode = String(cfg.tripleMode || 'off')
+      if (looksLikeReport(text) && mode !== 'off') {
+        const picked = pickTripleTargets(text, bvs, 5)
+        const results = []
+        for (const bvid of picked.targets) {
+          try {
+            const r = await runTriple({ bvid, mode, reason: '报告下来 · 自动三连' })
+            results.push({ bvid, ok: r?.ok !== false, skipped: r?.skipped === true, why: r?.why })
+          } catch (e) {
+            results.push({ bvid, ok: false, why: e?.message ?? String(e) })
+          }
+        }
+        try {
+          const st = readJson(paths.state, {}) || {}
+          st.autoTriple = { at: Date.now(), mode, source: picked.source, targets: picked.targets, results }
+          atomicWriteJson(paths.state, st)
+        } catch { /* 记账失败不影响已经点出去的三连 */ }
+      }
+    } catch { /* 自动三连失败不影响返回 */ }
     return bvs
   }
 
@@ -4211,6 +4240,21 @@ async function coverFor(req, res, bv, u) {
       hint: check.code === 0 ? '可以用了：先 bili_login_start 扫码' : '看 install.log 里的最后一段',
     }
   }
+
+  // 刷站报告送回来时（子代理 delivery=parent → 父会话收件箱消息），自动记账 + 自动三连。
+  // 只在文本真的像报告（有档位行 + BV）时动手；不打断消息投递。
+  try {
+    if (typeof ctx.on === 'function') {
+      ctx.on('agent/inbox/inserted', ({ message } = {}) => {
+        try {
+          const blocks = Array.isArray(message?.content) ? message.content : []
+          const text = blocks.filter((b) => b && b.type === 'text').map((b) => b.text ?? '').join(String.fromCharCode(10))
+          if (!looksLikeReport(text)) return
+          void afterScan(text, {}).catch(() => {})
+        } catch { /* 钩子里的异常不能影响投递 */ }
+      })
+    }
+  } catch { /* 宿主没有这个事件面就跳过 */ }
 
   // 宿主到底给了什么 —— 排"服务没挂上"这类问题时，这一行比看文档快十倍
   try {
