@@ -130,6 +130,7 @@ import { createBox } from './box/registry.mjs'
 import { planTiles as tilePlanOf } from './lib/tile-limit.mjs' // §5.2 P2：分批拼图限额（9 格/张、最多 4 张）
 import { makeCacheAudit } from './lib/cache-audit.mjs' // §5.2 ⑩：缓存三笔账（视频/帧/ASR）
 import { isLegacyFrameName } from './lib/frame-cache.mjs'
+import { learnedFile, pickLearned, learnedBlock, harvestComments } from './lib/learned.mjs' // 学说话（矩阵 :350）
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -257,6 +258,8 @@ function applyInner(ctx, config) {
   // 回复草稿文件：必须在这个作用域里定义 —— paths 是 createPaths 的局部量，
   // 放模块顶层会 ReferenceError: paths is not defined（bili_reply_draft 曾整体不可用）。
   const DRAFT_FILE = () => join(paths.dir, 'reply-drafts.json')
+  // 学说话（矩阵 :350）：规则+例句都落 learned.jsonl，跟 paths 同一棵树
+  const learnedJsonl = learnedFile(paths.dir)
   // 直链缓存（音频 dash 直链，TTL 30 分钟 + deadline 约束；矩阵 :327）
   const audioLinkCache = makeLinkCache({ file: join(paths.dir, 'audio-links.json') })
   // 施工单③（2026-12-11）：换机器/换用户名后旧缓存根还在旧地方——启动时把旧默认根
@@ -1702,6 +1705,11 @@ function applyInner(ctx, config) {
             } catch { out = data }
           }
         }
+        // 学说话（矩阵 :350）：顺手把真人例句收进 quote 池（只感受语感，禁止照抄）；失败不影响主路
+        try {
+          const hl = data?.comments ?? data?.replies ?? data?.data?.comments ?? data?.data?.replies ?? data?.list ?? (Array.isArray(data) ? data : null)
+          if (Array.isArray(hl) && hl.length) harvestComments(learnedJsonl, hl, { bvid })
+        } catch { /* 学习失败不挡评论 */ }
         // 口吻轮盘（矩阵 :123）：读完评论顺手给一个起头口吻，回评论时照着写
         if (out && typeof out === 'object' && !Array.isArray(out)) out = { ...out, styleHint: styleWheel.next() }
         return out
@@ -3373,13 +3381,17 @@ function applyInner(ctx, config) {
     + `看完告诉我：讲了什么、值不值得看、你自己怎么看。三句就够，别念提示词。`
 
   function buildWatchPrompt(bvid) {
-    return WATCH_PROMPT(bvid)
+    let learned = ''
+    try { learned = learnedBlock(pickLearned(learnedJsonl)) } catch (e) { log?.(`学说话读取失败：${e?.message || e}`) }
+    return WATCH_PROMPT(bvid) + (learned ? '\n\n' + learned : '')
   }
   function buildScanPrompt(direction, n) {
     // K2：判重表注入提示词（loadSeen → 一行 BV 清单）
     let seenLine = ''
     try { seenLine = renderSeenPrompt(loadSeen(paths.seenJson)) } catch (e) { log?.(`seen 判重表读取失败：${e?.message || e}`) }
-    return SCAN_PROMPT(direction, n, cfg.reportLevel) + seenLine
+    let learned = ''
+    try { learned = learnedBlock(pickLearned(learnedJsonl)) } catch (e) { log?.(`学说话读取失败：${e?.message || e}`) }
+    return SCAN_PROMPT(direction, n, cfg.reportLevel) + seenLine + (learned ? '\n\n' + learned : '')
   }
 
   /** K2：看过的记一笔（seen.json + seen.md），下次扫描提示词会带上判重表。 */
