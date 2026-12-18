@@ -2088,6 +2088,7 @@ function applyInner(ctx, config) {
       scope: { type: 'number', description: '扫几条最近投稿（默认 5，最多 20）' },
       limit: { type: 'number', description: '最多挑几条（默认 10，最多 20）' },
       whitelist: { type: 'string', description: '只留下的 uid 白名单，空格/逗号分隔；不填 = 用配置 guardWhitelist，仍空 = 不限' },
+      newOnly: { type: 'boolean', description: '只看水位之后的新评论（投稿轮询守卫）：第一次只记位置不报旧评论，之后只报新于水位的；pending 队列最多攒 60 条' },
     },
     async execute(args) {
       const r = await replyGuard.scan({
@@ -2095,6 +2096,7 @@ function applyInner(ctx, config) {
         scope: Number(args.scope) || 5,
         limit: Number(args.limit) || 10,
         whitelist: args.whitelist ? String(args.whitelist) : String(cfg.guardWhitelist || ''),
+        watermark: args.newOnly === true,
       })
       return { ...r, ...(r.ok ? { promptPart: guardPromptPart(r.picked) } : {}) }
     },
@@ -2465,11 +2467,14 @@ function applyInner(ctx, config) {
     trimArrays,
     msgfeed: makeMsgfeed({ getJson, readCred }),
   })
-  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')) })
+  // 投稿轮询守卫水位状态（矩阵 :195，lib/poll-guard.mjs）：guard-poll.json 存 cursors/pending/lastPoll
+  const guardPollFile = join(paths.dir, 'guard-poll.json')
+  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')), stateFile: guardPollFile })
   // 守护定时器（矩阵 :228，吸收自 dsh-bili-pond :2668-2704）：60s 跳 + pollMs 节流；BILI_GUARD_POLL_MIN>0 才启用
   const guardPollMs = parseGuardPollMs(process.env.BILI_GUARD_POLL_MIN)
+  // 定时那一跳走投稿轮询守卫（水位 + pending）：每次只报水位之后的新评论；安静时段只攒 pending 不吐候选
   const guardTimer = guardPollMs > 0
-    ? makeGuardTimer({ pollMs: guardPollMs, job: () => replyGuard.scan({ scope: 5, limit: 10, whitelist: String(cfg.guardWhitelist || '') }) })
+    ? makeGuardTimer({ pollMs: guardPollMs, job: () => replyGuard.scan({ scope: 5, limit: 10, whitelist: String(cfg.guardWhitelist || ''), watermark: true, quiet: !!quietHours.active() }) })
     : null
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
