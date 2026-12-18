@@ -74,6 +74,7 @@ import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { migrateLegacyCache } from './lib/cache-migrate.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson, loadSeen, markSeen, saveSeen, renderSeenPrompt } from './lib/state.mjs'
 import { buildWatchedRows, watchedPage, watchedQuery } from './lib/watched.mjs' // 看过的视频：state×tier 正交分页
+import { computePond } from './lib/pond.mjs' // 大肥鱼面板聚合（陪伴账本）
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { transcribe as asrTranscribe, transcribeByBcut, asrReady, asrReadyDeep } from './lib/asr.mjs'
@@ -3977,6 +3978,20 @@ async function coverFor(req, res, bv, u) {
       try { cred = readCredStore(join(paths.dir, 'credibility.json')) } catch {}
       try { state = readJson(paths.state, {}) || {} } catch {}
       return watchedPage(buildWatchedRows({ seen, cred, state }), query)
+    }),
+
+    // 大肥鱼面板聚合：陪伴账本（xp=看过×10+回过×5+跑过一天×20）+ 本周流水（吸收自 bili-pond /api/bili-pond/pond）
+    'GET /pond': route('GET', '/pond', async (body, q) => {
+      const i = String(q?.url ?? '').indexOf('?')
+      const sp = new URLSearchParams(i >= 0 ? String(q.url).slice(i + 1) : '')
+      const limit = Number(sp.get('limit') || 60)
+      let seen = null
+      let cred = null
+      let state = {}
+      try { seen = loadSeen(paths.seenJson) } catch {}
+      try { cred = readCredStore(join(paths.dir, 'credibility.json')) } catch {}
+      try { state = readJson(paths.state, {}) || {} } catch {}
+      return computePond({ seen, cred, state, limit })
     }),
 
     'GET /config': route('GET', '/config', () => {
