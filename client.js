@@ -105,6 +105,8 @@ window.__ModuleLoader__.load({
       ".bo-wt-chip{height:24px;padding:0 10px;border-radius:999px;border:.5px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);font-size:12px;cursor:pointer}",
       ".bo-wt-chip.is-on{border-color:var(--dsw-alias-border-l2);color:var(--dsw-alias-label-primary);background:rgba(127,127,127,.12)}",
       ".bo-wt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}",
+      ".bo-wt-day{margin-bottom:14px}",
+      ".bo-wt-dayh{color:var(--dsw-alias-label-secondary);font-size:12px;padding:4px 0 8px;font-weight:600}",
       ".bo-wt-card{display:flex;flex-direction:column;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l1);overflow:hidden;text-decoration:none;transition:border-color .15s ease}",
       ".bo-wt-card:hover{border-color:var(--dsw-alias-border-l2)}",
       ".bo-wt-cover{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--dsw-alias-bg-layer-2)}",
@@ -1106,6 +1108,19 @@ window.__ModuleLoader__.load({
     /* ── 「刷过的视频」历史栏目（吸收自 bili-scroll conversation.view，v0.2.2 找回） ──
        v0.3.0：样式 token 换成实证存在的变量（旧版用了不存在的 --dsw-alias-border /
        --dsw-alias-text —— 正是 scroll 2026-10-21 记过的翻车案例）。 */
+    /* 卡墙：按天分组（YYYY-MM-DD 前缀，取不到归「更早」），组间新→旧；纯函数，与 lib/cardwall.mjs 同逻辑 */
+    function boGroupByDay(items) {
+      const map = new Map();
+      for (const it of Array.isArray(items) ? items : []) {
+        const raw = (it && (it.watched_at || it.watchedAt || it.seen || it.date || it.view_at)) || "";
+        const m = String(raw).match(/(\d{4})-(\d{2})-(\d{2})/);
+        const d = m ? m[1] + "-" + m[2] + "-" + m[3] : "";
+        if (!map.has(d)) map.set(d, []);
+        map.get(d).push(it);
+      }
+      return [...map.entries()].sort((a, b) => a[0] === "" ? 1 : b[0] === "" ? -1 : b[0].localeCompare(a[0])).map(([day, list]) => ({ day, items: list }));
+    }
+
     function WatchTab() {
       /* v0.4.3 照 bili-scroll WatchTab 重写（client.js:205-247 + :960-995）：
          裸文本行 → 封面卡片网格 + chips 筛选 + 游标分页 + sessionStorage 状态 + 滚动恢复。
@@ -1190,7 +1205,9 @@ window.__ModuleLoader__.load({
       if (!rows.length) return h("div", { className: "bo-wt-note" }, "这一类还没有记录 —— 跑一轮之后就有了");
       return h("div", { className: "bo-wt-wrap", ref: wrapRef },
         badges.length ? h("div", { className: "bo-wt-chips", role: "tablist" }, chip("全部", ""), badges.slice(0, 6).map((b) => chip(b, b))) : null,
-        h("div", { className: "bo-wt-grid" }, shown.map(card)),
+        ...boGroupByDay(shown).map((g) => h("div", { key: g.day || "earlier", className: "bo-wt-day" },
+          h("div", { className: "bo-wt-dayh" }, (g.day || "更早") + " · " + g.items.length + " 条"),
+          h("div", { className: "bo-wt-grid" }, g.items.map(card)))),
         h("div", { className: "bo-wt-pager" },
           h("button", { className: "bo-btn2 bo-btn", disabled: !cursor || !cursor.max, onClick: () => goPage(1) }, "下一页"),
           h("button", { className: "bo-btn2 bo-btn", style: { marginLeft: 8 }, onClick: () => setNonce((n) => n + 1) }, "刷新"),
