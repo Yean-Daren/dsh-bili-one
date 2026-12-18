@@ -4000,9 +4000,10 @@ async function coverFor(req, res, bv, u) {
       let sp
       try { sp = new URL(q.url, 'http://x').searchParams } catch { sp = new URLSearchParams() }
       const peek = sp.get('peek') === '1' || sp.get('peek') === 'true'
+      const opened = sp.get('opened') === '1' || sp.get('opened') === 'true'
       const page = Number(sp.get('page')) || 1
       const count = Number(sp.get('count')) || 20
-      return feedPeek.get({ peek, page, count })
+      return feedPeek.get({ peek, opened, page, count })
     }),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({

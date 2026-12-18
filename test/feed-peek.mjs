@@ -149,5 +149,6 @@ test('产品接线：index.js import makeFeedPeek / 建 feedPeek 单例 / 挂 GE
   assert.match(src, /const feedPeek = makeFeedPeek\(\{/)
   assert.match(src, /'GET \/feed': route\('GET', '\/feed',/)
   assert.match(src, /sp\.get\('peek'\) === '1'/)
-  assert.match(src, /return feedPeek\.get\(\{ peek, page, count \}\)/)
+  assert.match(src, /const opened = sp\.get\('opened'\) === '1' \|\| sp\.get\('opened'\) === 'true'/)
+  assert.match(src, /return feedPeek\.get\(\{ peek, opened, page, count \}\)/)
 })
