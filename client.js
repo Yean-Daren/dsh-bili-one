@@ -450,6 +450,49 @@ window.__ModuleLoader__.load({
         children ? h('div', { 'data-bo-row-ctl': '' }, children) : null)
     }
 
+    /* 云端 ASR 配置（矩阵 :197）：硅基流动 / 自建 OpenAI 兼容转写，存 ~/.dsh/asr.json */
+    function AsrConfig() {
+      const [v, setV] = React.useState(null);
+      const [mode, setMode] = React.useState("siliconflow");
+      const [baseUrl, setBaseUrl] = React.useState("");
+      const [model, setModel] = React.useState("");
+      const [key, setKey] = React.useState("");
+      const [start, setStart] = React.useState("");
+      const [note, setNote] = React.useState("");
+      const [busy, setBusy] = React.useState(false);
+      const load = () => api("GET", "/asr").then((r) => {
+        setV(r);
+        if (r.mode === "custom") { setMode("custom"); setBaseUrl(r.baseUrl || ""); setModel(r.model || ""); setStart((r.start || []).join(" ")); }
+        else if (r.mode === "siliconflow") setMode("siliconflow");
+      }).catch((e) => setNote("读配置失败：" + (e && e.message ? e.message : e)));
+      React.useEffect(() => { load(); }, []);
+      const save = () => {
+        setBusy(true);
+        api("POST", "/asr/save", { mode, baseUrl, model, key, start: start.split(/\s+/).filter(Boolean) })
+          .then((r) => { setV(r); setKey(""); setNote("已保存（重启后也生效）"); })
+          .catch((e) => setNote("保存失败：" + (e && e.message ? e.message : e)))
+          .finally(() => setBusy(false));
+      };
+      const test = () => { setBusy(true); api("POST", "/asr/test").then((r) => setNote((r.ok ? "✓ " : "✗ ") + (r.message || "") + (r.ms != null ? "（" + r.ms + "ms）" : ""))).catch((e) => setNote("测不了：" + (e && e.message ? e.message : e))).finally(() => setBusy(false)); };
+      const clear = () => { if (!window.confirm("清除云端 ASR 配置？（原配置改名为 asr.json.bak，可恢复）")) return; api("POST", "/asr/clear").then((r) => { setV(r); setKey(""); setNote("已清除"); }).catch((e) => setNote("清除失败：" + (e && e.message ? e.message : e))); };
+      const stTxt = v ? (v.configured ? "现在生效：" + (v.mode === "siliconflow" ? "硅基流动" : v.baseUrl) + (v.hasKey ? "（已填 Key）" : "") : "现在是本地 whisper；想用云端转写就在这里配") : "…";
+      return h("div", { className: "bo-group", style: { marginTop: 12 } }, "云端 ASR（硅基流动 / 自建）",
+        h("div", { className: "bo-hint" }, stTxt),
+        h(Row, { label: "方式", children: h("select", { className: "bo-input bo-wide", value: mode, onChange: (e) => setMode(e.target.value) },
+          h("option", { value: "siliconflow" }, "硅基流动（填 API Key 就能用）"),
+          h("option", { value: "custom" }, "自建 / 本机 OpenAI 兼容服务")) }),
+        mode === "custom" ? h(Row, { label: "服务地址", hint: "如 http://127.0.0.1:8000/v1", children: h("input", { className: "bo-input bo-wide", type: "text", value: baseUrl, placeholder: "http://127.0.0.1:8000/v1", onChange: (e) => setBaseUrl(e.target.value) }) }) : null,
+        mode === "custom" ? h(Row, { label: "模型名", children: h("input", { className: "bo-input bo-wide", type: "text", value: model, placeholder: "whisper-1", onChange: (e) => setModel(e.target.value) }) }) : null,
+        h(Row, { label: "API Key", hint: mode === "siliconflow" ? (v && v.hasKey ? "已存着；留空不改" : "去 cloud.siliconflow.cn 拿一个") : "本机服务一般不用填", children: h("input", { className: "bo-input bo-wide", type: "password", value: key, placeholder: v && v.hasKey ? "已保存（不显示）；留空不改" : "", onChange: (e) => setKey(e.target.value) }) }),
+        mode === "custom" ? h(Row, { label: "自动启动命令", hint: "空格分隔，如 python server.py；留空 = 不自动启动", children: h("input", { className: "bo-input bo-wide", type: "text", value: start, placeholder: "python server.py", onChange: (e) => setStart(e.target.value) }) }) : null,
+        h("div", { className: "bo-actions" },
+          h("button", { className: "bo-btn", disabled: busy, onClick: save }, busy ? "…" : "保存"),
+          h("button", { className: "bo-btn2 bo-btn", disabled: busy, onClick: test }, "测一次"),
+          h("button", { className: "bo-btn2 bo-btn", disabled: busy, onClick: clear }, "清除")),
+        note ? h("div", { className: "bo-hint" }, note) : null,
+      );
+    }
+
     /** 一行：开关型 */
     function SwitchRow({ label, desc, hint, on, onChange, disabled }) {
       return h(Row, { label, desc, hint },
@@ -983,6 +1026,7 @@ window.__ModuleLoader__.load({
                     `venv: ${inst.venv || "?"} · deps: ${inst.deps || "?"} · 自检: ${inst.selfCheck || "?"}`)
                 : null,
               h("div", { className: "bo-hint", style: { marginTop: 10 } }, "装完先点「扫码登录」（账号页），再回来「派一轮」：搜到 → 读字幕 → 抽一张分镜 → 写手账，四段都通了才算真能用。"),
+              h(AsrConfig),
               st.lastTopBvid ? h("div", { className: "bo-hint" }, `上一个看完的：${st.lastTopBvid}`) : null,
             )
           : null,

@@ -100,6 +100,7 @@ import { inboxHint, renderWithHint } from './lib/inbox-hint.mjs'
 import { writeStateMd } from './lib/statefile.mjs'
 import { openDir } from './lib/open-dir.mjs'
 import { installFfmpeg, ffmpegInstallState } from './lib/ffmpeg-fetch.mjs' // 矩阵 :196：自带 ffmpeg 下载+解包+sha512 校验
+import { asrView, saveAsr, clearAsr, testAsr } from './lib/asr-config.mjs' // 矩阵 :197：云端 ASR 配置（SiliconFlow/自建）+ 静音探活
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -3990,6 +3991,11 @@ async function coverFor(req, res, bv, u) {
     /* 自带 ffmpeg 安装（矩阵 :196）：GET 轮询进度，POST 开始下载到 $DSH_HOME/tools/ffmpeg/bin */
     'GET /ffmpeg/install': route('GET', '/ffmpeg/install', () => ({ ok: true, ...ffmpegInstallState(), present: Boolean(findFfmpegDir()) })),
     'POST /ffmpeg/install': route('POST', '/ffmpeg/install', () => { const st = installFfmpeg(); return { ok: true, ...st, present: Boolean(findFfmpegDir()) } }),
+    /* 云端 ASR 配置（矩阵 :197）：读配置（不含 key）/ 保存 / 清除 / 发 1 秒静音探活 */
+    'GET /asr': route('GET', '/asr', () => ({ ok: true, ...asrView() })),
+    'POST /asr/save': route('POST', '/asr/save', async (body) => { try { return { ok: true, ...saveAsr(body || {}) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } } }),
+    'POST /asr/clear': route('POST', '/asr/clear', async () => ({ ok: true, ...clearAsr() })),
+    'POST /asr/test': route('POST', '/asr/test', async () => ({ ...(await testAsr()) })),
     'POST /op': route('POST', '/op', async (body) => {
       const name = String(body?.op || '').trim()
       if (!name) return { ok: false, why: '\u7f3a op' }
