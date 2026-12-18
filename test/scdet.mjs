@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pickEvenly, pickCuts, parseSceneCuts, resolveFfmpeg } from '../lib/scdet.mjs'
+import { pickEvenly, pickCuts, parseSceneCuts, resolveFfmpeg, hsvSceneCuts } from '../lib/scdet.mjs'
+import { rgbToHsv, hsvGridHistogram, hsvFrameDistance } from '../lib/vendor/watch/scene-hsv.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROOT = join(HERE, '..')
@@ -162,4 +163,40 @@ test('逃生阀：DSH_NO_STORYBOARD=1 时 findStoryboard 当没装，好走 scde
   const iHook = src.indexOf("DSH_NO_STORYBOARD === '1'")
   const iScan = src.indexOf("join(DSH_HOME, 'profiles')")
   assert.ok(iHook > 0 && iScan > iHook, '短路在扫描之后，等于没接')
+})
+
+test('W1 HSV：rgbToHsv 纯红=0/1/1，白=0/0/1，灰 S=0', () => {
+  assert.deepEqual(rgbToHsv(255, 0, 0), [0, 1, 1])
+  assert.deepEqual(rgbToHsv(255, 255, 255), [0, 0, 1])
+  const [h, s, v] = rgbToHsv(128, 128, 128)
+  assert.equal(s, 0); assert.ok(v > 0.49 && v < 0.51)
+})
+
+test('W1 HSV：同亮度换色（纯红→纯绿）每格距离 1/3，能被阈 0.15 抓住', () => {
+  const W = 8, H = 8
+  const red = Buffer.alloc(W * H * 3); const green = Buffer.alloc(W * H * 3)
+  for (let i = 0; i < W * H; i++) { red[i*3] = 255; green[i*3+1] = 255 }
+  const a = hsvGridHistogram(red, W, H, 4, 8), b = hsvGridHistogram(green, W, H, 4, 8)
+  const d = hsvFrameDistance(a, b, 0.15, 4, 8)
+  assert.equal(d.cells, 16)
+  assert.equal(d.changed, 16)
+  assert.ok(Math.abs(d.mean - 1/3) < 1e-6, `mean=${d.mean}`)
+})
+
+test('W1 接线：scdet.mjs 走了 scene-hsv 且 watch.mjs 在 scdet 无切点时回落 hsv', () => {
+  const sc = readFileSync(join(ROOT, 'lib', 'scdet.mjs'), 'utf8')
+  const w = readFileSync(join(ROOT, 'lib', 'watch.mjs'), 'utf8')
+  assert.match(sc, /hsvSceneTimes?/, 'scdet 没引 scene-hsv')
+  assert.match(sc, /export function hsvSceneCuts/, '没导出 hsvSceneCuts')
+  assert.match(sc, /runExecFileSync/, '没走统一执行器')
+  assert.match(w, /hsvSceneCuts\(file/, 'watch 没调 hsvSceneCuts')
+  const iS = w.indexOf('await sceneCuts(file')
+  const iH = w.indexOf('hsvSceneCuts(file')
+  assert.ok(iS > 0 && iH > iS, 'hsv 应在 scdet 之后')
+  assert.match(w, /route = 'hsv'/, '没记 route=hsv')
+})
+
+test('W1：hsvSceneCuts 无 ffmpeg 时 ok=false 不抛', () => {
+  const r = hsvSceneCuts('no-such-file.mp4', { ffmpeg: 'no-such-ffmpeg-binary' })
+  assert.equal(r.ok, false)
 })
