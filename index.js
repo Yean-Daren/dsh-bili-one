@@ -70,7 +70,7 @@ import { buildAxes, renderAxes } from './lib/opinion-axes.mjs' // 矩阵 §5.2 P
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { migrateLegacyCache } from './lib/cache-migrate.mjs'
-import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson } from './lib/state.mjs'
+import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson, loadSeen, markSeen, saveSeen, renderSeenPrompt } from './lib/state.mjs'
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { transcribe as asrTranscribe, transcribeByBcut, asrReady, asrReadyDeep } from './lib/asr.mjs'
@@ -1548,6 +1548,7 @@ function applyInner(ctx, config) {
         if (!frames.length) {
           return { ok: false, bvid, why: '官方雪碧图没取到（视频太短 / 已下架 / 接口变了）', hint: '去掉 spriteOnly 走正常抽帧，或先 bili_subtitle 看字幕' }
         }
+        markWatched(bvid)
         return {
           ok: true,
           bvid,
@@ -1584,6 +1585,7 @@ function applyInner(ctx, config) {
         log,
       })
       if (!r.ok) return r
+      markWatched(bvid)
       // P23（大肥鱼裁决 #1）：看完即走——视频文件按 deleteMode 收尾，删除落点唯一走 vendor/watch/recycle.mjs
       // P23b（大肥鱼复核三处）：①守卫 invalidDeleteModeOf 先行——显式非法值/坏 shape 绝不能经 normalize 回落 permanent 直删（vendor :30-35/:45 定案）；
       //   ②skip 短路——DELETE_MODES 无 skip，normalize('skip') 会回落 permanent，接线层在 normalize 之前拦（vendor 血统零修改）；
@@ -3335,7 +3337,19 @@ function applyInner(ctx, config) {
     return WATCH_PROMPT(bvid)
   }
   function buildScanPrompt(direction, n) {
-    return SCAN_PROMPT(direction, n, cfg.reportLevel)
+    // K2：判重表注入提示词（loadSeen → 一行 BV 清单）
+    let seenLine = ''
+    try { seenLine = renderSeenPrompt(loadSeen(paths.seenJson)) } catch (e) { log?.(`seen 判重表读取失败：${e?.message || e}`) }
+    return SCAN_PROMPT(direction, n, cfg.reportLevel) + seenLine
+  }
+
+  /** K2：看过的记一笔（seen.json + seen.md），下次扫描提示词会带上判重表。 */
+  function markWatched(bvid) {
+    if (!bvid) return
+    try {
+      const s = loadSeen(paths.seenJson)
+      saveSeen(markSeen(s, bvid), paths.seenJson, paths.seen)
+    } catch (e) { log?.(`seen 记账失败 ${bvid}：${e?.message || e}`) }
   }
 
   /**
