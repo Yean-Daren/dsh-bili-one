@@ -110,7 +110,8 @@ import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
-import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog } from './lib/reply-guard.mjs'
+import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog, readGuardLog } from './lib/reply-guard.mjs'
+import { scanReplyBack, loadBackState, saveBackState, repliedFromLedger } from './lib/reply-back.mjs'
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
@@ -2126,8 +2127,28 @@ function applyInner(ctx, config) {
       limit: { type: 'number', description: '最多挑几条（默认 10，最多 20）' },
       whitelist: { type: 'string', description: '只留下的 uid 白名单，空格/逗号分隔；不填 = 用配置 guardWhitelist，仍空 = 不限' },
       newOnly: { type: 'boolean', description: '只看水位之后的新评论（投稿轮询守卫）：第一次只记位置不报旧评论，之后只报新于水位的；pending 队列最多攒 60 条' },
+      back: { type: 'boolean', description: '回复监听：只查「谁回了我」（从账本找我发过的评论/回复 → 翻楼中楼 → 只挑直接回我且在我最后发言之后的新回复）。每轮轮转 15 楼，游标记在 back-state.json；不发送' },
     },
     async execute(args) {
+      if (args.back === true) {
+        const cred = readCred()
+        const stFile = join(paths.dir, 'back-state.json')
+        const st = loadBackState(stFile)
+        const rows = readGuardLog(join(paths.dir, 'guard-log.jsonl'), 500)
+        const r = await scanReplyBack({
+          readLedger: async () => rows,
+          thread: (bvid, root) => debrief.thread(bvid, cred, { rpid: root, ps: 20 }),
+          myMid: cred?.dedeuserid ?? '',
+          myName: String(cfg.myName || cfg.nickname || ''),
+          replied: repliedFromLedger(rows),
+          state: st,
+          now: Date.now(),
+          perTick: Number(args.scope) > 0 && Number(args.scope) <= 50 ? Number(args.scope) : 15,
+        })
+        saveBackState(stFile, st)
+        const limit = Math.max(1, Math.min(20, Number(args.limit) || 10))
+        return { ...r, picked: r.picked.slice(0, limit) }
+      }
       const r = await replyGuard.scan({
         bvid: args.bvid ? String(args.bvid) : '',
         scope: Number(args.scope) || 5,
