@@ -112,6 +112,7 @@ import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
 import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog } from './lib/reply-guard.mjs'
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
+import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, findFfmpegDir, run } from './lib/watch.mjs'
@@ -2515,7 +2516,7 @@ function applyInner(ctx, config) {
   })
   // 投稿轮询守卫水位状态（矩阵 :195，lib/poll-guard.mjs）：guard-poll.json 存 cursors/pending/lastPoll
   const guardPollFile = join(paths.dir, 'guard-poll.json')
-  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')), stateFile: guardPollFile })
+  const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')), stateFile: guardPollFile, isIgnored: (item) => shouldIgnore(paths.dir, item) })
   // 守护定时器（矩阵 :228，吸收自 dsh-bili-pond :2668-2704）：60s 跳 + pollMs 节流；BILI_GUARD_POLL_MIN>0 才启用
   const guardPollMs = parseGuardPollMs(process.env.BILI_GUARD_POLL_MIN)
   // 定时那一跳走投稿轮询守卫（水位 + pending）：每次只报水位之后的新评论；安静时段只攒 pending 不吐候选
@@ -4046,6 +4047,10 @@ async function coverFor(req, res, bv, u) {
       const count = Number(sp.get('count')) || 20
       return feedPeek.get({ peek, opened, page, count })
     }),
+    'GET /ignored': route('GET', '/ignored', async () => ({ ok: true, total: listIgnored(paths.dir).length, items: listIgnored(paths.dir) })),
+    'POST /ignored/add': route('POST', '/ignored/add', async (body) => ({ ok: addIgnored(paths.dir, { bvid: body?.bvid, uid: body?.uid, uname: body?.uname, rounds: body?.rounds, reason: body?.reason }) })),
+    'POST /ignored/delete': route('POST', '/ignored/delete', async (body) => ({ ok: removeIgnored(paths.dir, body?.bvid, body?.uid) })),
+    'POST /ignored/clear': route('POST', '/ignored/clear', async () => ({ ok: clearIgnored(paths.dir) })),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
