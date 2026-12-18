@@ -133,6 +133,7 @@ import { planTiles as tilePlanOf } from './lib/tile-limit.mjs' // §5.2 P2：分
 import { makeCacheAudit } from './lib/cache-audit.mjs' // §5.2 ⑩：缓存三笔账（视频/帧/ASR）
 import { isLegacyFrameName } from './lib/frame-cache.mjs'
 import { learnedFile, pickLearned, learnedBlock, harvestComments } from './lib/learned.mjs' // 学说话（矩阵 :350）
+import { findUndoTarget, markUnliked, lastLiked } from './lib/likes-undo.mjs' // 矩阵 :218 点赞账本：撤销上一次赞
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -4078,6 +4079,22 @@ async function coverFor(req, res, bv, u) {
     })),
     'POST /later/done': route('POST', '/later/done', async (body) => laterStore.done(body?.bvid)),
     'POST /later/remove': route('POST', '/later/remove', async (body) => laterStore.remove(body?.bvid)),
+    /* 撤销上一次点赞（矩阵 :218 点赞账本）：默认撤最近一条 like；带 bvid 可指定（账本里须有 like 记录）。
+       真发请求走 call + 写闸（unlike 模式下 vendor 先 has_liked 再 v.like(False)），成功后回退账本。 */
+    'POST /likes/undo': route('POST', '/likes/undo', async (body) => {
+      const st = readJson(paths.state, {}) || {}
+      const t = findUndoTarget(st, body?.bvid)
+      if (!t) return { ok: false, why: '没有可撤销的点赞：账本里查不到点赞记录（只有通过本工具点过的赞才记了账）' }
+      const r = await call('bili_triple', { bvid: t.bvid, mode: 'unlike', reason: String(body?.reason || '撤销上一次点赞') }, { write: true })
+      if (r && r.ok !== false) {
+        try {
+          const st2 = readJson(paths.state, {}) || {}
+          markUnliked(st2, t.bvid)
+          atomicWriteJson(paths.state, st2)
+        } catch { /* 账本回退失败不影响已经发出的取消赞 */ }
+      }
+      return { ...(r || {}), bvid: t.bvid }
+    }),
     'GET /runlog': route('GET', '/runlog', async (body, q) => {
       let n = 30
       try { n = Number(new URL(q.url, 'http://x').searchParams.get('n')) || 30 } catch {}

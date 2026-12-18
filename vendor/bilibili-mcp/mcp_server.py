@@ -1659,7 +1659,7 @@ async def bili_triple(bvid: str, mode: str = "like", coin_num: int = 1) -> str:
 
     Args:
         bvid: 视频BV号（也接受纯数字 aid）
-        mode: like=只点赞 / coin=只投币 / fav=只收藏 / like_fav=点赞+收藏 / triple=一键三连
+        mode: like=只点赞 / coin=只投币 / fav=只收藏 / like_fav=点赞+收藏 / triple=一键三连 / unlike=取消赞（撤销之前的点赞）
         coin_num: 投币枚数（1 或 2，默认 1；只有 coin / triple 用到）
 
     Returns:
@@ -1686,6 +1686,13 @@ async def bili_triple(bvid: str, mode: str = "like", coin_num: int = 1) -> str:
             return
         await v.like(1)
         做了.append("点赞")
+
+    async def 取消赞():
+        if not await v.has_liked():
+            跳过.append("取消赞（现在没赞过）")
+            return
+        await v.like(False)
+        做了.append("取消赞")
 
     async def 投币():
         if coin_num <= 0:
@@ -1731,6 +1738,8 @@ async def bili_triple(bvid: str, mode: str = "like", coin_num: int = 1) -> str:
                     跳过.append(步.__name__ + "失败：" + str(e)[:60])
         elif mode == "like":
             await 点赞()
+        elif mode == "unlike":
+            await 取消赞()
         elif mode == "coin":
             await 投币()
         elif mode == "fav":
