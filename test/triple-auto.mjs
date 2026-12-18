@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { pickTripleTargets, looksLikeReport, parseReportBvs } from '../lib/triple-auto.mjs'
+import { pickTripleTargets, looksLikeReport, parseReportBvs, parseLikeIntents } from '../lib/triple-auto.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const BV = (c) => 'BV1' + String(c).padEnd(9, 'a').slice(0, 9)
@@ -66,19 +66,56 @@ test('parseReportBvs 去重保序', () => {
   assert.deepEqual(parseReportBvs('BV1aaaaaaaaa x BV1bbbbbbbbb y BV1aaaaaaaaa'), ['BV1aaaaaaaaa', 'BV1bbbbbbbbb'])
 })
 
+
 test('产品接线：index.js 真的 import 并调用', () => {
   const src = readFileSync(join(ROOT, 'index.js'), 'utf8').replace(/\r\n/g, '\n')
-  assert.match(src, /import \{ looksLikeReport, pickTripleTargets \} from '\.\/lib\/triple-auto\.mjs'/)
-  // afterScan 里调用
+  assert.match(src, /import \{ looksLikeReport, pickTripleTargets, parseLikeIntents \} from '\.\/lib\/triple-auto\.mjs'/)
   const iAfter = src.indexOf('async function afterScan')
   const iPick = src.indexOf('pickTripleTargets(text, bvs, 5)', iAfter)
   const iTriple = src.indexOf('await runTriple(', iPick)
   assert.ok(iPick > iAfter && iTriple > iPick, 'afterScan 应 pick 并 await runTriple')
-  // bili_triple 工具与自动三连共用同一个 runTriple 本体
   assert.match(src, /async function runTriple\(args\)/)
   assert.match(src, /async execute\(args\) \{\n      return runTriple\(args\)\n    \},/)
-  // 钩子：父会话收件箱收到报告消息时触发 afterScan
   assert.match(src, /ctx\.on\('agent\/inbox\/inserted'/)
   const iHook = src.indexOf("ctx.on('agent/inbox/inserted'")
   assert.ok(src.indexOf('void afterScan(text, {})', iHook) > iHook, '钩子里应调用 afterScan')
+})
+
+test('parseLikeIntents：解析 ✅ 赞/投币/收藏/三连 · BV · 理由', () => {
+  const t = [
+    '✅ 赞 · BV1aaaaaaaaa · 真好看',
+    '- ✅ 点赞 BV1bbbbbbbbb 标题不错',
+    '✅ 投币: BV1aaaaaaaaa · 支持',
+    '✅ 收藏 — BV1ccccccccc',
+    '✅ 三连 · BV1ddddddddd · 全要',
+  ].join('\n')
+  assert.deepEqual(parseLikeIntents(t), [
+    { action: 'like', bvid: 'BV1aaaaaaaaa', reason: '真好看' },
+    { action: 'like', bvid: 'BV1bbbbbbbbb', reason: '标题不错' },
+    { action: 'coin', bvid: 'BV1aaaaaaaaa', reason: '支持' },
+    { action: 'fav', bvid: 'BV1ccccccccc', reason: '' },
+    { action: 'triple', bvid: 'BV1ddddddddd', reason: '全要' },
+  ])
+})
+
+test('parseLikeIntents：非 ✅ 行 / 坏 BV / 重复行 不认', () => {
+  const t = [
+    '❌ 不赞 · BV1aaaaaaaaa',
+    '还没看 · BV1bbbbbbbbb · 晚点补',
+    '✅ 赞 · BV1short · 坏号',
+    '✅ 赞 · BV1aaaaaaaaa · 第一次',
+    '✅ 赞 · BV1aaaaaaaaa · 重复',
+  ].join('\n')
+  assert.deepEqual(parseLikeIntents(t), [{ action: 'like', bvid: 'BV1aaaaaaaaa', reason: '第一次' }])
+  assert.deepEqual(parseLikeIntents(null), [])
+})
+
+test('产品接线：意图行走 runTriple 同一套闸 + 钩子放行纯意图消息', () => {
+  const src = readFileSync(join(ROOT, 'index.js'), 'utf8').replace(/\r\n/g, '\n')
+  assert.match(src, /const intents = parseLikeIntents\(text\)/)
+  assert.match(src, /runTriple\(\{ bvid: it\.bvid, mode: it\.action, reason: it\.reason \|\| '报告行 · 宿主代点' \}\)/)
+  assert.match(src, /if \(!looksLikeReport\(text\) && parseLikeIntents\(text\)\.length === 0\) return/)
+  assert.match(src, /st\.intentTriple = \{ at: Date\.now\(\), results: ires \}/)
+  const iAfter = src.indexOf('async function afterScan')
+  assert.ok(src.indexOf('const intents = parseLikeIntents(text)', iAfter) > iAfter, 'afterScan 里应解析意图行')
 })

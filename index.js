@@ -39,7 +39,7 @@ import { createHash } from 'node:crypto'
 import { withIdempotency, hashArgs } from './lib/idempotency.mjs'
 import { asId, pickId } from './lib/id.mjs' // 长 rpid 一律字符串：20 位过 Number 静默丢精度
 import { createUserLookup } from './lib/user-lookup.mjs'
-import { looksLikeReport, pickTripleTargets } from './lib/triple-auto.mjs'
+import { looksLikeReport, pickTripleTargets, parseLikeIntents } from './lib/triple-auto.mjs'
 import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
@@ -3565,6 +3565,27 @@ function applyInner(ctx, config) {
         } catch { /* 记账失败不影响已经点出去的三连 */ }
       }
     } catch { /* 自动三连失败不影响返回 */ }
+
+    // 报告行 → 宿主代点（矩阵 :217）：模型在报告里只写 `✅ 赞 · BV · 理由`，宿主解析 → runTriple 同一套闸。
+    try {
+      const intents = parseLikeIntents(text)
+      if (intents.length) {
+        const ires = []
+        for (const it of intents) {
+          try {
+            const r = await runTriple({ bvid: it.bvid, mode: it.action, reason: it.reason || '报告行 · 宿主代点' })
+            ires.push({ action: it.action, bvid: it.bvid, ok: r?.ok !== false, skipped: r?.skipped === true, why: r?.why })
+          } catch (e) {
+            ires.push({ action: it.action, bvid: it.bvid, ok: false, why: e?.message ?? String(e) })
+          }
+        }
+        try {
+          const st = readJson(paths.state, {}) || {}
+          st.intentTriple = { at: Date.now(), results: ires }
+          atomicWriteJson(paths.state, st)
+        } catch { /* 记账失败不影响已经点出去的动作 */ }
+      }
+    } catch { /* 意图行失败不影响返回 */ }
     return bvs
   }
 
@@ -4304,7 +4325,7 @@ async function coverFor(req, res, bv, u) {
         try {
           const blocks = Array.isArray(message?.content) ? message.content : []
           const text = blocks.filter((b) => b && b.type === 'text').map((b) => b.text ?? '').join(String.fromCharCode(10))
-          if (!looksLikeReport(text)) return
+          if (!looksLikeReport(text) && parseLikeIntents(text).length === 0) return
           void afterScan(text, {}).catch(() => {})
         } catch { /* 钩子里的异常不能影响投递 */ }
       })
