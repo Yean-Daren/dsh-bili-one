@@ -2484,6 +2484,7 @@ function applyInner(ctx, config) {
     trimArrays,
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）
     readCred, // index.js:186 内部函数，作用域可达
+    feed: { stateFile: join(paths.dir, 'refresh.json'), cacheFile: join(paths.dir, 'feed-cache.json') }, // 三档刷新+片单缓存
   })
 
   registerMailbox({
