@@ -52,7 +52,8 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, readdirSync } from 'node:fs'
 import { makeAsrCache } from './lib/asr-cache.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
-import { makeHourQuota } from './lib/quota-hour.mjs' // §5.2 P2：小时滑动窗口（日配额太粗）
+import { makeHourQuota } from './lib/quota-hour.mjs'
+import { makeCommentDebt, commentOn } from './lib/comment-debt.mjs' // 矩阵 §5.2：评论欠账闸（本轮该评论没发 → 15 分钟内私信被拦） // §5.2 P2：小时滑动窗口（日配额太粗）
 import { makeQuietHours } from './lib/quiet-hours.mjs'
 import { makeStyleWheel } from './lib/comment-style.mjs' // 矩阵 :123：评论口吻轮盘（七种口吻轮转） // §5.2：静默时段（跨零点）写闸（BILI_QUIET_HOURS）
 import { join, dirname, basename, resolve as resolvePath } from 'node:path'
@@ -488,6 +489,7 @@ function applyInner(ctx, config) {
   const quietHours = makeQuietHours({})
   // 评论口吻轮盘（矩阵 :123）：游标落盘，读评论时给模型一个起头口吻，避免每条一个调门
   const styleWheel = makeStyleWheel({ file: join(CRED_BASE, 'comment-style.json') })
+  const commentDebt = makeCommentDebt({}) // 评论欠账闸（内存态：进程内一轮=一次 scan）
   /** 看画面的统一闸：小时先、天次之。小时紧了说「缓一缓」比「明天再来」像人话，也不白耗当天额度。 */
   function gateLook(bvid, exec, kind) {
     const h = hourQuota.check(kind)
@@ -2666,6 +2668,7 @@ function applyInner(ctx, config) {
         const _pRoot = asId(args.root)
         if (_pRoot && _pRoot !== '0') p.root = _pRoot
       }
+      commentDebt.settle() // 评论调过就清账（成败都算，照 dsh-bili-subagent:1426）
       let r
       try { r = await call('bili_reply', p, { write: true }) }
       catch (e) { r = { ok: false, why: String(e?.message || e) } } // 施工单 B-2：call 抛错也落形状，personaPick 不丢
@@ -3165,6 +3168,17 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       refreshCfg()
+      // 评论欠账闸（故意不看 force：模型会习惯性带 force:true 绕过）。先发评论再发私信。
+      {
+        const _debt = commentDebt.block()
+        if (_debt) {
+          return {
+            ok: false, blocked: true, code: 'COMMENT_DEBT',
+            why: `这一轮还没发评论（还欠约 ${Math.max(1, Math.ceil(_debt.remainMs / 60000))} 分钟）：先发评论再发私信`,
+            hint: _debt.hint,
+          }
+        }
+      }
       const uid = Number(args.uid) || Number(cfg.dmUid) || 0
       if (!uid && !args.force) {
         return { ok: false, blocked: true, why: '没配私信 UID（设置页「私信发给谁」空着），也不传 uid' }
@@ -3369,6 +3383,7 @@ function applyInner(ctx, config) {
       if (!parent) return { ok: false, error: '没拿到发起刷 B 站的会话（要在对话里用）' }
       const bvid = String(args.bvid ?? '').trim()
       const prompt = bvid ? buildWatchPrompt(bvid) : buildScanPrompt(String(args.direction ?? ''), cfg.perScan)
+      if (commentOn(cfg)) commentDebt.owe() // 这轮欠一条评论（照 dsh-bili-subagent:1138）
       return runSubagent(parent, prompt, { direction: args.direction, bvid, signal: exec?.signal })
     },
   })
