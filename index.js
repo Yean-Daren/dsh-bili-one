@@ -105,6 +105,8 @@ import { asrView, saveAsr, clearAsr, testAsr } from './lib/asr-config.mjs' // �
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
+import { makeFeedPeek } from './lib/feed-peek.mjs'
+import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
 import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog } from './lib/reply-guard.mjs'
@@ -2487,6 +2489,15 @@ function applyInner(ctx, config) {
     feed: { stateFile: join(paths.dir, 'refresh.json'), cacheFile: join(paths.dir, 'feed-cache.json') }, // 三档刷新+片单缓存
   })
 
+  // 片单缓存 SWR peek（矩阵 :274，lib/feed-peek.mjs）：GET /feed?peek=1 立刻回缓存 + 后台重建
+  const feedPeek = makeFeedPeek({
+    readCache: () => readFeedCache(join(paths.dir, 'feed-cache.json')),
+    loadState: () => loadRefreshState(join(paths.dir, 'refresh.json')),
+    explain: explainRefresh,
+    rebuild: (a) => opSpec().execute({ op: 'bili_recommend', page: a.page, count: a.count, refresh: true }, {}),
+    onError: (e) => log(`feed peek 重建失败: ${e?.message ?? e}`),
+  })
+
   registerMailbox({
     tool, mcpReady, call,
     simpleCall,
@@ -3984,6 +3995,15 @@ async function coverFor(req, res, bv, u) {
     })),
     /* 本轮进度 runlog（吸收自 dsh-bili-pond index.js:3298-3311）：读 runs.jsonl / run.log 尾部推断阶段 */
     /* 待看清单 later.json（矩阵 §5.2「待看 `later.json`」）：看 / 加 / 标看完 / 删 */
+    /* 片单 SWR（矩阵 :274）：GET /feed?peek=1 立刻回缓存 + 后台重建；不带 peek 阻塞取新 */
+    'GET /feed': route('GET', '/feed', async (body, q) => {
+      let sp
+      try { sp = new URL(q.url, 'http://x').searchParams } catch { sp = new URLSearchParams() }
+      const peek = sp.get('peek') === '1' || sp.get('peek') === 'true'
+      const page = Number(sp.get('page')) || 1
+      const count = Number(sp.get('count')) || 20
+      return feedPeek.get({ peek, page, count })
+    }),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
