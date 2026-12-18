@@ -99,6 +99,7 @@ import { personaBlock } from './lib/persona-inject.mjs' // 矩阵 §4.3：人设
 import { inboxHint, renderWithHint } from './lib/inbox-hint.mjs'
 import { writeStateMd } from './lib/statefile.mjs'
 import { openDir } from './lib/open-dir.mjs'
+import { installFfmpeg, ffmpegInstallState } from './lib/ffmpeg-fetch.mjs' // 矩阵 :196：自带 ffmpeg 下载+解包+sha512 校验
 import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补设备指纹
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
@@ -108,7 +109,7 @@ import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog } fr
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
-import { watch as watchVideo, findYtDlp, findStoryboard, run } from './lib/watch.mjs'
+import { watch as watchVideo, findYtDlp, findStoryboard, findFfmpegDir, run } from './lib/watch.mjs'
 import { spriteFrames } from './lib/sprite.mjs' // §5.2 P2：官方 videoshot 取帧（不下载整段）
 import { deletePaths, invalidDeleteModeOf, normalizeDeleteMode } from './lib/vendor/watch/recycle.mjs' // P23 大肥鱼裁决#1：回收落点唯一；P23b：守卫先行
 import { requireReason, reasonNote } from './lib/guard.mjs'
@@ -3986,6 +3987,9 @@ async function coverFor(req, res, bv, u) {
       try { mkdirSync(dir, { recursive: true }) } catch {}
       return openDir(dir)
     }),
+    /* 自带 ffmpeg 安装（矩阵 :196）：GET 轮询进度，POST 开始下载到 $DSH_HOME/tools/ffmpeg/bin */
+    'GET /ffmpeg/install': route('GET', '/ffmpeg/install', () => ({ ok: true, ...ffmpegInstallState(), present: Boolean(findFfmpegDir()) })),
+    'POST /ffmpeg/install': route('POST', '/ffmpeg/install', () => { const st = installFfmpeg(); return { ok: true, ...st, present: Boolean(findFfmpegDir()) } }),
     'POST /op': route('POST', '/op', async (body) => {
       const name = String(body?.op || '').trim()
       if (!name) return { ok: false, why: '\u7f3a op' }
