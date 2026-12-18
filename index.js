@@ -86,6 +86,7 @@ import { makeRelation } from './lib/relation.mjs' // UA 单点（lib/wbi.mjs:29�
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
 import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs'
 import { makeLinkCache } from './lib/link-cache.mjs' // 直链缓存 TTL 30 分钟 + CDN 优选（矩阵 :327） // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
+import { planMixSlots, normSearchVideo, mergeMixSlots } from './lib/search-mix.mjs' // J2：orderSlotsFor/termsOf 接线（排序槽混血+按小时轮换检索词）
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs'
@@ -854,17 +855,37 @@ function applyInner(ctx, config) {
       num: { type: 'number', description: '返回几条（默认 10，最大 50）' },
       order: { type: 'string', description: 'totalrank=综合 / click=播放 / pubdate=最新 / dm=弹幕' },
       type: { type: 'string', description: 'video=搜视频（默认）/ user=搜UP主。搜 UP 主要 mid，拿到才能接 bili_user_videos' },
+      mix: { type: 'boolean', description: 'true=排序槽混血（J2）：同一关键词按 totalrank + pubdate 各搜一槽（末槽走最新，给新视频留入口），结果交错合并去重；默认 false' },
+      related: { type: 'array', items: { type: 'string' }, description: '与 mix 搭配：按小时轮换的检索词表（第 3 个词每小时换一个）；不填则只搜关键词本身' },
     },
     async execute(args) {
       refreshCfg()
       const num = Math.min(50, Math.max(1, Number(args.num) || 10))
       const kw = String(args.keyword ?? '')
       const isUser = String(args.type ?? 'video').toLowerCase() === 'user'
+      let raw = null
+      // J2 排序槽混血：multi-slot search（orderSlotsFor 末槽 pubdate + termsOf 按小时轮换词）
+      if (args.mix === true && !isUser && kw.trim()) {
+        const plan = planMixSlots(kw, { related: args.related, hour: new Date().getHours() })
+        const slots = []
+        for (const p of plan) {
+          let videos = []
+          try {
+            const one = await searchVideos(p.term, { cred: readCred(), num, order: p.order, type: 'video', mcp: null, api })
+            if (one.ok && (one.via === 'direct' || one.via === 'signed')) {
+              const items = Array.isArray(one.data && one.data.result) ? one.data.result : []
+              videos = items.map(normSearchVideo)
+            }
+          } catch (e) { videos = [] }
+          slots.push({ term: p.term, order: p.order, videos })
+        }
+        const merged = mergeMixSlots(slots, num)
+        raw = { ok: true, via: 'mixed', videos: merged.videos, count: merged.videos.length, mix: merged.stats }
+      }
       // 直连优先（lib/bili.mjs 分层设计兑现）：searchVideos 不传 mcp 即走原生 fetch，
       // 失败再回退 MCP 桥 —— 没装 venv 也能搜视频（施工单 A）
-      const dr = await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), type: isUser ? 'user' : 'video', mcp: null, api })
-      let raw = null
-      if (dr.ok && (dr.via === 'direct' || dr.via === 'signed')) { // signed 路返回同形状 data.result（2026-12-10 签名迁移）
+      const dr = raw ? null : await searchVideos(kw, { cred: readCred(), num, order: String(args.order || 'totalrank'), type: isUser ? 'user' : 'video', mcp: null, api })
+      if (!raw && dr && dr.ok && (dr.via === 'direct' || dr.via === 'signed')) { // signed 路返回同形状 data.result（2026-12-10 签名迁移）
         // 归一化：search/type 返回 data.result[]，转成 MCP 的 {videos:[...]} 形状
         //（下游 minViews/minAgeDays 门槛过滤与子代理提示词都吃这个形状）
         const items = Array.isArray(dr.data && dr.data.result) ? dr.data.result : []
@@ -2028,8 +2049,8 @@ function applyInner(ctx, config) {
     name: 'bili_uservideos',
     description: '看某个人投过什么稿。不传 uid 就是自己。想追一个 UP 主最近在做什么时用。',
     parameters: {
-      uid: { type: 'number', description: 'UP 主的 uid；不填 = 自己' },
-      mid: { type: 'number', description: 'uid 的别名（老习惯这么叫也行，两个都传以 uid 为准）' },
+      uid: { type: 'string', description: 'UP 主的 uid；不填 = 自己' },
+      mid: { type: 'string', description: 'uid 的别名（老习惯这么叫也行，两个都传以 uid 为准）' },
       page: { type: 'number', description: '第几页（默认 1）' },
       size: { type: 'number', description: '每页几条（默认 30）' },
       order: { type: 'string', description: 'pubdate=最新 / click=播放 / stow=收藏' },
@@ -2110,8 +2131,8 @@ function applyInner(ctx, config) {
     name: 'bili_dynamics',
     description: '看某个人发的动态流（视频投稿 / 图文 / 纯文字 / 转发 合一页）。不传 uid 就是自己。翻页把上一页返回的 offset 原样传回。',
     parameters: {
-      uid: { type: 'number', description: 'UP 主的 uid；不填 = 自己' },
-      mid: { type: 'number', description: 'uid 的别名（老习惯），两个都传以 uid 为准' },
+      uid: { type: 'string', description: 'UP 主的 uid；不填 = 自己' },
+      mid: { type: 'string', description: 'uid 的别名（老习惯），两个都传以 uid 为准' },
       offset: { type: 'string', description: '翻页游标：首屏不填，把上一页返回的 offset 原样传回' },
     },
     async execute(args) {
@@ -2129,8 +2150,8 @@ function applyInner(ctx, config) {
     description: '看专栏文章。传 id（cv 号）读单篇全文+统计；不传 id 传 mid（或 uid）列该 UP 发过的文章（pn/ps 翻页）。',
     parameters: {
       id: { type: 'string', description: '专栏 cv 号（数字或 cv123 都认）' },
-      mid: { type: 'number', description: 'UP 主 mid（列该 UP 的文章）' },
-      uid: { type: 'number', description: 'mid 的别名' },
+      mid: { type: 'string', description: 'UP 主 mid（列该 UP 的文章）' },
+      uid: { type: 'string', description: 'mid 的别名' },
       pn: { type: 'number', description: '列表第几页（默认 1）' },
       ps: { type: 'number', description: '列表每页几条（默认 10，最多 50）' },
     },
@@ -2156,8 +2177,8 @@ function applyInner(ctx, config) {
     name: 'bili_followings',
     description: '看关注/粉丝列表（只读）。kind=following 看关注（默认），kind=fans 看粉丝；mid 不填 = 自己。带 wbi 签名与 cookie。',
     parameters: {
-      mid: { type: 'number', description: '谁的列表；不填 = 自己' },
-      uid: { type: 'number', description: 'mid 的别名' },
+      mid: { type: 'string', description: '谁的列表；不填 = 自己' },
+      uid: { type: 'string', description: 'mid 的别名' },
       kind: { type: 'string', description: 'following（关注，默认）或 fans（粉丝）' },
       pn: { type: 'number', description: '第几页（默认 1）' },
       ps: { type: 'number', description: '每页几条（默认 20，最多 50）' },
@@ -2243,7 +2264,7 @@ function applyInner(ctx, config) {
     name: 'bili_favlists',
     description: '看收藏夹有哪些（自己的或别人的）。拿到 media_id 才能用 favcontent 翻里面的东西。',
     parameters: {
-      uid: { type: 'number', description: '谁的收藏夹；不填 = 自己' },
+      uid: { type: 'string', description: '谁的收藏夹；不填 = 自己' },
     },
     async execute(args) {
       const cred = readCred()
@@ -3090,7 +3111,7 @@ function applyInner(ctx, config) {
     parameters: {
       reason: { type: 'string', description: '为什么（护栏 op 必填）：这次为什么值得。缺它直接拒，成功后会记一条 bili_note' },
       text: { type: 'string', description: '私信正文（干净人话，500 字内）' },
-      uid: { type: 'number', description: '发给谁（不填用设置里的 dmUid）' },
+      uid: { type: 'string', description: '发给谁（不填用设置里的 dmUid）' },
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过投递方式的闸' },
     },
     async execute(args) {

@@ -69,7 +69,7 @@ const A = [
   ['danmaku', { bvid: BV, num: 5 }],
   ['crawl', { keyword: 'DeepSeek', maxVideos: 1, commentsPer: 2 }, 150_000],
   ['zones', {}],
-  ['uservideos', { uid: 1082891594 }],
+  ['uservideos', { uid: '1082891594' }],
   ['favlists', {}],
   ['source', { bvid: BV }],
   ['history', {}],
