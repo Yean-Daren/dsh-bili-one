@@ -66,13 +66,14 @@ import { createLiveShot } from './lib/live-shot.mjs'
 import { uploadCheck, buildUploadArgs, uploadVideo } from './lib/up.mjs'
 import { tidyEmotes } from './lib/emote.mjs'
 import { emoteNames, cachedEmoteNames } from './lib/emote-panel.mjs' // X1（2026-12-11）：真表情白名单来源
-import { record as recordCredibility, verdictOf, get as getCredibility } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
+import { record as recordCredibility, verdictOf, get as getCredibility, readStore as readCredStore } from './lib/credibility-store.mjs' // X3（2026-12-11）：三档判定落盘
 import { saveDraft, getDraft, listDrafts, decideDraft } from './lib/reply-draft.mjs'
 import { buildAxes, renderAxes } from './lib/opinion-axes.mjs' // 矩阵 §5.2 P2（whale）：待审回复队列
 import { DEFAULTS, makeConfig, saveConfig, loadConfig, normalize } from './lib/config.mjs'
 import { createPaths, ensureDirs } from './lib/paths.mjs'
 import { migrateLegacyCache } from './lib/cache-migrate.mjs'
 import { dayKey, inValley, valleyWindows, atomicWriteJson, atomicWriteText, readJson, loadSeen, markSeen, saveSeen, renderSeenPrompt } from './lib/state.mjs'
+import { buildWatchedRows, watchedPage, watchedQuery } from './lib/watched.mjs' // 看过的视频：state×tier 正交分页
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
 import { transcribe as asrTranscribe, transcribeByBcut, asrReady, asrReadyDeep } from './lib/asr.mjs'
@@ -3963,6 +3964,19 @@ async function coverFor(req, res, bv, u) {
         })),
         cursor: r.cursor ?? null,
       }
+    }),
+
+    // 「看过的视频」本地三本账分页（state × tier 两轴正交；吸收自 bili-scroll /watched）
+    'GET /watched': route('GET', '/watched', async (body, q) => {
+      const i = String(q?.url ?? '').indexOf('?')
+      const query = watchedQuery(i >= 0 ? String(q.url).slice(i + 1) : '')
+      let seen = null
+      let cred = null
+      let state = {}
+      try { seen = loadSeen(paths.seenJson) } catch {}
+      try { cred = readCredStore(join(paths.dir, 'credibility.json')) } catch {}
+      try { state = readJson(paths.state, {}) || {} } catch {}
+      return watchedPage(buildWatchedRows({ seen, cred, state }), query)
     }),
 
     'GET /config': route('GET', '/config', () => {
