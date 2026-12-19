@@ -1142,16 +1142,22 @@ window.__ModuleLoader__.load({
         try { sessionStorage.setItem(WT_KEY, JSON.stringify(Object.assign(readState(), patch))); } catch {}
       };
 
+      /* mediaGen 令牌（吸收自 dsh-bilibili-radio client.js:622/654）：每次 load 递增 gen，
+         响应回来时 gen 对不上就早退——连点「下一页」/翻页中途点刷新，旧响应晚到不会把新页盖掉。 */
+      const loadGen = useRef(0);
       const load = (page) => {
+        const gen = ++loadGen.current;
         const st = readState();
         const q = page && page.max ? "&max=" + encodeURIComponent(page.max) + "&viewAt=" + encodeURIComponent(page.viewAt || "") : "";
         api("GET", "/history?ps=" + PS + q)
           .then((d) => {
+            if (gen !== loadGen.current) return;
             if (!d) return;
+            setErr("");
             setRows((d.list) || []);
             setCursor(d.cursor || null);
           })
-          .catch((e) => setErr(String(e && e.message ? e.message : e)));
+          .catch((e) => { if (gen !== loadGen.current) return; setErr(String(e && e.message ? e.message : e)); });
       };
       useEffect(() => {
         let alive = true;
