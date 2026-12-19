@@ -121,6 +121,7 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
+import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查（同人同视频聊满 N 轮审一次）
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
@@ -2186,6 +2187,15 @@ function applyInner(ctx, config) {
         whitelist: args.whitelist ? String(args.whitelist) : String(cfg.guardWhitelist || ''),
         watermark: args.newOnly === true,
       })
+      // 深聊审查（矩阵 :351）：每个候选过一遍；到头了就把最后一句挂上（farewell），之后 shouldIgnore 会跳过这个人
+      if (r?.ok && Array.isArray(r.picked)) {
+        for (const it of r.picked) {
+          try {
+            const dt = await deepTalk.check({ bvid: it.bvid, uid: it.mid, uname: it.nickname, title: it.title, theirLines: [it.content], myLines: [] })
+            if (dt.stop || dt.skip || dt.rounds > 0 || dt.reviewed) it.deepTalk = dt
+          } catch { /* 审查挂了不吃候选 */ }
+        }
+      }
       return { ...r, ...(r.ok ? { promptPart: guardPromptPart(r.picked) } : {}) }
     },
   })
@@ -2620,6 +2630,15 @@ function applyInner(ctx, config) {
   })
   // 投稿轮询守卫水位状态（矩阵 :195，lib/poll-guard.mjs）：guard-poll.json 存 cursors/pending/lastPoll
   const guardPollFile = join(paths.dir, 'guard-poll.json')
+  // 深聊审查（矩阵 :351，吸收自 dsh-bili-interactor checkBeforeReply/reviewConversation/makeFarewell）：
+  // 同一个人同一个视频下聊满 deepTalkLimit 轮就审一次；判到头 → 给最后一句 + 记进 ignored.json（本地，不是 B 站拉黑）
+  const deepTalk = makeDeepTalk({
+    dir: paths.dir,
+    ledger: () => readGuardLog(join(paths.dir, 'guard-log.jsonl'), 500),
+    ask: (q) => reasons.ask(q),
+    limit: () => Number(cfg.deepTalkLimit ?? 10),
+  })
+
   const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')), stateFile: guardPollFile, isIgnored: (item) => shouldIgnore(paths.dir, item) })
   // 守护定时器（矩阵 :228，吸收自 dsh-bili-pond :2668-2704）：60s 跳 + pollMs 节流；BILI_GUARD_POLL_MIN>0 才启用
   const guardPollMs = parseGuardPollMs(process.env.BILI_GUARD_POLL_MIN)
@@ -2641,6 +2660,7 @@ function applyInner(ctx, config) {
       text: { type: 'string', description: '评论正文（短、干净、纯文本）' },
       rpid: { type: 'string', description: '要回复的评论 id（0/不填 = 发新评论）。超过 15 位必须传字符串' },
       root: { type: 'string', description: '楼中楼才填：楼层根评论 id。超过 15 位必须传字符串' },
+      toUid: { type: 'string', description: '可选：被回复者 uid（bili_guard 候选里的 mid）。记进守护账本，深聊轮数按 (bvid,toUid) 统计' },
       force: { type: 'boolean', description: '本人当场让你发的，传 true 越过"自动评论关着"的闸' },
       personaCandidateId: { type: 'string', description: '可选：挑一条互动人格候选来发（id 来自 bili_candidates 的候选列表）；不传就不走人格' },
       personaSentence: { type: 'string', description: '可选：配合 personaCandidateId，这条候选要说的那句话（不传则用 reason）' },
@@ -2780,7 +2800,7 @@ function applyInner(ctx, config) {
       }
       // 守护账本：只记「真回过」（ok===true）的 rpid，guardAnswered 只数这一种
       if (r?.ok === true && !isNew) {
-        try { appendGuardLog(join(paths.dir, 'guard-log.jsonl'), { type: 'reply', ok: true, rpid: asId(args.rpid), bvid: String(args.bvid ?? '') }) } catch { /* 账本失败不吃结果 */ }
+        try { appendGuardLog(join(paths.dir, 'guard-log.jsonl'), { type: 'reply', ok: true, rpid: asId(args.rpid), bvid: String(args.bvid ?? ''), toUid: String(args.toUid ?? '') }) } catch { /* 账本失败不吃结果 */ }
       }
       // 待审回复队列（whale）：从草稿发出去并成功了，草稿定案为 sent（不删，留着当初审的那份）
       if (r?.ok && args.draftId) {
