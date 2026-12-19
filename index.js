@@ -44,6 +44,7 @@ import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
+import { makeSeekMark } from './lib/seek-mark.mjs'
 import { makeAvatarStore, clampBadge } from './lib/avatar.mjs' // 矩阵 :231 桌宠头像（预设/上传/角标）
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
@@ -312,6 +313,8 @@ function applyInner(ctx, config) {
   const runLog = makeRunLog({ runFile: join(paths.dir, 'run.log'), runsFile: join(paths.dir, 'logs', 'runs.jsonl') })
   // 待看清单 later.json（矩阵 §5.2「待看 later.json」）：/later 路由读写，按 bvid 去重
   const laterStore = makeLater({ file: join(paths.dir, 'later.json') })
+  // 双层历史断点续播（矩阵 :324）：本地秒表 seek-marks.json，/history 带出 resumeAt
+  const seekMark = makeSeekMark({ file: join(paths.dir, 'seek-marks.json') })
   // 桌宠头像（矩阵 :231）：5 个内置预设 + 自定义上传 + 待看角标
   const avatarStore = makeAvatarStore({ assetsDir: join(HERE, 'assets'), dir: paths.dir })
   // 消费回执 consumption.json（矩阵 :360）：只能本机人工确认生成
@@ -4238,6 +4241,7 @@ async function coverFor(req, res, bv, u) {
           badge: it.badge,
           progress: it.progress,
           progress_text: it.progress_text,
+          resumeAt: seekMark.recall(it.bvid),
         })),
         cursor: r.cursor ?? null,
       }
@@ -4530,6 +4534,15 @@ async function coverFor(req, res, bv, u) {
     })),
     'POST /later/done': route('POST', '/later/done', async (body) => laterStore.done(body?.bvid)),
     'POST /later/remove': route('POST', '/later/remove', async (body) => laterStore.remove(body?.bvid)),
+    // 断点续播（矩阵 :324）：本地秒表读取 / 写入
+    'GET /seek-marks': route('GET', '/seek-marks', async () => ({ ok: true, marks: seekMark.export() })),
+    'POST /seek-mark': route('POST', '/seek-mark', async (body) => {
+      const key = String(body?.key ?? body?.bvid ?? '')
+      if (!key) return { ok: false, why: '缺 key 或 bvid' }
+      const r = seekMark.remember(key, Number(body?.sec))
+      if (!r.ok) return { ok: false, why: 'sec 必须是非负秒数（看到哪了）' }
+      return { ok: true, key, sec: r.sec, persisted: r.persisted }
+    }),
     /* 撤销上一次点赞（矩阵 :218 点赞账本）：默认撤最近一条 like；带 bvid 可指定（账本里须有 like 记录）。
        真发请求走 call + 写闸（unlike 模式下 vendor 先 has_liked 再 v.like(False)），成功后回退账本。 */
     'POST /likes/undo': route('POST', '/likes/undo', async (body) => {
