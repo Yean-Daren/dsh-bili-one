@@ -118,6 +118,7 @@ import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补�
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { makeFeedPeek } from './lib/feed-peek.mjs'
+import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
@@ -2564,6 +2565,51 @@ function applyInner(ctx, config) {
     onError: (e) => log(`feed peek 重建失败: ${e?.message ?? e}`),
   })
 
+  // 推荐理由（矩阵 :268/:269，吸收自 dsh-bili-jar lib/reasons.mjs）：
+  // 直连 DeepSeek API 优先（apiKey 在设置里），失败或无 key 回落宿主 llm（prepareCall + currentSelection）
+  const reasons = makeReasons({
+    file: join(paths.dir, 'reasons.json'),
+    cfgGet: () => cfg,
+    readFeed: () => readFeedCache(join(paths.dir, 'feed-cache.json')),
+    hostCall: async ({ system, user, maxTokens }) => {
+      const llm = svc('llm')
+      if (!llm || typeof llm.prepareCall !== 'function') throw new Error('宿主没有 llm 服务')
+      let provider = ''
+      let model = ''
+      let reasoningEffort = 'off'
+      try {
+        const sel = svc('agentDefaultModel')?.currentSelection?.()
+        if (sel && sel.provider && sel.model) {
+          provider = sel.provider
+          model = sel.model
+          reasoningEffort = sel.reasoningEffort || 'off'
+        }
+      } catch { /* 没有服务就回落报错 */ }
+      if (!provider || !model) throw new Error('没有可用的默认模型（agentDefaultModel 为空）')
+      const ac = new AbortController()
+      const timer = setTimeout(() => ac.abort(), 60000)
+      try {
+        const prepared = await llm.prepareCall({ provider, model, maxTokens, reasoningEffort }, ac.signal)
+        const req = {
+          ...prepared.config,
+          messages: [
+            { role: 'system', content: [{ type: 'text', text: String(system || '') }] },
+            { role: 'user', content: [{ type: 'text', text: String(user || '') }] },
+          ],
+          signal: ac.signal,
+        }
+        const texts = []
+        const stream = prepared.stream ? prepared.stream(req) : llm.stream(req)
+        for await (const chunk of stream) {
+          if (chunk && chunk.type === 'text-delta' && chunk.text) texts.push(chunk.text)
+        }
+        return texts.join('')
+      } finally {
+        clearTimeout(timer)
+      }
+    },
+  })
+
   registerMailbox({
     tool, mcpReady, call,
     simpleCall,
@@ -4224,6 +4270,20 @@ async function coverFor(req, res, bv, u) {
       const page = Number(sp.get('page')) || 1
       const count = Number(sp.get('count')) || 20
       return feedPeek.get({ peek, opened, page, count })
+    }),
+    /* 推荐理由（矩阵 :268 / :269）：?bvid= 展开长理由；不带 bvid 批量补一句话理由；force=1 重写 */
+    'GET /explain': route('GET', '/explain', async (body, q) => {
+      let sp
+      try { sp = new URL(q.url, 'http://x').searchParams } catch { sp = new URLSearchParams() }
+      if (cfg.explainOn === false) return { ok: false, why: '设置里关掉了「点开时展开更长的理由」（explainOn）；要展开就开回来' }
+      const bvid = sp.get('bvid') || ''
+      const force = sp.get('force') === '1' || sp.get('force') === 'true'
+      if (bvid) {
+        const r = await reasons.explainItem({ bvid, force })
+        if (!r.ok) return { ok: false, why: r.error || '没写出来', bvid: r.bvid }
+        return { ok: true, bvid: r.bvid, long: r.long, cached: !!r.cached, via: 'reasons' }
+      }
+      return reasons.batch({ force })
     }),
     'GET /ignored': route('GET', '/ignored', async () => ({ ok: true, total: listIgnored(paths.dir).length, items: listIgnored(paths.dir) })),
     'POST /ignored/add': route('POST', '/ignored/add', async (body) => ({ ok: addIgnored(paths.dir, { bvid: body?.bvid, uid: body?.uid, uname: body?.uname, rounds: body?.rounds, reason: body?.reason }) })),
