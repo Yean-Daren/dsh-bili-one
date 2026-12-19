@@ -94,6 +94,7 @@ import { planMixSlots, normSearchVideo, mergeMixSlots } from './lib/search-mix.m
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs'
+import { gate as consentGate, KIND_OF_ACTION } from './lib/write-consent.mjs' // 矩阵 :359：人类授权写入双层门控（配置布尔 + 授权文件）
 import { refreshCookie } from './lib/cookie-refresh.mjs' // cookie 续期（bili_cookie_refresh） // P0：写工具门卫（fail-closed，名单内强制走写闸门）
 import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from './lib/deadline.mjs' // 矩阵:413（2026-12-11）：命令级时限 + 三类卡法判定
 import { createHumanity } from './lib/humanity.mjs'
@@ -2895,6 +2896,11 @@ function applyInner(ctx, config) {
         if (!cfg.enableFavoriteWrites) {
           return { ok: false, blocked: true, why: 'enableFavoriteWrites 是关的（设置页 → 互动闸 → 允许收藏写回）。要收藏请主人在设置页打开，force 不能替你打开。' }
         }
+        // 第二层：人类授权文件（矩阵 :359）。writePolicyPath 留空 = 跳过；填了就 fail-closed。
+        const cgFav = consentGate(cfg, 'favorites')
+        if (!cgFav.ok) {
+          return { ok: false, blocked: true, code: cgFav.why, why: `收藏没拿到人类授权文件放行（${cgFav.why}）：写回开关只是第一层，第二层授权书要主人在 ${cfg.writePolicyPath || 'writePolicyPath'} 里签。` }
+        }
       }
       const ready = await mcpReady()
       if (!ready.ok) return { ok: false, why: ready.why }
@@ -3076,6 +3082,17 @@ function applyInner(ctx, config) {
       // 用 force 把开关和非账一起绕过，等于把授权交回给模型 —— 尤其是 coin，那是真花钱。
       const locked = todo.filter((m) => SW[m] && !cfg[SW[m]])
       const runnable = todo.filter((m) => !locked.includes(m))
+      // 第二层：人类授权文件（矩阵 :359）。writePolicyPath 留空 = 跳过这一层（老行为不变）；
+      // 填了就 fail-closed：读不到/坏/过期/没点到这个动作，一律拒——force 只越记账，越不过授权。
+      for (const m of runnable) {
+        const cg = consentGate(cfg, KIND_OF_ACTION[m])
+        if (!cg.ok) {
+          return {
+            ok: false, blocked: true, bvid, mode, code: cg.why,
+            why: `${m} 没拿到人类授权文件放行（${cg.why}）：写回开关只是第一层，第二层授权书要主人在 ${cfg.writePolicyPath || 'writePolicyPath'} 里签。force 不能替你签。`,
+          }
+        }
+      }
       if (!runnable.length) {
         return {
           ok: false,
