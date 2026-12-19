@@ -47,6 +47,7 @@ import { makeLater } from './lib/later.mjs'
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
 import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :281 记账：官方峰谷单价 + 北京时间节假日日历（只做估算）
+import { makeAxisTreeStore, AXIS_BASE } from './lib/axis-tree.mjs' // 矩阵 :249/:250/:272 兴趣轴树 + 用户增量增量（axis-tree.json）+ /tree 手动编辑
 import { makeProbeStore } from './lib/probe-loop.mjs' // 矩阵 :330 探针四态闭环（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
@@ -302,6 +303,7 @@ function applyInner(ctx, config) {
   const consumptionStore = makeConsumptionStore({ file: join(paths.dir, 'consumption.json') })
   // 用量账本 usage-log.jsonl（矩阵 :239）：每轮 usage 记一行，只出 tokens 不出钱
   const usageLedger = makeUsageLedger({ file: join(paths.dir, 'usage-log.jsonl') })
+  const axisTreeStore = makeAxisTreeStore({ file: join(paths.dir, 'axis-tree.json') }) // 用户轴树增量（只存新增/覆盖）
   // 探针账本（矩阵 :330）：probe.json 存 open/confirmed/rejected/deferred/chat 五态
   const probeStore = makeProbeStore({ file: join(paths.dir, 'probe.json') })
   // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
@@ -2540,6 +2542,7 @@ function applyInner(ctx, config) {
     seenOf: (bvids) => C().seenOf(bvids), // K2：推荐流判重（池里给过的别再原样塞回来）
     cfgGet: () => cfg,
     trimArrays,
+    axisNode: (w) => axisTreeStore.nodeFor(w), // 矩阵 :249 兴趣轴树：interests 词 → 内置节点+用户子簇（groups/subs/none 生效）
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）
     readCred, // index.js:186 内部函数，作用域可达
     probeOverlay: () => probeStore.overlay(), // 矩阵 :330 探针画像 overlay（confirm 加权 / reject 降权）
@@ -4258,6 +4261,14 @@ async function coverFor(req, res, bv, u) {
     'GET /probe': route('GET', '/probe', async () => ({ ok: true, items: probeStore.list(), next: probeStore.next(), overlay: probeStore.overlay() })),
     'POST /probe/ask': route('POST', '/probe/ask', async (body) => probeStore.ask({ topic: body?.topic, question: body?.question, source: body?.source })),
     'POST /probe/answer': route('POST', '/probe/answer', async (body) => probeStore.answer(String(body?.id || ''), body?.verdict, { note: body?.note })),
+    // 兴趣轴树（矩阵 :249/:250/:272）：GET /tree 看合并后的节点；POST /tree 手动编辑（addSub/delSub/addSearch/delSearch/reset）
+    'GET /tree': route('GET', '/tree', async () => {
+      const l = axisTreeStore.list(cfg.axes || [])
+      const nodes = {}
+      for (const ax of l.axes) nodes[ax] = { builtin: Object.hasOwn(AXIS_BASE, ax), ...axisTreeStore.nodeFor(ax) }
+      return { ok: true, presets: l.presets, axes: l.axes, nodes }
+    }),
+    'POST /tree': route('POST', '/tree', async (body) => axisTreeStore.edit(body?.axis, body?.action, body)),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
