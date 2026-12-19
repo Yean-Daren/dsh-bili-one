@@ -94,7 +94,8 @@ import { planMixSlots, normSearchVideo, mergeMixSlots } from './lib/search-mix.m
 import { McpClient } from './lib/mcp.mjs'
 import { createLiveMcp, LIVE_TOOLS } from './lib/live-mcp.mjs' // R-19：直播 MCP 客户端（vendor/bili-live/live_mcp.py，16 工具），家目录与 mcp_server.py 共用
 import { WRITE_TOOLS, normWrite, assertProtocol, channelOf, auditChannels } from './lib/write-guard.mjs'
-import { gate as consentGate, KIND_OF_ACTION } from './lib/write-consent.mjs' // 矩阵 :359：人类授权写入双层门控（配置布尔 + 授权文件）
+import { gate as consentGate, KIND_OF_ACTION } from './lib/write-consent.mjs'
+import { UNCERTAIN_RE, WRITE_RESULT_UNKNOWN, grantLive as uncertainGrantLive } from './lib/uncertain-lock.mjs' // 矩阵 :359：人类授权写入双层门控（配置布尔 + 授权文件）
 import { refreshCookie } from './lib/cookie-refresh.mjs' // cookie 续期（bili_cookie_refresh） // P0：写工具门卫（fail-closed，名单内强制走写闸门）
 import { withDeadline, makeWatchdog, DEFAULT_READ_MS, DEFAULT_WRITE_MS } from './lib/deadline.mjs' // 矩阵:413（2026-12-11）：命令级时限 + 三类卡法判定
 import { createHumanity } from './lib/humanity.mjs'
@@ -3052,15 +3053,13 @@ function applyInner(ctx, config) {
       const suspect = todo.filter((m) => unkMap[`${bvid}:${m}`])
       if (suspect.length) {
         const grant = readJson(grantPath, null)
-        const grantMax = Number(grant?.max || 0)
         const grantUsed = Number(grant?.used || 0)
-        const grantLive = !!grant && grant.allowUncertainRetry === true
-          && (!grant.expiresAt || (Date.parse(grant.expiresAt) || 0) > Date.now())
-          && grantUsed < grantMax
+        const grantLive = uncertainGrantLive(grant, Date.now())
         if (!grantLive) {
           return {
             ok: false,
             blocked: true,
+            code: WRITE_RESULT_UNKNOWN,
             bvid,
             mode,
             suspect,
@@ -3110,8 +3109,7 @@ function applyInner(ctx, config) {
       // 结果不确定 ≠ 失败：请求可能已经打到 B 站、硬币真的花掉了。
       // humanism 原设计遇到不确定就 pause + 禁重试（WRITE_RESULT_UNKNOWN）；这里同样不自动重试，
       // 只把这条记进 uncertainWrites，等人工去 B 站看一眼再决定。
-      const UNCERTAIN =
-        /timeout|timed out|ECONNRESET|ECONNREFUSED|EPIPE|EAI_AGAIN|ETIMEDOUT|socket hang up|fetch failed|超时|网络/i
+      const UNCERTAIN = UNCERTAIN_RE
       const results = []
       for (const m of runnable) {
         // 不在这里清 uncertainWrites：force 只是越过「点过就不再点」的记账，
@@ -3153,6 +3151,7 @@ function applyInner(ctx, config) {
       if (unk.length) {
         return {
           ok: okd.length > 0,
+          code: WRITE_RESULT_UNKNOWN,
           bvid,
           mode,
           did: okd.map((x) => ({ mode: x.mode, ...(x.r ?? {}) })),
