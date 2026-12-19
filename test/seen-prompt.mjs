@@ -54,7 +54,7 @@ test('saveSeen/loadSeen 落盘后读回一致（json + md）', () => {
 
 test('接线：buildScanPrompt 用 renderSeenPrompt(loadSeen(paths.seenJson))', () => {
   assert.match(SRC, /renderSeenPrompt\(loadSeen\(paths\.seenJson\)\)/)
-  assert.match(SRC, /return SCAN_PROMPT\(direction, n, cfg\.reportLevel\) \+ seenLine/)
+  assert.match(SRC, /return pickTemplate\('scan', SCAN_PROMPT\(direction, n, cfg\.reportLevel\), cfg\.promptOverrides, \{ direction: direction \|\| '[^']*', n \}\) \+ seenLine/)
 })
 
 test('接线：bili_watch 成功（普通 + spriteOnly）都调 markWatched', () => {

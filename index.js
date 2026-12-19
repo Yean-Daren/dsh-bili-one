@@ -128,11 +128,12 @@ import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.m
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
 import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog, readGuardLog } from './lib/reply-guard.mjs'
+import { pickTemplate } from './lib/prompt-template.mjs' // 矩阵 :122 六个提示词模板可全量覆盖（cfg.promptOverrides）
 import { scanReplyBack, loadBackState, saveBackState, repliedFromLedger } from './lib/reply-back.mjs'
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
 import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度（矩阵 :211）
 import { makeRunLock } from './lib/run-lock.mjs' // 运行锁 run-lock.json + 看门狗（矩阵 :95）
-import { makeDutyRunner, resolveDsh, DUTY_LOCK_FILE } from './lib/duty-run.mjs' // 矩阵 :93 独立 dsh 子进程跑一轮值班
+import { makeDutyRunner, resolveDsh, DUTY_LOCK_FILE, dutyPrompt } from './lib/duty-run.mjs' // 矩阵 :93 独立 dsh 子进程跑一轮值班
 import { ensureDutyProfile, effectiveProfile, writeOverlay, addPluginToProfile, installPluginArgs, DUTY_PROFILE_NAME } from './lib/duty-profile.mjs' // 矩阵 :94/:235 值班 profile 装配 / overlay / 装线路插件
 import { runSpawn } from './lib/exec.mjs'
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
@@ -2211,7 +2212,7 @@ function applyInner(ctx, config) {
           } catch { /* 审查挂了不吃候选 */ }
         }
       }
-      return { ...r, ...(r.ok ? { promptPart: guardPromptPart(r.picked) } : {}) }
+      return { ...r, ...(r.ok ? { promptPart: pickTemplate('guard', guardPromptPart(r.picked), cfg.promptOverrides) } : {}) }
     },
   })
 
@@ -2652,6 +2653,7 @@ function applyInner(ctx, config) {
     ledger: () => readGuardLog(join(paths.dir, 'guard-log.jsonl'), 500),
     ask: (q) => reasons.ask(q),
     limit: () => Number(cfg.deepTalkLimit ?? 10),
+    overrides: () => cfg.promptOverrides,
   })
 
   const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')), stateFile: guardPollFile, isIgnored: (item) => shouldIgnore(paths.dir, item) })
@@ -3608,7 +3610,7 @@ function applyInner(ctx, config) {
   function buildWatchPrompt(bvid) {
     let learned = ''
     try { learned = learnedBlock(pickLearned(learnedJsonl)) } catch (e) { log?.(`学说话读取失败：${e?.message || e}`) }
-    return WATCH_PROMPT(bvid) + (learned ? '\n\n' + learned : '')
+    return pickTemplate('watch', WATCH_PROMPT(bvid), cfg.promptOverrides, { bvid }) + (learned ? '\n\n' + learned : '')
   }
   function buildScanPrompt(direction, n) {
     // K2：判重表注入提示词（loadSeen → 一行 BV 清单）
@@ -3616,7 +3618,7 @@ function applyInner(ctx, config) {
     try { seenLine = renderSeenPrompt(loadSeen(paths.seenJson)) } catch (e) { log?.(`seen 判重表读取失败：${e?.message || e}`) }
     let learned = ''
     try { learned = learnedBlock(pickLearned(learnedJsonl)) } catch (e) { log?.(`学说话读取失败：${e?.message || e}`) }
-    return SCAN_PROMPT(direction, n, cfg.reportLevel) + seenLine + (learned ? '\n\n' + learned : '')
+    return pickTemplate('scan', SCAN_PROMPT(direction, n, cfg.reportLevel), cfg.promptOverrides, { direction: direction || '随便，你挑', n }) + seenLine + (learned ? '\n\n' + learned : '')
   }
 
   /** K2：看过的记一笔（seen.json + seen.md），下次扫描提示词会带上判重表。 */
@@ -3843,6 +3845,7 @@ function applyInner(ctx, config) {
     spawn: runSpawn,
     resolve: () => resolveDsh({ cliCandidates: dutyCliCandidates(), exists: existsSync }),
     prepare: dutyPrepare,
+    promptFor: (why) => pickTemplate('duty', dutyPrompt(why), cfg.promptOverrides, { why }),
     log,
   })
 
