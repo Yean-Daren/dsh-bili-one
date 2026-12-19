@@ -45,6 +45,7 @@ import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
+import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
@@ -297,6 +298,8 @@ function applyInner(ctx, config) {
   const laterStore = makeLater({ file: join(paths.dir, 'later.json') })
   // 消费回执 consumption.json（矩阵 :360）：只能本机人工确认生成
   const consumptionStore = makeConsumptionStore({ file: join(paths.dir, 'consumption.json') })
+  // 用量账本 usage-log.jsonl（矩阵 :239）：每轮 usage 记一行，只出 tokens 不出钱
+  const usageLedger = makeUsageLedger({ file: join(paths.dir, 'usage-log.jsonl') })
   // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
   // 状态放在数据目录（不是 logs/），因为它是限流依据，不是日志。
   const ratelimit = makeRatelimit({ dir: paths.dir })
@@ -3326,6 +3329,27 @@ function applyInner(ctx, config) {
   })
 
   tool({
+    name: 'bili_usage',
+    description: '用量账本（usage-log.jsonl）：看今天 / 最近几天的 token 用量（只出 tokens，不出钱）；'
+      + '传 in / cache / out（可带 steps）就记一笔（宿主把一轮的 usage 记进账本）。纯本地，不联网。',
+    parameters: {
+      in: { type: 'number', description: '输入 tokens（可选；传了 in/cache/out 任一就记一笔）' },
+      cache: { type: 'number', description: '缓存命中 tokens（可选）' },
+      out: { type: 'number', description: '输出 tokens（可选）' },
+      steps: { type: 'number', description: '步数（可选）' },
+      days: { type: 'number', description: '看最近几天，默认 7' },
+    },
+    async execute(args = {}) {
+      let record = null
+      if (args && (args.in != null || args.cache != null || args.out != null)) {
+        const r = usageLedger.record({ in: args.in, cache: args.cache, out: args.out, steps: args.steps })
+        record = r.ok ? r.row : { skipped: Boolean(r.skipped), reason: r.reason, error: r.error }
+      }
+      return { ok: true, today: usageLedger.today(), history: usageLedger.history(Number(args?.days) || 7), ...(record ? { record } : {}) }
+    },
+  })
+
+  tool({
     name: 'bili_login_start',
     description:
       '开始 B站 扫码登录：出二维码（画成 PNG 存在数据目录里，返回路径）和一个 key。\n'
@@ -4024,7 +4048,7 @@ async function coverFor(req, res, bv, u) {
       try { seen = loadSeen(paths.seenJson) } catch {}
       try { cred = readCredStore(join(paths.dir, 'credibility.json')) } catch {}
       try { state = readJson(paths.state, {}) || {} } catch {}
-      return computePond({ seen, cred, state, limit })
+      return { ...computePond({ seen, cred, state, limit }), usage: usageLedger.today() }
     }),
 
     'GET /config': route('GET', '/config', () => {
@@ -4188,6 +4212,16 @@ async function coverFor(req, res, bv, u) {
       return { ...r, duration }
     }),
     'POST /consumption/verify': route('POST', '/consumption/verify', async (body) => consumptionStore.verify(body?.id || body?.consumptionId)),
+    // 用量账本（矩阵 :239）：只出 tokens 不出钱；POST /usage/record 记一笔（ingest 入口）
+    'GET /usage': route('GET', '/usage', async (body, q) => {
+      const i = String(q?.url ?? '').indexOf('?')
+      const sp = new URLSearchParams(i >= 0 ? String(q.url).slice(i + 1) : '')
+      return { ok: true, today: usageLedger.today(), history: usageLedger.history(Number(sp.get('days') || 7)) }
+    }),
+    'POST /usage/record': route('POST', '/usage/record', async (body) => {
+      const r = usageLedger.record(body || {})
+      return { ok: r.ok, ...(r.row ? { row: r.row } : { skipped: Boolean(r.skipped), reason: r.reason, error: r.error }), today: usageLedger.today() }
+    }),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,

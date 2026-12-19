@@ -117,6 +117,7 @@ const SPEC = [
   { op: 'memory', args: { action: 'list' }, fields: ['items'], allowEmpty: true },
   { op: 'persona', args: { action: 'read', limit: 3 }, fields: ['text', 'entries', 'total'] },
   { op: 'journal', args: { action: 'list', limit: 3 }, fields: ['notes'], allowEmpty: true },
+  { op: 'usage', args: {}, fields: ['ok'], note: '本地用量账本只读（today/history），不联网' },
   { op: 'reply_draft', args: { action: 'list', limit: 3 }, fields: ['drafts'], allowEmpty: true },
 
   // ── 写操作（一律 SKIP） ──

@@ -163,7 +163,7 @@ test('接线：index.js 注册 bili_guard / OP_HTTP / groups / probe / smoke', (
   const probe = read('scripts/tool-probe.mjs')
   assert.ok(/\{\s*op:\s*'guard'/.test(probe), 'tool-probe SPEC 缺 guard')
   assert.ok(probe.includes('87 格'), 'tool-probe 头部计数没改 87')
-  assert.ok(/ops\.length !== 87/.test(read('test/smoke.mjs')), 'smoke 计数没改 87')
+  assert.ok(/ops\.length !== 88/.test(read('test/smoke.mjs')), 'smoke 计数没改 88')
 })
 
 test('guardPromptPart：空/非数组回空串；有候选时带 rpid 与回复规矩', () => {
