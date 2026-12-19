@@ -51,6 +51,7 @@ import { makeProofDelete } from './lib/proof-delete.mjs' // R-4④（2026-12-11 
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, readdirSync } from 'node:fs'
 import { makeAsrCache } from './lib/asr-cache.mjs'
+import { makeAsrQuota } from './lib/asr-quota.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
 import { makeHourQuota } from './lib/quota-hour.mjs'
 import { makeCommentDebt, commentOn } from './lib/comment-debt.mjs' // 矩阵 §5.2：评论欠账闸（本轮该评论没发 → 15 分钟内私信被拦） // §5.2 P2：小时滑动窗口（日配额太粗）
@@ -463,6 +464,8 @@ function applyInner(ctx, config) {
     fs: { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, statSync, readdirSync },
     dir: join(CRED_BASE, 'cache', 'asr'),
   })
+  // 本地 ASR 每日熔断账本（矩阵 :232，吸收自 dsh-bili-pond transcribePerDay）：asr-count.json 按天记，只留 7 天
+  const asrQuota = makeAsrQuota({ file: join(CRED_BASE, 'asr-count.json') })
   // §5.2 ⑩（eyes）：三处缓存都悄悄长大，没有面板只能靠 du 手摸（Windows 上慢到不能进工具调用）。
   // 这里只读统计，不删任何文件 —— 清理是另一件事，别混进来。
   const cacheAudit = makeCacheAudit({
@@ -1139,7 +1142,7 @@ function applyInner(ctx, config) {
       }
       const r = forceBcut
         ? await transcribeByBcut(bvid)
-        : await asrTranscribe(bvid, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB })
+        : await asrTranscribe(bvid, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB, quota: asrQuota, asrPerDay: cfg.asrPerDay })
       // 只有真转成功才落缓存；失败/跳过不落，避免把错误当有效结果缓存起来
       if (r && r.ok) {
         try { asrCache.write(bvid, r.text, { source: r.source, segments: r.segments, n: r.n }) } catch {}
@@ -1436,7 +1439,11 @@ function applyInner(ctx, config) {
     parameters: {},
     async execute() {
       // 深探测：在 asrReady() 基础上补「实际会走哪条设备」——device 只报 env 的 auto，看不出真会走 cuda 还是 cpu（有 N 卡但缺 cublas 会静默降 CPU，慢 3-5 倍）。
-      return asrReadyDeep()
+      // 附今日熔断账（矩阵 :232）：今天本地 whisper 已转写几次 / 上限 / 还剩几次。
+      const deep = await asrReadyDeep()
+      let asrQuotaNow = null
+      try { asrQuotaNow = asrQuota.stats(cfg.asrPerDay) } catch {}
+      return { ...deep, asrQuota: asrQuotaNow }
     },
   })
 
