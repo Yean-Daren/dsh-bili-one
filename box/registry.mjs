@@ -22,6 +22,7 @@ import { trimForModel } from '../lib/trim.mjs'
 import { resolve as resolveBvid } from '../lib/bvid.mjs'
 import { matchSingleVideoLink } from '../lib/auto-trigger.mjs'
 import { clampArgs } from '../lib/limits.mjs' // 矩阵:165（2026-12-11 glm 写、大肥鱼接线）：资源护栏
+import { withErrorModel } from '../lib/error-model.mjs' // 矩阵:304 机器可读错误模型
 
 /** 门面工具名。改这里就够了，全项目只有这一个名字。 */
 export const BOX_NAME = 'bili'
@@ -317,18 +318,18 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
       async execute(args, exec) {
         const op = resolveOp(args?.op)
         if (!op) {
-          return {
+          return withErrorModel({
             ok: false,
             why: 'op 是空的：告诉我要做什么',
             可选: [...OPS.keys()],
-          }
+          })
         }
         if (op === 'help') return manual(args)
 
         const spec = OPS.get(op)
         if (!spec) {
           const near = nearestOp(op)
-          return {
+          return withErrorModel({
             ok: false,
             why: `没有这个动作：${op}`,
             ...(near.length ? { '是不是要': near } : {}),
@@ -336,7 +337,7 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
             '提示': near.length
               ? '用 bili({op:"<上面某个>"})；要参数细节用 bili({op:"help", drawer:"<抽屉名>"})'
               : 'bili({op:"help"}) 拿全量说明书',
-          }
+          })
         }
 
         // 只把参数原样递进去，不做改写 —— 各格子的 execute 自己知道要什么
@@ -374,12 +375,12 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
           const r = at.hit && at.bv ? { ok: true, bvid: at.bv } : await resolveBvid(payload.bvid)
           if (r.ok) payload.bvid = r.bvid
           else if (r.note && /短链/.test(r.note)) {
-            return {
+            return withErrorModel({
               ok: false,
               op,
               why: `${r.note}（原样：${r.raw}）`,
               提示: '把浏览器地址栏里的 /video/BV… 整条贴过来，或者直接给 BV 号',
-            }
+            })
           }
         }
         // 资源护栏（矩阵:165）：N 参数在入口统一压回上限，别让一次调用拼出超预算的账单。
@@ -403,14 +404,14 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
             const g = declared.find((d) => d.length > 2 && (d.includes(k) || k.includes(d)))
             return g ? `${k}（是不是要 ${g}）` : k
           })
-          return {
+          return withErrorModel({
             ok: false,
             op,
             code: 'BAD_PARAM',
             why: `这个动作不收参数：${unknownKeys.join(', ')}`,
             收的是: declared,
             提示: `${hint.join('；')}；要参数细节用 bili({op:"help", drawer:"${groupOf(op)}"})`,
-          }
+          })
         }
 
         const gated = clampArgs(op, payload, cfgGet?.())
@@ -420,12 +421,12 @@ export function createBox({ log = () => {}, safe = (v) => v, mapError = null, tr
           const out = await spec.execute(payload, exec)
           // 压回过的要让调用方看见，否则他以为拿全了
           if (clamped.length && out && typeof out === 'object' && !Array.isArray(out)) out.clamped = clamped
-          return shrink(safe(out), op)
+          return withErrorModel(shrink(safe(out), op))
         } catch (e) {
           // mapError 让宿主侧保留自己的语义（比如限速拦截要带 blocked 标记）
           const mapped = typeof mapError === 'function' ? mapError(e, op) : null
           if (mapped) return mapped
-          return { ok: false, op, why: e?.message ?? String(e) }
+          return withErrorModel({ ok: false, op, why: e?.message ?? String(e) })
         }
       },
     }

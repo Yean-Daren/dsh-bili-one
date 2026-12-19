@@ -1,13 +1,13 @@
 {
   "receipts": [
     {
-      "id": "7d49f1b8-dd0c-499a-9b6b-12ce01a47da3",
-      "key": "consumption:7d49f1b8-dd0c-499a-9b6b-12ce01a47da3",
+      "id": "7c18fa5e-f2d3-4828-842d-f5023be871ab",
+      "key": "consumption:7c18fa5e-f2d3-4828-842d-f5023be871ab",
       "bvid": "BV1xx411c7mD",
       "cid": 0,
       "seconds": 10,
       "duration": 100,
-      "confirmedAt": "2026-12-19T14:17:56.804Z",
+      "confirmedAt": "2026-12-19T14:38:05.996Z",
       "confirmedBy": "local-human"
     }
   ]
