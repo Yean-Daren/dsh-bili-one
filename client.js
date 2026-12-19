@@ -373,6 +373,9 @@ window.__ModuleLoader__.load({
       "[data-bo-nav]{display:inline-flex;align-items:center;justify-content:center;border-radius:6px;padding:2px;}",
       "[data-bo-nav]:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
       "[data-bo-nav]:focus-visible{outline:2px solid var(--bo-accent);outline-offset:1px;}",
+      ".bo-pet{position:relative;display:inline-flex;width:56px;height:56px;flex:none}",
+      ".bo-pet img{width:100%;height:100%;object-fit:contain}",
+      ".bo-pet-badge{position:absolute;top:-4px;right:-6px;min-width:18px;height:18px;line-height:18px;padding:0 4px;border-radius:9px;background:#e54545;color:#fff;font-size:11px;text-align:center;box-sizing:border-box}",
 ].join("\n");
 
     const inject = ["slots", "layout"];
@@ -659,6 +662,7 @@ window.__ModuleLoader__.load({
       const [cookie, setCookie] = useState({ sessdata: "", bili_jct: "", buvid3: "", dedeuserid: "" });
       const [direction, setDirection] = useState("");
       const [tab, setTab] = useState("daily");
+      const [avatar, setAvatar] = useState(null); // 桌宠头像（矩阵 :231）：预设/上传/待看角标
       const [autoOn, setAutoOn] = useState(true);
       const [wsList, setWsList] = useState([]); // 工作区下拉（GET /workspaces，scroll client.js:369 懒加载姿势）
       useEffect(() => {
@@ -692,6 +696,10 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         load();
       }, [load]);
+      const loadAvatar = useCallback(async () => {
+        try { setAvatar(await api("GET", "/avatar/info")); } catch { /* 头像拿不到不影响设置页 */ }
+      }, []);
+      useEffect(() => { loadAvatar(); }, [loadAvatar]);
 
       const startPoll = useCallback(
         (key) => {
@@ -908,7 +916,13 @@ window.__ModuleLoader__.load({
       return h(
         "div",
         { className: "bo" },
-                h("h3", { className: "bo-title" }, "刷B站 · 一条鱼"),
+        h("div", { style: { display: "flex", alignItems: "center", gap: 10 } },
+          avatar ? h("span", { className: "bo-pet", title: avatar.presetLabel || "" },
+            h("img", { src: "/api/bili-one/avatar?v=" + encodeURIComponent((avatar.preset || "") + "-" + (avatar.uploadAt || 0)), alt: avatar.presetLabel || "桌宠" }),
+            avatar.badge > 0 ? h("span", { className: "bo-pet-badge" }, avatar.badge >= 99 ? "99+" : String(avatar.badge)) : null,
+          ) : null,
+          h("h3", { className: "bo-title" }, "刷B站 · 一条鱼"),
+        ),
         h(
           "p",
           { className: "bo-intro" },
@@ -926,6 +940,18 @@ window.__ModuleLoader__.load({
         tab === "daily" && h("div", { style: { marginTop: 6 } },
           h("div", { className: "bo-group" }, "谷时段（可增删 · 可单独关闭）"),
           h(WindowsEditor, { list: windows, onChange: (next) => setCfg((c) => Object.assign({}, c, { windows: next })) }),
+        ),
+        h("div", { className: "bo-group", style: { marginTop: 8 } }, "桌宠头像（预设 / 上传 / 待看角标）"),
+        h("div", { className: "bo-rows" },
+          h("div", { className: "bo-note" }, avatar ? `当前：${avatar.presetLabel || avatar.preset}${avatar.hasCustom ? "（自定义）" : ""}${avatar.badge > 0 ? ` · 待看角标 ${avatar.badge >= 99 ? "99+" : avatar.badge}` : ""}` : "读取中…"),
+          h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 } },
+            (avatar && avatar.presets ? avatar.presets : []).map((p) => h("button", { key: p.name, className: "bo-btn2 bo-btn", "aria-pressed": avatar && avatar.preset === p.name ? "true" : "false", style: avatar && avatar.preset === p.name ? { outline: "1px solid var(--bo-accent)" } : undefined, onClick: () => api("POST", "/avatar/preset", { name: p.name }).then((r) => { setAvatar(r); setMsg("头像换成：" + (r.presetLabel || p.name)); }).catch((er) => setErr(String(er.message || er))) }, p.label || p.name)),
+          ),
+          h("div", { style: { display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 6 } },
+            h("input", { type: "file", accept: "image/png,image/jpeg,image/webp", "aria-label": "上传自定义头像", onChange: (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; if (f.size > 3 * 1024 * 1024) { setErr("图太大了（上限 3 MB）"); return; } const fr = new FileReader(); fr.onload = () => { api("POST", "/avatar", { dataUrl: String(fr.result || "") }).then((r) => { setAvatar(r); setMsg("自定义头像已保存"); }).catch((er) => setErr(String(er.message || er))); }; fr.readAsDataURL(f); e.target.value = ""; } }),
+            h("button", { className: "bo-btn2 bo-btn", onClick: () => api("POST", "/avatar/reset").then((r) => { setAvatar(r); setMsg("头像已重置为默认"); }).catch((er) => setErr(String(er.message || er))) }, "重置头像"),
+          ),
+          h("div", { className: "bo-note", style: { marginTop: 4 } }, "5 个内置预设 + 可上传 png/jpeg/webp（≤3 MB，存到数据目录 avatar-custom.png）；角标是待看清单里没看的条数，99 封顶显示 99+。"),
         ),
         GROUPS.map((g) =>
           h(

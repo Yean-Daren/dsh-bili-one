@@ -44,6 +44,7 @@ import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
+import { makeAvatarStore, clampBadge } from './lib/avatar.mjs' // 矩阵 :231 桌宠头像（预设/上传/角标）
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
 import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :281 记账：官方峰谷单价 + 北京时间节假日日历（只做估算）
@@ -307,6 +308,8 @@ function applyInner(ctx, config) {
   const runLog = makeRunLog({ runFile: join(paths.dir, 'run.log'), runsFile: join(paths.dir, 'logs', 'runs.jsonl') })
   // 待看清单 later.json（矩阵 §5.2「待看 later.json」）：/later 路由读写，按 bvid 去重
   const laterStore = makeLater({ file: join(paths.dir, 'later.json') })
+  // 桌宠头像（矩阵 :231）：5 个内置预设 + 自定义上传 + 待看角标
+  const avatarStore = makeAvatarStore({ assetsDir: join(HERE, 'assets'), dir: paths.dir })
   // 消费回执 consumption.json（矩阵 :360）：只能本机人工确认生成
   const consumptionStore = makeConsumptionStore({ file: join(paths.dir, 'consumption.json') })
   // 用量账本 usage-log.jsonl（矩阵 :239）：每轮 usage 记一行，只出 tokens 不出钱
@@ -4119,6 +4122,37 @@ async function coverFor(req, res, bv, u) {
   let _opSpec = null
   const opSpec = () => (_opSpec ||= box.toolSpec())
 
+  /* 桌宠头像（矩阵 :231）：角标=待看清单未看条数（封顶 99）；取图回二进制；上传限 6MB 请求体 */
+  function avatarBadge() {
+    try { const r = laterStore.list(); return clampBadge(r && r.ok !== false ? r.pending : 0) } catch { return 0 }
+  }
+  function avatarImage(res) {
+    const f = avatarStore.currentFile()
+    if (!f) {
+      res.writeHead(404, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, error: '当前预设的图不在（assets/av-*.png 没装？）' }))
+      return
+    }
+    try {
+      const buf = readFileSync(f.path)
+      res.writeHead(200, { 'content-type': f.mime || 'image/png', 'cache-control': 'no-cache' })
+      res.end(buf)
+    } catch (e) {
+      res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ok: false, error: e?.message ?? String(e) }))
+    }
+  }
+  async function avatarUpload(req, res) {
+    if (!isTrusted(req)) return json(res, 403, { ok: false, error: '只允许本机访问' })
+    try {
+      const body = await readBody(req, 6 * 1024 * 1024)
+      const info = avatarStore.upload(body?.dataUrl)
+      json(res, 200, { ok: true, ...info, badge: avatarBadge() })
+    } catch (e) {
+      json(res, 400, { ok: false, error: e?.message ?? String(e) })
+    }
+  }
+
   const routes = {
     // 「刷过的视频」历史栏目数据源（吸收自 bili-scroll 的 /api/bili-duty/watched，v0.2.2 找回）
     'GET /history': route('GET', '/history', async (body, q) => {
@@ -4507,6 +4541,10 @@ async function coverFor(req, res, bv, u) {
       return openDir(dir)
     }),
     /* 自带 ffmpeg 安装（矩阵 :196）：GET 轮询进度，POST 开始下载到 $DSH_HOME/tools/ffmpeg/bin */
+    /* 桌宠头像（矩阵 :231）：info / 选预设 / 重置；取图与上传在 dispatch 特判（二进制 / 大请求体） */
+    'GET /avatar/info': route('GET', '/avatar/info', () => ({ ...avatarStore.info(), badge: avatarBadge() })),
+    'POST /avatar/preset': route('POST', '/avatar/preset', (body) => { avatarStore.setPreset(body?.name); return { ...avatarStore.info(), badge: avatarBadge() } }),
+    'POST /avatar/reset': route('POST', '/avatar/reset', () => { avatarStore.reset(); return { ...avatarStore.info(), badge: avatarBadge() } }),
     'GET /ffmpeg/install': route('GET', '/ffmpeg/install', () => ({ ok: true, ...ffmpegInstallState(), present: Boolean(findFfmpegDir()) })),
     'POST /ffmpeg/install': route('POST', '/ffmpeg/install', () => { const st = installFfmpeg(); return { ok: true, ...st, present: Boolean(findFfmpegDir()) } }),
     /* 云端 ASR 配置（矩阵 :197）：读配置（不含 key）/ 保存 / 清除 / 发 1 秒静音探活 */
@@ -4553,6 +4591,9 @@ async function coverFor(req, res, bv, u) {
         const sub = url.pathname.replace(/^\/api\/bili-one/, '') || '/'
         /* /cover special-case: raw image bytes (absorbed from bili-scroll index.js:3129-3136, no route() JSON wrap) */
         if (req.method === 'GET' && sub === '/cover') return coverFor(req, res, String(url.searchParams.get('bv') || ''), url.searchParams.get('u') || '')
+        /* 桌宠头像（矩阵 :231）：取图回二进制；上传走 6MB 请求体（默认 64KB 装不下 base64 图） */
+        if (req.method === 'GET' && sub === '/avatar') return avatarImage(res)
+        if (req.method === 'POST' && sub === '/avatar') return avatarUpload(req, res)
         const handler = PERSIST_ROUTES[`${req.method} ${sub}`]
         if (!handler) return json(res, 404, { ok: false, error: `没有这个路由：${req.method} ${sub}` })
         return handler(req, res)
