@@ -153,6 +153,7 @@ import { isLegacyFrameName } from './lib/frame-cache.mjs'
 import { learnedFile, pickLearned, learnedBlock, harvestComments } from './lib/learned.mjs' // 学说话（矩阵 :350）
 import { findUndoTarget, markUnliked, lastLiked } from './lib/likes-undo.mjs' // 矩阵 :218 点赞账本：撤销上一次赞
 import { validateLetter as validateEvidenceLetter, evidenceUrl as evidenceLetterUrl } from './lib/evidence-letter.mjs' // 矩阵 :358 证据信笺（8 字段 + evidence.at 落时长内）
+import { SCENES as MEMORY_SCENES, publicScene as memoryPublicScene, assertScene as memoryAssertScene, visible as memoryVisible, inScope as memoryInScope, topicKind as affectTopicKind, freshTopic as affectFreshTopic, quoteGrounded as affectQuoteGrounded, selectable as affectSelectable, parseCoverage as affectParseCoverage, dualModelInduce as affectDualInduce, emptyAccessState as memoryEmptyAccess, recordAccess as memoryRecordAccess } from './lib/affect-evidence.mjs' // 矩阵 :314–:318 心情证据链/覆盖/对抗归纳/访问记账/作用域
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -4513,6 +4514,13 @@ async function coverFor(req, res, bv, u) {
     'POST /asr/save': route('POST', '/asr/save', async (body) => { try { return { ok: true, ...saveAsr(body || {}) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } } }),
     'POST /asr/clear': route('POST', '/asr/clear', async () => ({ ok: true, ...clearAsr() })),
     'POST /asr/test': route('POST', '/asr/test', async () => ({ ...(await testAsr()) })),
+    /* 矩阵 :314–:318 心情证据链 / 覆盖校验 / 双模型归纳 / 访问记账 / 作用域场景 */
+    'GET /affect/scenes': route('GET', '/affect/scenes', () => ({ ok: true, scenes: MEMORY_SCENES, publicScenes: MEMORY_SCENES.filter(memoryPublicScene) })),
+    'POST /affect/coverage': route('POST', '/affect/coverage', async (body) => { try { return { ok: true, items: affectParseCoverage(body?.raw, body?.text, body?.topicIds) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } } }),
+    'POST /affect/selectable': route('POST', '/affect/selectable', async (body) => { const topic = body?.topic; const at = Number(body?.at ?? 0); const text = String(body?.text ?? ''); return { ok: true, kind: affectTopicKind(topic), fresh: affectFreshTopic(topic, at), grounded: affectQuoteGrounded(topic, text), selectable: affectSelectable(topic, at, text) } }),
+    'POST /affect/induce': route('POST', '/affect/induce', async (body) => { try { return { ok: true, ...(await affectDualInduce({ generate: async () => body?.candidates, review: async () => body?.decisions, source: body?.source })) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } } }),
+    'POST /affect/access': route('POST', '/affect/access', async (body) => { try { const state = body?.state && typeof body.state === 'object' ? body.state : memoryEmptyAccess(); const rec = memoryRecordAccess(state, body?.event || {}); return { ok: true, record: rec, state } } catch (e) { return { ok: false, error: String((e && e.message) || e) } } }),
+    'POST /memory/scope': route('POST', '/memory/scope', async (body) => { try { const scene = memoryAssertScene(String(body?.scene || '')); return { ok: true, scene, visible: memoryVisible(body?.item, scene), inScope: memoryInScope(body?.item, scene) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } } }),
     'POST /op': route('POST', '/op', async (body) => {
       const name = String(body?.op || '').trim()
       if (!name) return { ok: false, why: '\u7f3a op' }
