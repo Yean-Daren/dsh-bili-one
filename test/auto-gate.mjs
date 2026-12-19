@@ -127,3 +127,17 @@ test('接线：index.js 的 tick 走 judgeAutoGate（不再内联五个 if）', 
   assert.match(body, /if \(!gate\.go\) return/)
   assert.ok(!/if \(!cfg\.enabled\) return/.test(body), '旧的 enabled 短路应已被 gate 取代')
 })
+
+
+test('接线（:212 谷时窗口）：tick 把 valleyWindows 实算的 inValleyNow 传给 judgeAutoGate', () => {
+  const src = readFileSync(join(ROOT, 'index.js'), 'utf8')
+  assert.match(src, /import \{[^}]*inValley[^}]*valleyWindows[^}]*\} from '\.\/lib\/state\.mjs'/)
+  const i = src.indexOf('async function tick()')
+  const body = src.slice(i, i + 800)
+  assert.match(body, /inValleyNow:\s*inValley\(now,\s*valleyWindows\(cfg\)\)/, 'tick 传进去的必须是 valleyWindows(cfg) 实算的窗口判断')
+  const st = readFileSync(join(ROOT, 'lib', 'state.mjs'), 'utf8')
+  assert.match(st, /export const WINDOWS = \{/)
+  assert.match(st, /noon:\s*\{/)
+  assert.match(st, /night:\s*\{/)
+  assert.match(st, /export function valleyWindows\(cfg = \{\}\)/)
+})
