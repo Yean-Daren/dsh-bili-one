@@ -46,6 +46,7 @@ import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
+import { makeProbeStore } from './lib/probe-loop.mjs' // 矩阵 :330 探针四态闭环（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
@@ -300,6 +301,8 @@ function applyInner(ctx, config) {
   const consumptionStore = makeConsumptionStore({ file: join(paths.dir, 'consumption.json') })
   // 用量账本 usage-log.jsonl（矩阵 :239）：每轮 usage 记一行，只出 tokens 不出钱
   const usageLedger = makeUsageLedger({ file: join(paths.dir, 'usage-log.jsonl') })
+  // 探针账本（矩阵 :330）：probe.json 存 open/confirmed/rejected/deferred/chat 五态
+  const probeStore = makeProbeStore({ file: join(paths.dir, 'probe.json') })
   // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
   // 状态放在数据目录（不是 logs/），因为它是限流依据，不是日志。
   const ratelimit = makeRatelimit({ dir: paths.dir })
@@ -2538,6 +2541,7 @@ function applyInner(ctx, config) {
     trimArrays,
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）
     readCred, // index.js:186 内部函数，作用域可达
+    probeOverlay: () => probeStore.overlay(), // 矩阵 :330 探针画像 overlay（confirm 加权 / reject 降权）
     feed: { stateFile: join(paths.dir, 'refresh.json'), cacheFile: join(paths.dir, 'feed-cache.json') }, // 三档刷新+片单缓存
     // 矩阵 :331：dismiss=永久负反馈 + skip 窗口内无感，从普通推荐流剔除
     hiddenOf: (bvids) => {
@@ -3346,6 +3350,30 @@ function applyInner(ctx, config) {
         record = r.ok ? r.row : { skipped: Boolean(r.skipped), reason: r.reason, error: r.error }
       }
       return { ok: true, today: usageLedger.today(), history: usageLedger.history(Number(args?.days) || 7), ...(record ? { record } : {}) }
+    },
+  })
+
+  tool({
+    name: 'bili_probe',
+    description: '探针问答（矩阵 :330）：抛一条小问题问口味，人答 confirm / reject / defer / chat；'
+      + 'confirm 进画像正权重、reject 进负权重，bili_recommend 结果按 overlay 重排（命中主题 +2 / -3）；'
+      + 'defer 先搁着（next 在 open 翻完后再翻出来），chat 只留 note 不加权。纯本地 probe.json，不联网。',
+    parameters: {
+      action: { type: 'string', description: 'list（默认：全部探针+overlay）/ next（下一条待答，先 open 后 deferred）/ ask（新建一条）/ answer（作答）' },
+      id: { type: 'string', description: 'answer 时的探针 id' },
+      topic: { type: 'string', description: 'ask 时的主题（2 字以上，推荐重排按主题子串匹配）' },
+      question: { type: 'string', description: 'ask 时的问题（≤300 字）' },
+      source: { type: 'string', description: 'ask 时的来源（可选）' },
+      verdict: { type: 'string', description: 'answer 的判定：confirm / reject / defer / chat' },
+      note: { type: 'string', description: 'answer 的备注（可选，≤300 字）' },
+    },
+    async execute(args = {}) {
+      const action = String(args.action || 'list').toLowerCase()
+      if (action === 'list') return { ok: true, items: probeStore.list(), next: probeStore.next(), overlay: probeStore.overlay() }
+      if (action === 'next') return { ok: true, next: probeStore.next(), overlay: probeStore.overlay() }
+      if (action === 'ask') return probeStore.ask({ topic: args.topic, question: args.question, source: args.source })
+      if (action === 'answer') return probeStore.answer(String(args.id || ''), args.verdict, { note: args.note })
+      return { ok: false, why: 'action 只认 list / next / ask / answer' }
     },
   })
 
@@ -4222,6 +4250,10 @@ async function coverFor(req, res, bv, u) {
       const r = usageLedger.record(body || {})
       return { ok: r.ok, ...(r.row ? { row: r.row } : { skipped: Boolean(r.skipped), reason: r.reason, error: r.error }), today: usageLedger.today() }
     }),
+    // 探针闭环（矩阵 :330）：GET /probe 看账本+overlay；POST /probe/ask 新建；POST /probe/answer 作答
+    'GET /probe': route('GET', '/probe', async () => ({ ok: true, items: probeStore.list(), next: probeStore.next(), overlay: probeStore.overlay() })),
+    'POST /probe/ask': route('POST', '/probe/ask', async (body) => probeStore.ask({ topic: body?.topic, question: body?.question, source: body?.source })),
+    'POST /probe/answer': route('POST', '/probe/answer', async (body) => probeStore.answer(String(body?.id || ''), body?.verdict, { note: body?.note })),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,

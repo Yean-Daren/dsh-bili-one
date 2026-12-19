@@ -1,9 +1,9 @@
 /**
- * tool-probe.mjs —— 全量箱子探活（87 格，主人 2026-12-12「全量可用」）
+ * tool-probe.mjs —— 全量箱子探活（88 格 = 87 + bili_usage；走探活口径计 88 格，bili_probe 单独走 opts 探针）
  *
  * 与 op-smoke.mjs 的分工：
  *   op-smoke  覆盖 45 格真跑 + 8 格 SKIP = 53 格，深但不全（R-03 那批的验收面）。
- *   tool-probe 覆盖**全部 87 格**，每格都给最小合法参数，目的不是深挖业务正确性，
+ *   tool-probe 覆盖**全部 88 格**，每格都给最小合法参数，目的不是深挖业务正确性，
  *              而是回答一个问题：**这一格现在到底能不能用**——OK / EMPTY / ERR / TIMEOUT / SKIP / ENV。
  *
  * 三档纪律（写操作绝不真发）：
@@ -118,6 +118,7 @@ const SPEC = [
   { op: 'persona', args: { action: 'read', limit: 3 }, fields: ['text', 'entries', 'total'] },
   { op: 'journal', args: { action: 'list', limit: 3 }, fields: ['notes'], allowEmpty: true },
   { op: 'usage', args: {}, fields: ['ok'], note: '本地用量账本只读（today/history），不联网' },
+  { op: 'probe', args: { action: 'list' }, fields: ['ok'], note: '本地探针问答账本只读（list），不联网' },
   { op: 'reply_draft', args: { action: 'list', limit: 3 }, fields: ['drafts'], allowEmpty: true },
 
   // ── 写操作（一律 SKIP） ──

@@ -91,7 +91,7 @@ test('pickMore：n 夹在 1..10；池内重复 bvid 只算一次；非数组池�
 
 test('接线断言：discover.mjs 的 more 分支、写盘 morePool、剥掉 morePool、补 pct', () => {
   const src = read('lib/ops/discover.mjs')
-  assert.ok(src.includes("if (args.more === true) return moreFromPool(args)"), 'execute 先认 more')
+  assert.ok(src.includes("if (args.more === true) return applyProbeOverlay(moreFromPool(args))"), 'execute 先认 more（探针 overlay 包在外层）')
   assert.ok(/writeFeedCache\(feed\.cacheFile, \{ ts: now, result: \{ \.\.\.res, morePool: pool \} \}\)/.test(src), '把余粮池写进缓存')
   assert.ok(src.includes('pct: engagementPct(it.stat)'), '直连映射补互动率')
   assert.ok(src.includes("const { morePool: _mp, ...rest } = cached.result"), '命中缓存不把余粮池吐给模型')

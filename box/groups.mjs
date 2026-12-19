@@ -97,6 +97,7 @@ export const OP_INFO = {
   persona:       ['mind',  '人格札记',      'action=read|revise|delete|rebuild / date'],
   import:        ['mind',  '把视频收进候选池', 'bvid / why（进 candidates，不进收藏夹）'],
   candidates:    ['mind',  '候选池（被动沉淀+主动收）', 'action=list|consume|stats / limit / bvid'],
+  probe:         ['mind',  '探针问答（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排', 'action=list|next|ask|answer / id / topic / question / verdict / note'],
 
   // ── 跑 ────────────────────────────────────────────────────────────────
   scan:          ['run',   '立刻刷一轮',    '（无参数）'],
