@@ -121,6 +121,7 @@ import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
+import { loadEngine, saveEngine, processBatch, reportLines } from './lib/batch-reply.mjs' // 矩阵 :193 模型驱动批处理回复引擎
 import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查（同人同视频聊满 N 轮审一次）
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
@@ -4335,6 +4336,35 @@ async function coverFor(req, res, bv, u) {
         return { ok: true, bvid: r.bvid, long: r.long, cached: !!r.cached, via: 'reasons' }
       }
       return reasons.batch({ force })
+    }),
+    /* 模型驱动批处理回复引擎（矩阵 :193，吸收自 dsh-bili-eyes src/engine.js）：
+       一批评论 → 一次模型分类 → 规矩内回复/转告/跳过；默认 dryRun（只存草稿，不发） */
+    'GET /batch-reply': route('GET', '/batch-reply', async () => {
+      const st = loadEngine(join(paths.dir, 'batch-reply.json'))
+      return { ok: true, total: (st.decisions || []).length, decisions: (st.decisions || []).slice(-50) }
+    }),
+    'POST /batch-reply': route('POST', '/batch-reply', async (body) => {
+      const items = Array.isArray(body?.items) ? body.items : []
+      const st = loadEngine(join(paths.dir, 'batch-reply.json'))
+      const dryRun = body?.dryRun !== false
+      const r = await processBatch(items, {
+        cfg,
+        ask: (q) => reasons.ask(q),
+        st,
+        dryRun,
+        now: Date.now(),
+        onDraft: dryRun ? (x, text) => {
+          const sv = saveDraft(DRAFT_FILE(), { bvid: x.bvid, text, rpid: asId(x.rpid), root: asId(x.root), reason: '批处理回复（矩阵 :193）' })
+          return sv.ok ? sv.id : null
+        } : undefined,
+        send: dryRun ? undefined : async (x, text) => {
+          const res = await call('bili_reply', { bvid: x.bvid, text, rpid: asId(x.rpid), root: asId(x.root), reason: '批处理回复（矩阵 :193）' }, { write: true })
+          if (res?.ok === false) return { status: 'failed', why: res.why || res.message || '发送没有成功' }
+          return { status: 'sent', rpid: res?.rpid || res?.data?.rpid || '' }
+        },
+        onSave: (st2) => saveEngine(st2, join(paths.dir, 'batch-reply.json')),
+      })
+      return { ok: !r.error, error: r.error || undefined, dryRun, results: r.results, lines: reportLines(r.results, 'auto') }
     }),
     'GET /ignored': route('GET', '/ignored', async () => ({ ok: true, total: listIgnored(paths.dir).length, items: listIgnored(paths.dir) })),
     'POST /ignored/add': route('POST', '/ignored/add', async (body) => ({ ok: addIgnored(paths.dir, { bvid: body?.bvid, uid: body?.uid, uname: body?.uname, rounds: body?.rounds, reason: body?.reason }) })),
