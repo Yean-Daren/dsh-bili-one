@@ -85,7 +85,7 @@ import { buildWatchedRows, watchedPage, watchedQuery } from './lib/watched.mjs' 
 import { computePond } from './lib/pond.mjs' // 大肥鱼面板聚合（陪伴账本）
 import { markUntrusted } from './lib/taint.mjs'
 import { loginStart, loginPoll, saveCredential, renderQrPng, qrDataUrl } from './lib/login.mjs'
-import { transcribe as asrTranscribe, transcribeByBcut, asrReady, asrReadyDeep } from './lib/asr.mjs'
+import { transcribe as asrTranscribe, transcribeByBcut, transcribeLocal as asrTranscribeLocal, asrReady, asrReadyDeep } from './lib/asr.mjs'
 import { assessSubtitle } from './lib/credibility.mjs'
 import { aiSummary } from './lib/ai-summary.mjs' // P2（2026-12-11）：官方 AI 总结，比塞整篇字幕省得多
 import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
@@ -1147,8 +1147,13 @@ function applyInner(ctx, config) {
       bvid: { type: 'string', description: 'BV号' },
       lang: { type: 'string', description: '语言（默认 zh）' },
       source: { type: 'string', description: 'auto（默认，A→B→C 自动降级）| bcut（强制必剪 AI 字幕）' },
+      file: { type: 'string', description: '本机音视频文件路径（给了就转本机文件，不需要 bvid；走同一套 A 路远程/B 路本地 ASR，受同一时长/内存/每日熔断闸）' },
     },
     async execute(args) {
+      const file = String(args.file ?? '').trim()
+      if (file) {
+        return asrTranscribeLocal(file, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB, quota: asrQuota, asrPerDay: cfg.asrPerDay })
+      }
       const bvid = String(args.bvid ?? '')
       const forceBcut = String(args.source ?? '').trim().toLowerCase() === 'bcut'
       // R-4③：先查缓存。命中=已完整转写过（尾哨兵在才算），直接回，不再调 whisper。
