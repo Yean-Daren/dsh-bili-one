@@ -50,6 +50,7 @@ import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :28
 import { makeAxisTreeStore, AXIS_BASE } from './lib/axis-tree.mjs' // 矩阵 :249/:250/:272 兴趣轴树 + 用户增量增量（axis-tree.json）+ /tree 手动编辑
 import { makeProbeStore } from './lib/probe-loop.mjs' // 矩阵 :330 探针四态闭环（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排
 import { makeVerify } from './lib/verify.mjs'
+import { makeVisibility } from './lib/visibility.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
 import { makeProofDelete } from './lib/proof-delete.mjs' // R-4④（2026-12-11 glm）：可证删除三笔账
@@ -94,7 +95,7 @@ import { feedbackFile, feedbackState, recordFeedback, hiddenFromFeedback } from 
 import { createApi, createReader, UA } from './lib/wbi.mjs'
 import { makeRelation } from './lib/relation.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
-import { createBili, searchVideos, getJson, commentsDirect, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs'
+import { createBili, searchVideos, getJson, commentsDirect, commentState, subtitleDirect, audioDirect, slimDynamics, articleDirect, articleListDirect, slimArticle, slimArticleList } from './lib/bili.mjs'
 import { makeLinkCache } from './lib/link-cache.mjs' // 直链缓存 TTL 30 分钟 + CDN 优选（矩阵 :327） // 施工单A：searchVideos/getJson 直连层（分层设计兑现，2026-12-09）；audioDirect=G11 电台缺口（2026-12-10）
 import { planMixSlots, normSearchVideo, mergeMixSlots } from './lib/search-mix.mjs' // J2：orderSlotsFor/termsOf 接线（排序槽混血+按小时轮换检索词）
 import { McpClient } from './lib/mcp.mjs'
@@ -2763,6 +2764,17 @@ function applyInner(ctx, config) {
           // 审计账本打点：这条「说了发了」的写操作，已经回读核验过了（found 真假都记，假的靠 pending 之外的失败计数暴露）
           if (_v?.ok) { try { auditVerify(AUDIT_DIR, r._auditId, { found: true, note: `rpid ${_v.rpid ?? r?.data?.rpid ?? ''}`.trim() }) } catch { /* 打点失败不吃原结果 */ } }
           if (!_v.ok) return { ok: false, blocked: true, why: `write-verify-failed：MCP 报成功但评论区回读 ${_v.tries} 次未见这条（${_v.why}）`, detail: r }
+          // 矩阵 :352 发言可见性核查（B 站收了不等于别人看得见）：回读找到了再查 reply detail 的 state（0 公开 / 17 仅自己可见）
+          if (_v?.found) {
+            try {
+              const _vis = await makeVisibility({
+                commentState: (q) => commentState(q.bvid, q.rpid, { root: q.root ?? 0, cred: readCred() }),
+              }).check({ bvid: p.bvid, rpid: _v.rpid ?? (pickId(r?.data) || pickId(r)) })
+              if (r && typeof r === 'object') r.visibility = _vis
+            } catch (e) {
+              try { if (r && typeof r === 'object') r.visibility = { ok: false, visible: false, verdict: 'error', why: String(e?.message || e) } } catch { /* 可见性核查挂了不吃原结果 */ }
+            }
+          }
         } catch (e) { try { r.verify = { ok: false, found: false, tries: 0, why: String(e?.message || e) } } catch { /* 核验挂了不能反过来吃掉原结果 */ } }
       }
       // 守护账本：只记「真回过」（ok===true）的 rpid，guardAnswered 只数这一种
