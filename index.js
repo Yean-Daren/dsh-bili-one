@@ -47,7 +47,8 @@ import { makeLater } from './lib/later.mjs'
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
 import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :281 记账：官方峰谷单价 + 北京时间节假日日历（只做估算）
-import { makeAxisTreeStore, AXIS_BASE } from './lib/axis-tree.mjs' // 矩阵 :249/:250/:272 兴趣轴树 + 用户增量增量（axis-tree.json）+ /tree 手动编辑
+import { makeAxisTreeStore, AXIS_BASE } from './lib/axis-tree.mjs'
+import { suggestSubs, buildReviewPrompt, reviewClusters } from './lib/axis-suggest.mjs' // 矩阵 :271 子簇挖掘（tag DF+PMI）+ 模型复核（参考 dsh-bili-jar tree.mjs/tree-review.mjs） // 矩阵 :249/:250/:272 兴趣轴树 + 用户增量增量（axis-tree.json）+ /tree 手动编辑
 import { makeProbeStore } from './lib/probe-loop.mjs' // 矩阵 :330 探针四态闭环（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排
 import { makeVerify } from './lib/verify.mjs'
 import { makeVisibility } from './lib/visibility.mjs'
@@ -4341,6 +4342,33 @@ async function coverFor(req, res, bv, u) {
       return { ok: true, presets: l.presets, axes: l.axes, nodes }
     }),
     'POST /tree': route('POST', '/tree', async (body) => axisTreeStore.edit(body?.axis, body?.action, body)),
+    /* 子簇挖掘（矩阵 :271）：GET /tree/suggest?axis=科技测评[&review=1&max=4&minDf=3]
+       从片单缓存池子挖候选子簇（tag DF + 两两共现 PMI，泛 tag 用 PMI 中位数判、跨轴去重、阈值自适应）；
+       review=1 时交给模型复核（要不要 / 起名 / 为什么），没留下的进 dropped。只是建议，不自动写树。 */
+    'GET /tree/suggest': route('GET', '/tree/suggest', async (body, q) => {
+      let sp
+      try { sp = new URL(q.url, 'http://x').searchParams } catch { sp = new URLSearchParams() }
+      const axis = String(sp.get('axis') || '').trim()
+      if (!axis) return { ok: false, error: '缺 axis' }
+      const cached = readFeedCache(join(paths.dir, 'feed-cache.json'))
+      const res = cached?.result || {}
+      const raw = [...(Array.isArray(res.morePool) ? res.morePool : []), ...(Array.isArray(res.videos) ? res.videos : [])]
+      const seen = new Set()
+      const items = raw.filter((v) => v && v.bvid && !seen.has(v.bvid) && seen.add(v.bvid))
+      if (!items.length) return { ok: false, error: '池子是空的，先刷一轮' }
+      const node = axisTreeStore.nodeFor(axis)
+      const sg = suggestSubs(items, axis, node, {
+        maxClusters: Math.max(1, Math.min(Number(sp.get('max')) || 4, 8)),
+        minDf: Math.max(1, Number(sp.get('minDf')) || 3),
+        minPair: Math.max(1, Number(sp.get('minPair')) || 2),
+      })
+      const wantReview = sp.get('review') === '1' || sp.get('review') === 'true'
+      if (!wantReview || !sg.clusters.length) return { ok: true, ...sg }
+      const p = buildReviewPrompt({ axis, node, clusters: sg.clusters })
+      const r = await reviewClusters(p, { ask: reasons.ask, clusters: sg.clusters })
+      if (!r.ok) return { ok: true, ...sg, reviewed: false, reviewNote: r.note || '模型没筛成，这是原始建议' }
+      return { ok: true, axis: sg.axis, sampled: sg.sampled, threshold: sg.threshold, reviewed: true, clusters: r.kept, dropped: r.dropped, loose: sg.loose }
+    }),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
