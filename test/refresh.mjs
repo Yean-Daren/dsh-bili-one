@@ -181,7 +181,7 @@ test('产品接线断言：discover 真的 import 了 refresh.mjs 并包了 reco
   const root = path.resolve(import.meta.dirname, '..')
   const disc = fs.readFileSync(path.join(root, 'lib/ops/discover.mjs'), 'utf8')
   assert.ok(disc.includes("from '../refresh.mjs'"), 'discover import refresh')
-  assert.ok(disc.includes('recommendWithFeed(args, async () =>'), 'execute 被 recommendWithFeed 包住')
+  assert.ok(disc.includes('recommendWithFeed(args, async (onRaw) =>'), 'execute 被 recommendWithFeed 包住（onRaw 回调供余粮池）')
   assert.ok(disc.includes('loadRefreshState(feed.stateFile)'), '读状态')
   assert.ok(disc.includes('readFeedCache(feed.cacheFile)'), '读缓存')
   const idx = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
