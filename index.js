@@ -84,7 +84,7 @@ import { readFrames as ocrReadFrames, ocrReady } from './lib/ocr.mjs'
 import { selectKeyframeTimestamps } from './lib/keyframes.mjs'
 import { planWindow, DEFAULT_WINDOW_SEC } from './lib/watch-window.mjs' // §5.2 P2：长视频窗口裁剪
 import { summarize as alignDanmaku } from './lib/danmaku-align.mjs' // §5.2 P2：弹幕归到被反应的那个镜头 + 密度条
-import { feedbackFile, feedbackState, recordFeedback } from './lib/feedback-store.mjs'
+import { feedbackFile, feedbackState, recordFeedback, hiddenFromFeedback } from './lib/feedback-store.mjs'
 import { createApi, createReader, UA } from './lib/wbi.mjs'
 import { makeRelation } from './lib/relation.mjs' // UA 单点（lib/wbi.mjs:29）：coverFor 拉图床要用，2026-12-07 漏导入导致 cover 恒 404「UA is not defined」
 import { createTrafficGuard, TrafficError } from './lib/traffic.mjs'
@@ -1442,10 +1442,10 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_feedback',
-    description: '给一条视频记「赞 / 踩 / 无感 / 撤销」。写进 feedback.jsonl（追加日志）；无感会在 N 天内不再推这条（默认 14 天），赞/踩计入熟人名单。吸收自 dsh-bili-jar 的反馈学习（只搬折算与窗口，不搬它的 LLM 轴打分）。',
+    description: '给一条视频记「赞 / 踩 / 无感 / 永久负反馈(dismiss) / 撤销」= 写进 feedback.jsonl（追加日志）；dismiss 永久不再推这条（无窗口），无感在 N 天内不再推（默认 14 天），两者都会从普通推荐流 bili_recommend 里剔除；赞/踩计入熟人名单。吸收自 dsh-bili-jar 的反馈学习（只搬折算与窗口，不搬它的 LLM 轴打分）。',
     parameters: {
       bvid: { type: 'string', description: 'BV号' },
-      action: { type: 'string', description: 'like=赞 / dislike=踩 / skip=无感 / none=撤销' },
+      action: { type: 'string', description: 'like=赞 / dislike=踩 / skip=无感(14天) / dismiss=永久负反馈(永久不再推) / none=撤销' },
     },
     async execute(args) {
       const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
@@ -1455,7 +1455,7 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_feedback_state',
-    description: '读反馈状态：每条视频当前是赞/踩/无感，以及无感窗口内该过滤掉的 bvid 列表（前端卡片用它滤）。',
+    description: '读反馈状态：每条视频当前是赞/踩/无感/dismiss，以及无感窗口内该过滤掉的 bvid 列表与 dismiss 永久隐藏列表（skips / dismissed / hidden；前端卡片用它滤）。',
     parameters: {
       days: { type: 'number', description: '无感窗口天数（默认 14）' },
     },
@@ -2525,6 +2525,12 @@ function applyInner(ctx, config) {
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）
     readCred, // index.js:186 内部函数，作用域可达
     feed: { stateFile: join(paths.dir, 'refresh.json'), cacheFile: join(paths.dir, 'feed-cache.json') }, // 三档刷新+片单缓存
+    // 矩阵 :331：dismiss=永久负反馈 + skip 窗口内无感，从普通推荐流剔除
+    hiddenOf: (bvids) => {
+      const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
+      const hidden = new Set(hiddenFromFeedback(feedbackFile(dir)))
+      return (bvids || []).map(String).filter((b) => hidden.has(b))
+    },
   })
 
   // 片单缓存 SWR peek（矩阵 :274，lib/feed-peek.mjs）：GET /feed?peek=1 立刻回缓存 + 后台重建
