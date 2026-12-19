@@ -84,16 +84,19 @@ test('inValley：noon:false 关午窗后工作日下午不在谷时；night:fals
   assert.equal(inValley(local(17, 20), w), true)
 })
 
-test('接线：tick 里有 manual 永不自动 / valley 只在谷时 两档闸', () => {
-  assert.ok(/if \(cfg\.autoMode === 'manual'\) return/.test(src), '缺 manual 闸')
-  assert.ok(/if \(cfg\.autoMode === 'valley' && !inValley\(now, valleyWindows\(cfg\)\)\) return/.test(src), '缺 valley 闸')
+const gateSrc = readFileSync(join(ROOT, 'lib/auto-gate.mjs'), 'utf8')
+
+test('接线：manual 永不自动 / valley 只在谷时 两档闸在 auto-gate，tick 走 judgeAutoGate', () => {
+  assert.ok(/if \(c\.autoMode === 'manual'\) return deny\(2, 'manual'\)/.test(gateSrc), '缺 manual 闸')
+  assert.ok(/if \(c\.autoMode === 'valley' && !inValleyNow\) return deny\(2, 'outside-window'\)/.test(gateSrc), '缺 valley 闸')
+  assert.ok(/judgeAutoGate\(\{/.test(src), 'tick 应调 judgeAutoGate')
 })
 
-test('接线：tick 的顺序 = autoMode → perDay → gapMin → retryAfter', () => {
-  const iManual = src.indexOf("if (cfg.autoMode === 'manual') return")
-  const iPerDay = src.indexOf('if (count >= (cfg.perDay | 0)) return')
-  const iGap = src.indexOf('< (cfg.gapMin | 0) * 60_000) return')
-  const iRetry = src.indexOf('if (state.retryAfter && Date.now() < state.retryAfter) return')
+test('接线：闸序 = autoMode(2) → perDay(3) → gapMin(4) → retryAfter(5)', () => {
+  const iManual = gateSrc.indexOf("deny(2, 'manual')")
+  const iPerDay = gateSrc.indexOf("deny(3, 'daily-quota'")
+  const iGap = gateSrc.indexOf("deny(4, 'gap'")
+  const iRetry = gateSrc.indexOf("deny(5, 'retry-after'")
   assert.ok(iManual > 0 && iPerDay > iManual, 'perDay 应在 autoMode 之后')
   assert.ok(iGap > iPerDay, 'gapMin 应在 perDay 之后')
   assert.ok(iRetry > iGap, 'retryAfter 应在 gapMin 之后')

@@ -128,6 +128,7 @@ import { makeMsgfeed } from './lib/msgfeed.mjs'
 import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog, readGuardLog } from './lib/reply-guard.mjs'
 import { scanReplyBack, loadBackState, saveBackState, repliedFromLedger } from './lib/reply-back.mjs'
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
+import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度（矩阵 :211）
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
@@ -3787,18 +3788,16 @@ function applyInner(ctx, config) {
   async function tick() {
     if (busy) return
     refreshCfg()
-    if (!cfg.enabled) return
     const now = new Date()
-    // 只有三种模式：manual 永不自动跑 / valley 只在谷时 / always 全天
-    if (cfg.autoMode === 'manual') return
-    if (cfg.autoMode === 'valley' && !inValley(now, valleyWindows(cfg))) return
-
     const state = readJson(paths.state, {}) || {}
-    const today = dayKey()
-    const count = state.day === today ? state.count | 0 : 0
-    if (count >= (cfg.perDay | 0)) return
-    if (state.lastRunAt && Date.now() - state.lastRunAt < (cfg.gapMin | 0) * 60_000) return
-    if (state.retryAfter && Date.now() < state.retryAfter) return
+    const gate = judgeAutoGate({
+      cfg,
+      state,
+      now: now.getTime(),
+      today: dayKey(),
+      inValleyNow: inValley(now, valleyWindows(cfg)),
+    })
+    if (!gate.go) return
 
     busy = true
     try {
