@@ -58,6 +58,8 @@ test('withErrorModel：成功 / 非对象 / 已有 error 原样返回', () => {
   assert.equal(withErrorModel('x'), 'x')
   const has = { ok: false, why: 'a', error: { code: 'X', message: 'a', hint: 'h' } }
   assert.equal(withErrorModel(has), has)
+  const strErr = { ok: false, error: '需要通过会话发起（stub parent 拦截）' }
+  assert.equal(withErrorModel(strErr), strErr, '字符串 error 不能被覆盖（宿主/父级拦截文案要保留）')
 })
 
 test('withErrorModel：显式 code（BAD_PARAM）沿用', () => {
