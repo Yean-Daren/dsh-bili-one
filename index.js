@@ -44,6 +44,7 @@ import { classifyResult, classifyError } from './lib/errcode.mjs'
 import { makeErrLog } from './lib/errlog.mjs'
 import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
+import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
 import { record as auditRecord, markVerified as auditVerify, argsHashOf, pending as auditPending, stats as auditStats, tail as auditTail } from './lib/write-audit.mjs'
@@ -294,6 +295,8 @@ function applyInner(ctx, config) {
   const runLog = makeRunLog({ runFile: join(paths.dir, 'run.log'), runsFile: join(paths.dir, 'logs', 'runs.jsonl') })
   // 待看清单 later.json（矩阵 §5.2「待看 later.json」）：/later 路由读写，按 bvid 去重
   const laterStore = makeLater({ file: join(paths.dir, 'later.json') })
+  // 消费回执 consumption.json（矩阵 :360）：只能本机人工确认生成
+  const consumptionStore = makeConsumptionStore({ file: join(paths.dir, 'consumption.json') })
   // 写操作本地限流：撞上 B 站频率限制不只是这一次失败，还会把这个账号记进风控。
   // 状态放在数据目录（不是 logs/），因为它是限流依据，不是日志。
   const ratelimit = makeRatelimit({ dir: paths.dir })
@@ -4168,6 +4171,23 @@ async function coverFor(req, res, bv, u) {
     'POST /ignored/add': route('POST', '/ignored/add', async (body) => ({ ok: addIgnored(paths.dir, { bvid: body?.bvid, uid: body?.uid, uname: body?.uname, rounds: body?.rounds, reason: body?.reason }) })),
     'POST /ignored/delete': route('POST', '/ignored/delete', async (body) => ({ ok: removeIgnored(paths.dir, body?.bvid, body?.uid) })),
     'POST /ignored/clear': route('POST', '/ignored/clear', async () => ({ ok: clearIgnored(paths.dir) })),
+    /* 消费回执（矩阵 :360）：`consumption:<uuid>` 只能本机人工确认生成；生成前查真时长做上限校验 */
+    'GET /consumption': route('GET', '/consumption', async (body, q) => {
+      let bvid = ''
+      try { bvid = new URL(q.url, 'http://x').searchParams.get('bvid') || '' } catch { /* 没带就列全部 */ }
+      return consumptionStore.list(bvid || undefined)
+    }),
+    'POST /consumption/record': route('POST', '/consumption/record', async (body) => {
+      const bvid = String(body?.bvid || '').trim()
+      if (!bvid) return { ok: false, why: '缺 bvid' }
+      const vi = await bili.videoInfo(bvid, readCred())
+      if (!vi?.ok) return { ok: false, why: '取视频信息失败：' + (vi?.why || '未知') }
+      const duration = Number(vi.data?.duration)
+      const r = consumptionStore.record({ bvid, cid: body?.cid, seconds: body?.seconds, duration, readingId: body?.readingId })
+      if (!r.ok) return r
+      return { ...r, duration }
+    }),
+    'POST /consumption/verify': route('POST', '/consumption/verify', async (body) => consumptionStore.verify(body?.id || body?.consumptionId)),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
