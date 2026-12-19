@@ -132,6 +132,9 @@ import { scanReplyBack, loadBackState, saveBackState, repliedFromLedger } from '
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
 import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度（矩阵 :211）
 import { makeRunLock } from './lib/run-lock.mjs' // 运行锁 run-lock.json + 看门狗（矩阵 :95）
+import { makeDutyRunner, resolveDsh, DUTY_LOCK_FILE } from './lib/duty-run.mjs' // 矩阵 :93 独立 dsh 子进程跑一轮值班
+import { ensureDutyProfile, effectiveProfile, writeOverlay, addPluginToProfile, installPluginArgs, DUTY_PROFILE_NAME } from './lib/duty-profile.mjs' // 矩阵 :94/:235 值班 profile 装配 / overlay / 装线路插件
+import { runSpawn } from './lib/exec.mjs'
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
@@ -3797,6 +3800,52 @@ function applyInner(ctx, config) {
   let busy = false
   const runLock = makeRunLock({ file: join(paths.dir, 'run-lock.json'), log })
 
+  // 值班（矩阵 :93/:94/:235）：独立 dsh 子进程跑一轮
+  const dutyProfilesDir = join(DSH_HOME, 'profiles')
+  const dutyOverlayFile = join(paths.dir, 'duty-overlay.yml')
+  const dutyLogFile = join(paths.dir, 'duty.log')
+  function dutyProfilePresent() {
+    try { return existsSync(join(dutyProfilesDir, DUTY_PROFILE_NAME, 'package.json')) ? 'ok' : 'missing' } catch { return 'missing' }
+  }
+  const dutyLock = makeRunLock({ file: join(paths.dir, DUTY_LOCK_FILE), ttlMs: 25 * 60_000, log })
+  function dutyCliCandidates() {
+    const out = []
+    if (cfg.dutyDshCli) out.push(String(cfg.dutyDshCli))
+    if (process.env.DSH_CLI) out.push(String(process.env.DSH_CLI))
+    const root = dirname(process.execPath)
+    for (const base of [root, join(root, 'node_modules'), join(root, 'node_global', 'node_modules'), join(root, 'lib', 'node_modules')]) {
+      out.push(join(base, '@deepseek-ai', 'dsh', 'lib', 'bin.js'))
+    }
+    return out
+  }
+  function dutyPrepare() {
+    const want = String(cfg.dutyProfile || '').trim()
+    let state = dutyProfilePresent()
+    if (!want || want === 'headless' || want === DUTY_PROFILE_NAME) {
+      const r = ensureDutyProfile({ profilesDir: dutyProfilesDir })
+      if (!r.ok) return { ok: false, error: '铺值班 profile 失败：' + (r.error || '') }
+      state = dutyProfilePresent()
+    }
+    const prof = effectiveProfile({ want, state })
+    const provider = String(cfg.dutyModelProvider || '').trim()
+    const model = String(cfg.dutyModelName || '').trim()
+    const mcpScript = String(cfg.dutyMcpScript || '').trim()
+    const ov = writeOverlay({
+      file: dutyOverlayFile,
+      model: (provider && model) ? { provider, model } : null,
+      mcp: mcpScript ? { pythonPath: process.env.BILI_PYTHON || 'python', script: mcpScript } : null,
+    })
+    if (!ov.ok) return { ok: false, error: '写值班 overlay 失败：' + (ov.error || '') }
+    return { ok: true, profile: prof, overlay: dutyOverlayFile }
+  }
+  const dutyRunner = makeDutyRunner({
+    dir: paths.dir, logFile: dutyLogFile, lock: dutyLock,
+    spawn: runSpawn,
+    resolve: () => resolveDsh({ cliCandidates: dutyCliCandidates(), exists: existsSync }),
+    prepare: dutyPrepare,
+    log,
+  })
+
   async function tick() {
     if (busy) return
     refreshCfg()
@@ -4569,6 +4618,32 @@ async function coverFor(req, res, bv, u) {
       } catch (e) {
         return { ok: false, why: String((e && e.message) || e) }
       }
+    }),
+
+    /* 值班（矩阵 :93 独立 dsh 子进程 / :94 profile 装配 / :235 装线路插件） */
+    'GET /duty/status': route('GET', '/duty/status', async () => {
+      const state = dutyProfilePresent()
+      return {
+        ok: true, ...dutyRunner.status(),
+        profile: { want: String(cfg.dutyProfile || ''), state, effective: effectiveProfile({ want: cfg.dutyProfile || '', state }) },
+        logFile: dutyLogFile, overlayFile: dutyOverlayFile,
+      }
+    }),
+    'POST /duty/run': route('POST', '/duty/run', async (body) => {
+      try { return { ...dutyRunner.run(String(body?.why || 'manual')) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
+    }),
+    'POST /duty/stop': route('POST', '/duty/stop', async () => dutyRunner.stop()),
+    'POST /duty/profile': route('POST', '/duty/profile', async () => {
+      const r = ensureDutyProfile({ profilesDir: dutyProfilesDir })
+      return { ...r, state: dutyProfilePresent() }
+    }),
+    'POST /duty/plugin': route('POST', '/duty/plugin', async (body) => {
+      const spec = String(body?.spec || '').trim()
+      if (!spec) return { ok: false, error: 'spec 是空的：要给线路插件的包名' }
+      const r = ensureDutyProfile({ profilesDir: dutyProfilesDir })
+      if (!r.ok) return { ok: false, error: '铺值班 profile 失败：' + (r.error || '') }
+      const a = addPluginToProfile({ profileDir: r.dir, spec, version: String(body?.version || 'latest') })
+      return { ...a, installArgs: installPluginArgs({ profile: DUTY_PROFILE_NAME, spec }) }
     }),
   }
 
