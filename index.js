@@ -129,6 +129,7 @@ import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog, rea
 import { scanReplyBack, loadBackState, saveBackState, repliedFromLedger } from './lib/reply-back.mjs'
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
 import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度（矩阵 :211）
+import { makeRunLock } from './lib/run-lock.mjs' // 运行锁 run-lock.json + 看门狗（矩阵 :95）
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
@@ -3789,6 +3790,7 @@ function applyInner(ctx, config) {
   let tickTimer = null
   let lastTickAt = 0
   let busy = false
+  const runLock = makeRunLock({ file: join(paths.dir, 'run-lock.json'), log })
 
   async function tick() {
     if (busy) return
@@ -3804,13 +3806,25 @@ function applyInner(ctx, config) {
     })
     if (!gate.go) return
 
+    // 看门狗：别的宿主占了锁已过期但进程还活着 ⇒ 强杀；自己的锁不受影响
+    const wd = runLock.watchdog()
+    if (wd.killed) log(`看门狗：占锁 pid=${wd.pid} 运行锁已过期仍未退 ⇒ 已发 SIGTERM`)
+
+    const held = runLock.acquire('auto')
+    if (!held.ok) return
+
     busy = true
+    let hb = null
     try {
+      hb = setInterval(() => runLock.heartbeat('auto'), Math.max(30_000, Math.floor(runLock.ttlMs / 3)))
+      hb.unref?.()
       log('到点了，开始刷一轮')
       await runScheduledRound()
     } catch (e) {
       log(`自动刷失败：${e?.message ?? e}`)
     } finally {
+      if (hb) clearInterval(hb)
+      runLock.release()
       busy = false
       lastTickAt = Date.now()
     }
