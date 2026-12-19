@@ -39,6 +39,13 @@ test('缺 bvid 被拒', () => {
   assert.equal(recordConsumption(fresh(), { bvid: '  ', seconds: 10, duration: 100 }).ok, false)
 })
 
+test('缺 duration / duration 非法被拒（上限校验不可绕过）', () => {
+  assert.equal(recordConsumption(fresh(), { bvid: 'BV1xx411c7mD', seconds: 10 }).ok, false)
+  assert.equal(recordConsumption(fresh(), { bvid: 'BV1xx411c7mD', seconds: 10, duration: 0 }).ok, false)
+  assert.equal(recordConsumption(fresh(), { bvid: 'BV1xx411c7mD', seconds: 10, duration: NaN }).ok, false)
+  assert.equal(recordConsumption(fresh(), { bvid: 'BV1xx411c7mD', seconds: 10, duration: '100' }).ok, true)
+})
+
 test('verify：合法 id 查到且是 local-human → ok', () => {
   const file = fresh()
   const r = recordConsumption(file, { bvid: 'BV1xx411c7mD', seconds: 30, duration: 100 })
