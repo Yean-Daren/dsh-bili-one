@@ -46,6 +46,7 @@ import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
+import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :281 记账：官方峰谷单价 + 北京时间节假日日历（只做估算）
 import { makeProbeStore } from './lib/probe-loop.mjs' // 矩阵 :330 探针四态闭环（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排
 import { makeVerify } from './lib/verify.mjs'
 import { makeRatelimit } from './lib/ratelimit.mjs'
@@ -3335,7 +3336,8 @@ function applyInner(ctx, config) {
   tool({
     name: 'bili_usage',
     description: '用量账本（usage-log.jsonl）：看今天 / 最近几天的 token 用量（只出 tokens，不出钱）；'
-      + '传 in / cache / out（可带 steps）就记一笔（宿主把一轮的 usage 记进账本）。纯本地，不联网。',
+      + '传 in / cache / out（可带 steps）就记一笔（宿主把一轮的 usage 记进账本）。'
+      + '另附按官方峰谷单价 + 节假日日历的估算金额（cost，仅估算非账单）。纯本地，不联网。',
     parameters: {
       in: { type: 'number', description: '输入 tokens（可选；传了 in/cache/out 任一就记一笔）' },
       cache: { type: 'number', description: '缓存命中 tokens（可选）' },
@@ -3349,7 +3351,8 @@ function applyInner(ctx, config) {
         const r = usageLedger.record({ in: args.in, cache: args.cache, out: args.out, steps: args.steps })
         record = r.ok ? r.row : { skipped: Boolean(r.skipped), reason: r.reason, error: r.error }
       }
-      return { ok: true, today: usageLedger.today(), history: usageLedger.history(Number(args?.days) || 7), ...(record ? { record } : {}) }
+      const days = Number(args?.days) || 7
+      return { ok: true, today: usageLedger.today(), history: usageLedger.history(days), cost: summarizeUsageCost(usageLedger.rows(), { days }), price: priceAt(), ...(record ? { record } : {}) }
     },
   })
 
@@ -4244,7 +4247,8 @@ async function coverFor(req, res, bv, u) {
     'GET /usage': route('GET', '/usage', async (body, q) => {
       const i = String(q?.url ?? '').indexOf('?')
       const sp = new URLSearchParams(i >= 0 ? String(q.url).slice(i + 1) : '')
-      return { ok: true, today: usageLedger.today(), history: usageLedger.history(Number(sp.get('days') || 7)) }
+      const days = Number(sp.get('days') || 7)
+      return { ok: true, today: usageLedger.today(), history: usageLedger.history(days), cost: summarizeUsageCost(usageLedger.rows(), { days }), price: priceAt() }
     }),
     'POST /usage/record': route('POST', '/usage/record', async (body) => {
       const r = usageLedger.record(body || {})
