@@ -140,6 +140,7 @@ import { makeCacheAudit } from './lib/cache-audit.mjs' // §5.2 ⑩：缓存三�
 import { isLegacyFrameName } from './lib/frame-cache.mjs'
 import { learnedFile, pickLearned, learnedBlock, harvestComments } from './lib/learned.mjs' // 学说话（矩阵 :350）
 import { findUndoTarget, markUnliked, lastLiked } from './lib/likes-undo.mjs' // 矩阵 :218 点赞账本：撤销上一次赞
+import { validateLetter as validateEvidenceLetter, evidenceUrl as evidenceLetterUrl } from './lib/evidence-letter.mjs' // 矩阵 :358 证据信笺（8 字段 + evidence.at 落时长内）
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -4188,6 +4189,18 @@ async function coverFor(req, res, bv, u) {
         } catch { /* 账本回退失败不影响已经发出的取消赞 */ }
       }
       return { ...(r || {}), bvid: t.bvid }
+    }),
+    /* 证据信笺（矩阵 :358）：八字段 + evidence.at 必须落在 0..duration 秒内；facts/author_view 非空必须带证据。 */
+    'POST /evidence-letter': route('POST', '/evidence-letter', async (body) => {
+      const bvid = String(body?.bvid || '').trim()
+      if (!bvid) return { ok: false, why: '缺 bvid' }
+      const vi = await bili.videoInfo(bvid, readCred())
+      if (!vi?.ok) return { ok: false, why: '取视频信息失败：' + (vi?.why || '未知') }
+      const dur = Number(vi.data?.duration)
+      const r = validateEvidenceLetter(body?.letter, dur)
+      if (!r.ok) return r
+      const letter = { ...r.letter, evidence: r.letter.evidence.map((e) => ({ at: e.at, claim: e.claim, url: evidenceLetterUrl(bvid, e.at) })) }
+      return { ok: true, bvid, duration: dur, letter }
     }),
     'GET /runlog': route('GET', '/runlog', async (body, q) => {
       let n = 30
