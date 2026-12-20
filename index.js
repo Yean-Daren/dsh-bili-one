@@ -125,6 +125,7 @@ import { ensureDevice } from './lib/device.mjs' // 施工单 B-4：启动即补�
 import { createCandidatePool } from './lib/candidates.mjs'
 import { registerDiscover } from './lib/ops/discover.mjs'
 import { makeFeedPeek } from './lib/feed-peek.mjs'
+import { pipeFetch as audioPipeFetch } from './lib/audio-proxy.mjs' // 矩阵 :325 音频代理 pipeFetch（Range 透传 + 双端 abort + 强制 content-type）
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
 import { loadEngine, saveEngine, processBatch, reportLines } from './lib/batch-reply.mjs' // 矩阵 :193 模型驱动批处理回复引擎
 import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查（同人同视频聊满 N 轮审一次）
@@ -4120,6 +4121,26 @@ function applyInner(ctx, config) {
     }
   }
 
+  /* 音频代理（矩阵 :325）：浏览器 <audio src="/api/bili-one/audio?bvid=..&quality=.."> 拉流。
+     现取直链（audioDirect，走直链缓存）→ pipeFetch：Range 原样透传、强制 audio/* content-type、客户端断立刻掐上游。 */
+  async function audioProxyFor(req, res, url) {
+    try {
+      if (!isTrusted(req)) return json(res, 403, { ok: false, error: '只允许本机访问' })
+      const bvid = String(url.searchParams.get('bvid') || '').trim()
+      const quality = String(url.searchParams.get('quality') || '132k')
+      if (!/^BV[0-9A-Za-z]{10}$/.test(bvid)) return json(res, 400, { ok: false, error: '缺 bvid（BV 号）' })
+      const r = await audioDirect(bvid, quality, { cred: readCred(), api, linkCache: audioLinkCache })
+      if (!r?.ok) return json(res, 404, { ok: false, error: r?.why || '取音频直链失败' })
+      const u = String(r?.data?.url || r?.data?.urls?.[0] || '')
+      const fb = r?.data?.mime && /^audio\//.test(String(r.data.mime)) ? String(r.data.mime) : 'audio/mp4'
+      const pr = await audioPipeFetch(u, req, res, { fallbackType: fb })
+      return pr
+    } catch (e) {
+      if (!res.headersSent) return json(res, 500, { ok: false, error: e?.message ?? String(e) })
+      try { res.destroy(e) } catch {}
+    }
+  }
+
   /** 统一路由：只认本机，异常一律 500 且带原文（不吞错） */
   function route(method, pathname, handler) {
     return async (req, res) => {
@@ -4791,6 +4812,8 @@ async function coverFor(req, res, bv, u) {
         const sub = url.pathname.replace(/^\/api\/bili-one/, '') || '/'
         /* /cover special-case: raw image bytes (absorbed from bili-scroll index.js:3129-3136, no route() JSON wrap) */
         if (req.method === 'GET' && sub === '/cover') return coverFor(req, res, String(url.searchParams.get('bv') || ''), url.searchParams.get('u') || '')
+        /* 音频代理（矩阵 :325）：GET /audio?bvid=..&quality=.. → Range 透传流 */
+        if (req.method === 'GET' && sub === '/audio') return audioProxyFor(req, res, url)
         /* 桌宠头像（矩阵 :231）：取图回二进制；上传走 6MB 请求体（默认 64KB 装不下 base64 图） */
         if (req.method === 'GET' && sub === '/avatar') return avatarImage(res)
         if (req.method === 'POST' && sub === '/avatar') return avatarUpload(req, res)
