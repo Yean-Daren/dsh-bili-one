@@ -143,6 +143,7 @@ import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度�
 import { makeRunLock } from './lib/run-lock.mjs' // 运行锁 run-lock.json + 看门狗（矩阵 :95）
 import { makeDutyRunner, resolveDsh, DUTY_LOCK_FILE, dutyPrompt } from './lib/duty-run.mjs' // 矩阵 :93 独立 dsh 子进程跑一轮值班
 import { makeDutySafe, judgeDutyAuto, bumpDutyState, rollbackDutyState } from './lib/duty-schedule.mjs' // 矩阵 :210 值班统一安全入口 + 自动调度（手动/自动/守护三入口汇一个 runDutySafe）
+import { judgeDynamicAuto, bumpDynamicTick, rollbackDynamicTick, buildDynamicPrompt } from './lib/dynamic-schedule.mjs' // 矩阵 :129 中途发动态调度（dynamicTime 起 3 小时窗 + 日额度 + 间隔）
 import { ensureDutyProfile, effectiveProfile, writeOverlay, addPluginToProfile, installPluginArgs, DUTY_PROFILE_NAME } from './lib/duty-profile.mjs' // 矩阵 :94/:235 值班 profile 装配 / overlay / 装线路插件
 import { runSpawn } from './lib/exec.mjs'
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
@@ -4035,6 +4036,46 @@ function applyInner(ctx, config) {
     } finally { dutyAutoBusy = false }
   }
 
+  // ───── 矩阵 :129 中途发动态调度：dynamicTime 起 3 小时窗内派一次，一天一次 ─────
+  // 闸序（judgeDynamicAuto）：dynamicAutoOn -> dynamicOn -> dynamicTime -> 3 小时窗 -> 今日已派 -> 日额度/间隔
+  // 先落 dynTickDay 再派；派失败回滚，下一个 tick 重试。任何异常都兜住，绝不外抛。
+  const dynamicStateFile = join(paths.dir, 'dynamic-state.json')
+  let dynamicAutoBusy = false
+  async function dynamicAutoTick() {
+    if (dynamicAutoBusy) return
+    dynamicAutoBusy = true
+    try {
+      refreshCfg()
+      const now = new Date()
+      const dynTickSt = readJson(dynamicStateFile, {}) || {}
+      const mainSt = readJson(paths.state, {}) || {}
+      const gate = judgeDynamicAuto({
+        cfg,
+        state: {
+          dynTickDay: dynTickSt.dynTickDay,
+          dynDay: mainSt.dynDay,
+          dynCount: mainSt.dynCount,
+          dynAt: mainSt.dynAt,
+        },
+        now,
+      })
+      if (!gate.go) return
+      const parent = svc('agents')?.currentInitiator?.()
+      if (!parent) { log('到点发动态：没拿到发起会话，这轮跳过（不记已派，下次 tick 再试）'); return }
+      const next = bumpDynamicTick(dynTickSt, now)
+      atomicWriteJson(dynamicStateFile, next)
+      const r = await runSubagent(parent, buildDynamicPrompt(now), { direction: '动态', label: '到点发动态' })
+      if (r && r.ok === false) {
+        atomicWriteJson(dynamicStateFile, rollbackDynamicTick(next, now))
+        log(`到点发动态没派成（已回滚）：${r.error || r.hint || '未知原因'}`)
+      } else {
+        log('到点发动态：已派给子会话')
+      }
+    } catch (e) {
+      log(`到点发动态 tick 出错（已兜住）：${e?.message ?? e}`)
+    } finally { dynamicAutoBusy = false }
+  }
+
   async function tick() {
     if (busy) return
     refreshCfg()
@@ -4159,6 +4200,7 @@ function applyInner(ctx, config) {
         .catch((e) => { health.tickError('uncaught', e); log(`tick 出错：${e?.message ?? e}`) })
       inboxTick().catch(() => {}) // R-19：与刷站并行，互不阻塞
       dutyAutoTick().catch(() => {}) // :210 值班自动调度（dutyAuto 关着就直接返回）
+      dynamicAutoTick().catch(() => {}) // :129 中途发动态调度（dynamicAutoOn 关着就直接返回）
       guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228 守护定时器
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
