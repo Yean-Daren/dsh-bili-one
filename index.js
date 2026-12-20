@@ -162,6 +162,7 @@ import { findUndoTarget, markUnliked, lastLiked } from './lib/likes-undo.mjs' //
 import { validateLetter as validateEvidenceLetter, evidenceUrl as evidenceLetterUrl } from './lib/evidence-letter.mjs' // 矩阵 :358 证据信笺（8 字段 + evidence.at 落时长内）
 import { SCENES as MEMORY_SCENES, publicScene as memoryPublicScene, assertScene as memoryAssertScene, visible as memoryVisible, inScope as memoryInScope, topicKind as affectTopicKind, freshTopic as affectFreshTopic, quoteGrounded as affectQuoteGrounded, selectable as affectSelectable, parseCoverage as affectParseCoverage, dualModelInduce as affectDualInduce, emptyAccessState as memoryEmptyAccess, recordAccess as memoryRecordAccess } from './lib/affect-evidence.mjs' // 矩阵 :314–:318 心情证据链/覆盖/对抗归纳/访问记账/作用域
 import { shapeDep as shapeDepItem, summarizeDeps as summarizeDepsShape } from './lib/deps-shape.mjs' // 矩阵 :323 依赖体检结构化 {name,ok,detail,fix}
+import { makeMoodStore } from './lib/mood-decay.mjs' // 矩阵 :319 心情半衰 + trigger/rearm 迟滞
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -319,6 +320,8 @@ function applyInner(ctx, config) {
   const seekMark = makeSeekMark({ file: join(paths.dir, 'seek-marks.json') })
   // 三档打分落盘（矩阵 :99）：刷站报告的「档位：值得看/可以看/不值当」按 bvid 存 verdicts.json
   const verdictStore = makeVerdictStore({ file: join(paths.dir, 'verdicts.json') })
+  // 心情半衰（矩阵 :319）：mood.json 存原始分+时刻，current() 按半衰折算并做 trigger/rearm 迟滞
+  const moodStore = makeMoodStore({ file: join(paths.dir, 'mood.json'), config: () => cfg })
   // 桌宠头像（矩阵 :231）：5 个内置预设 + 自定义上传 + 待看角标
   const avatarStore = makeAvatarStore({ assetsDir: join(HERE, 'assets'), dir: paths.dir })
   // 消费回执 consumption.json（矩阵 :360）：只能本机人工确认生成
@@ -4549,6 +4552,14 @@ async function coverFor(req, res, bv, u) {
     }),
     'GET /verdicts': route('GET', '/verdicts', async () => ({ ok: true, ...verdictStore.stats(), verdicts: verdictStore.list() })),
     'POST /verdict': route('POST', '/verdict', async (body) => verdictStore.record(body?.bvid, body?.verdict, body?.at)),
+    'GET /mood': route('GET', '/mood', async () => ({ ok: true, ...moodStore.current() })),
+    'POST /mood': route('POST', '/mood', async (body) => {
+      if (body?.score !== undefined) return { ok: true, ...moodStore.set(body.score) }
+      if (body?.delta !== undefined) return { ok: true, ...moodStore.add(body.delta) }
+      if (body?.fire === true) return { ok: true, ...moodStore.fire() }
+      if (body?.reset === true) return { ok: true, ...moodStore.reset() }
+      return { ok: false, error: '给 score（0-100）或 delta' }
+    }),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
