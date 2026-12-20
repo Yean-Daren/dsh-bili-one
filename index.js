@@ -131,7 +131,7 @@ import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查�
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
 import { registerMailbox } from './lib/ops/mailbox.mjs'
 import { makeMsgfeed } from './lib/msgfeed.mjs'
-import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog, readGuardLog } from './lib/reply-guard.mjs'
+import { makeReplyGuard, guardPromptPart, readGuardAnswered, appendGuardLog, readGuardLog, pendingGuardItems } from './lib/reply-guard.mjs'
 import { pickTemplate } from './lib/prompt-template.mjs' // 矩阵 :122 六个提示词模板可全量覆盖（cfg.promptOverrides）
 import { scanReplyBack, loadBackState, saveBackState, repliedFromLedger } from './lib/reply-back.mjs'
 import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228 守护定时器（60s 跳 + pollMs 节流）
@@ -2262,6 +2262,20 @@ function applyInner(ctx, config) {
           } catch { /* 审查挂了不吃候选 */ }
         }
       }
+      // :227 扫完把待回候选落盘（guard-pending.json），下一轮 scan 提示词自动带上
+      try {
+        const pending = (r?.picked || []).map((it) => ({
+          rpid: String(it.rpid ?? it.id ?? ''),
+          root: String(it.root ?? ''),
+          bvid: String(it.bvid ?? ''),
+          mid: String(it.mid ?? ''),
+          nickname: String(it.nickname ?? ''),
+          content: String(it.content ?? ''),
+          kind: String(it.kind || 'comment'),
+          ...(it.deepTalk ? { deepTalk: it.deepTalk } : {}),
+        })).filter((it) => it.rpid)
+        if (r?.ok) atomicWriteJson(join(paths.dir, 'guard-pending.json'), { ts: Date.now(), items: pending })
+      } catch { /* 待回队列写失败不吃扫描结果 */ }
       return { ...r, ...(r.ok ? { promptPart: pickTemplate('guard', guardPromptPart(r.picked), cfg.promptOverrides) } : {}) }
     },
   })
@@ -3671,7 +3685,14 @@ function applyInner(ctx, config) {
     try { seenLine = renderSeenPrompt(loadSeen(paths.seenJson), { limit: 40 }) } catch (e) { log?.(`seen 判重表读取失败：${e?.message || e}`) }
     let learned = ''
     try { learned = learnedBlock(pickLearned(learnedJsonl)) } catch (e) { log?.(`学说话读取失败：${e?.message || e}`) }
-    return pickTemplate('scan', SCAN_PROMPT(direction, n, cfg.reportLevel), cfg.promptOverrides, { direction: direction || '随便，你挑', n }) + seenLine + (learned ? '\n\n' + learned : '')
+    let guardPart = ''
+    try {
+      const gpend = readJson(join(paths.dir, 'guard-pending.json'), null)
+      const ans = readGuardAnswered(join(paths.dir, 'guard-log.jsonl'))
+      const todo = pendingGuardItems(gpend?.items || [], ans.all)
+      if (todo.length) guardPart = String.fromCharCode(10,10) + pickTemplate('guard', guardPromptPart(todo), cfg.promptOverrides)
+    } catch (e) { log?.(`guard pending read failed: ${e?.message || e}`) }
+    return pickTemplate('scan', SCAN_PROMPT(direction, n, cfg.reportLevel), cfg.promptOverrides, { direction: direction || '随便，你挑', n }) + seenLine + (learned ? '\n\n' + learned : '') + guardPart
   }
 
   /** K2：看过的记一笔（seen.json + seen.md），下次扫描提示词会带上判重表。 */
