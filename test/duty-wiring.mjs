@@ -22,7 +22,9 @@ test('接线：路由 /duty/status /duty/run /duty/stop /duty/profile /duty/plug
   for (const k of ['duty/status', 'duty/run', 'duty/stop', 'duty/profile', 'duty/plugin']) {
     assert.ok(index.includes(k), k)
   }
-  assert.match(index, /dutyRunner\.run\(/)
+  // 矩阵 :210：手动入口改走 dutySafe（precheck + 异常归一），底层仍调 dutyRunner.run
+  assert.match(index, /const dutySafe = makeDutySafe\(\{\s*runner: dutyRunner,/)
+  assert.match(index, /'POST \/duty\/run': route\('POST', '\/duty\/run', async \(body\) => dutySafe\.run\(/)
   assert.match(index, /dutyRunner\.stop\(\)/)
   assert.match(index, /ensureDutyProfile\(\{ profilesDir: dutyProfilesDir \}\)/)
   assert.match(index, /addPluginToProfile\(\{ profileDir: r\.dir, spec/)

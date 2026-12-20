@@ -128,7 +128,7 @@ test('产品接线：index.js import 了 makeGuardTimer/parseGuardPollMs，guard
   const src = readFileSync(join(ROOT, 'index.js'), 'utf8')
   assert.match(src, /import \{ makeGuardTimer, parseGuardPollMs \} from '\.\/lib\/guard-timer\.mjs'/)
   assert.match(src, /const guardPollMs = parseGuardPollMs\(process\.env\.BILI_GUARD_POLL_MIN\)/)
-  assert.match(src, /const guardTimer = guardPollMs > 0\s*\n\s*\? makeGuardTimer\(\{ pollMs: guardPollMs, job: \(\) => replyGuard\.scan\(/)
+  assert.match(src, /const guardTimer = guardPollMs > 0\s*\s*\? makeGuardTimer\(\{ pollMs: guardPollMs, job: async \(\) => \{\s*\s*const r = await replyGuard\.scan\(/) // 矩阵 :210：job 改 async，扫完 picked>0 再起值班
   assert.ok(src.includes('guardTimer?.tick()'), 'index.js 里要真的调用 guardTimer.tick()')
   assert.match(src, /\}, 60_000\)/)
 })

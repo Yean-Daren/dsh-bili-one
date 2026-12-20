@@ -142,6 +142,7 @@ import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228
 import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度（矩阵 :211）
 import { makeRunLock } from './lib/run-lock.mjs' // 运行锁 run-lock.json + 看门狗（矩阵 :95）
 import { makeDutyRunner, resolveDsh, DUTY_LOCK_FILE, dutyPrompt } from './lib/duty-run.mjs' // 矩阵 :93 独立 dsh 子进程跑一轮值班
+import { makeDutySafe, judgeDutyAuto, bumpDutyState, rollbackDutyState } from './lib/duty-schedule.mjs' // 矩阵 :210 值班统一安全入口 + 自动调度（手动/自动/守护三入口汇一个 runDutySafe）
 import { ensureDutyProfile, effectiveProfile, writeOverlay, addPluginToProfile, installPluginArgs, DUTY_PROFILE_NAME } from './lib/duty-profile.mjs' // 矩阵 :94/:235 值班 profile 装配 / overlay / 装线路插件
 import { runSpawn } from './lib/exec.mjs'
 import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
@@ -2768,7 +2769,19 @@ function applyInner(ctx, config) {
   const guardPollMs = parseGuardPollMs(process.env.BILI_GUARD_POLL_MIN)
   // 定时那一跳走投稿轮询守卫（水位 + pending）：每次只报水位之后的新评论；安静时段只攒 pending 不吐候选
   const guardTimer = guardPollMs > 0
-    ? makeGuardTimer({ pollMs: guardPollMs, job: () => replyGuard.scan({ scope: 5, limit: 10, whitelist: String(cfg.guardWhitelist || ''), watermark: true, quiet: !!quietHours.active() }) })
+    ? makeGuardTimer({ pollMs: guardPollMs, job: async () => {
+        const r = await replyGuard.scan({ scope: 5, limit: 10, whitelist: String(cfg.guardWhitelist || ''), watermark: true, quiet: !!quietHours.active() })
+        // 矩阵 :210 守护入口：扫到待回复的（picked>0）才起一轮值班，和手动/自动走同一个 runDutySafe
+        const n = Array.isArray(r?.picked) ? r.picked.length : 0
+        if (r?.ok && n > 0) {
+          try {
+            const dr = await dutySafe.run('guard')
+            if (dr && dr.started === false) log(`守护那轮值班没跑成：${dr.error || '未知原因'}`)
+            else log(`守护：扫到 ${n} 条待回复，已起一轮值班`)
+          } catch (e) { log(`守护起值班出错（已兜住）：${e?.message ?? e}`) }
+        }
+        return r
+      } })
     : null
 
 // ══════ §6 写操作与安全门：reply/del/check(写前核实)/favorite/triple/send_message/send_dynamic（中间夹 quota/notify 属 §7） ══════
@@ -3969,6 +3982,46 @@ function applyInner(ctx, config) {
     log,
   })
 
+  // ───── 矩阵 :210 值班一轮：三个入口（手动 / 自动 tick / 守护）汇一个 runDutySafe ─────
+  // 预检不过就不跑；预检自己出错不拦（照常跑）；任何异常都兜住返回 {started:false}，绝不外抛。
+  const dutyStateFile = join(paths.dir, 'duty-state.json')
+  const dutySafe = makeDutySafe({
+    runner: dutyRunner,
+    precheck: () => {
+      let st = dutyProfilePresent()
+      if (st !== 'ok') {
+        try { ensureDutyProfile({ profilesDir: dutyProfilesDir }) } catch { /* 装配失败下面再判 */ }
+        st = dutyProfilePresent()
+      }
+      if (st !== 'ok') return { ok: false, error: '值班 profile 没装好（先 POST /duty/profile 装配）' }
+      return { ok: true }
+    },
+    log,
+  })
+  let dutyAutoBusy = false
+  async function dutyAutoTick() {
+    if (dutyAutoBusy) return
+    dutyAutoBusy = true
+    try {
+      refreshCfg()
+      const now = new Date()
+      const st = readJson(dutyStateFile, {}) || {}
+      const mainSt = readJson(paths.state, {}) || {}
+      const pickedToday = mainSt.day === dayKey() ? (mainSt.count | 0) : 0
+      const gate = judgeDutyAuto({ cfg, state: st, now, today: dayKey(), pickedToday })
+      if (!gate.go) return
+      const next = bumpDutyState(st, now, gate.why, { windowKey: gate.windowKey })
+      atomicWriteJson(dutyStateFile, next)
+      const r = await dutySafe.run(gate.why)
+      if (r && r.started === false) {
+        atomicWriteJson(dutyStateFile, rollbackDutyState(next, now, { windowKey: gate.windowKey }))
+        log(`值班自动那一轮没跑成（计数已退回）：${r.error || '未知原因'}`)
+      }
+    } catch (e) {
+      log(`值班自动 tick 出错（已兜住）：${e?.message ?? e}`)
+    } finally { dutyAutoBusy = false }
+  }
+
   async function tick() {
     if (busy) return
     refreshCfg()
@@ -4092,6 +4145,7 @@ function applyInner(ctx, config) {
         .then(() => health.tick())
         .catch((e) => { health.tickError('uncaught', e); log(`tick 出错：${e?.message ?? e}`) })
       inboxTick().catch(() => {}) // R-19：与刷站并行，互不阻塞
+      dutyAutoTick().catch(() => {}) // :210 值班自动调度（dutyAuto 关着就直接返回）
       guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228 守护定时器
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
@@ -4822,9 +4876,7 @@ async function coverFor(req, res, bv, u) {
         logFile: dutyLogFile, overlayFile: dutyOverlayFile,
       }
     }),
-    'POST /duty/run': route('POST', '/duty/run', async (body) => {
-      try { return { ...dutyRunner.run(String(body?.why || 'manual')) } } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
-    }),
+    'POST /duty/run': route('POST', '/duty/run', async (body) => dutySafe.run(String(body?.why || 'manual'))),
     'POST /duty/stop': route('POST', '/duty/stop', async () => dutyRunner.stop()),
     'POST /duty/profile': route('POST', '/duty/profile', async () => {
       const r = ensureDutyProfile({ profilesDir: dutyProfilesDir })
