@@ -2626,6 +2626,7 @@ function applyInner(ctx, config) {
     readCred, // index.js:186 内部函数，作用域可达
     probeOverlay: () => probeStore.overlay(), // 矩阵 :330 探针画像 overlay（confirm 加权 / reject 降权）
     upsOf: () => readUps((cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')), // 矩阵 :265 熟人名单（recommend 自动打标 + 加权）
+    shownFile: join(paths.dir, 'shown.json'), // 矩阵 :262 重复抑制（最近 N 轮推荐给过的片不再原样再给）
     feed: { stateFile: join(paths.dir, 'refresh.json'), cacheFile: join(paths.dir, 'feed-cache.json') }, // 三档刷新+片单缓存
     // 矩阵 :331：dismiss=永久负反馈 + skip 窗口内无感，从普通推荐流剔除
     hiddenOf: (bvids) => {

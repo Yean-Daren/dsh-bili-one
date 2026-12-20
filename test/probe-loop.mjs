@@ -185,7 +185,7 @@ test('接线断言：index.js 真用了 probe-loop（工具 + 三路由 + discov
   assert.match(src, /'POST \/probe\/answer':/)
   assert.match(disc, /import \{ applyOverlay \} from '\.\.\/probe-loop\.mjs'/)
   assert.match(disc, /function applyProbeOverlay\(res\)/)
-  assert.match(disc, /return applyProbeOverlay\(out\)/)
+  assert.match(disc, /applyShownDedup\(applyProbeOverlay\(out\)\)|return applyProbeOverlay\(out\)/)
   assert.match(groups, /probe:\s+\['mind',/)
   assert.match(smoke, /ops\.length !== 89/)
 })

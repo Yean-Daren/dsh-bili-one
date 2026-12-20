@@ -121,7 +121,7 @@ test('接线断言：index.js 导入 hiddenFromFeedback、registerDiscover 传 h
 
 test('接线断言：discover.mjs 接收 hiddenOf 并在 skipSeen 之后、打标之前过滤', () => {
   const d = read('lib/ops/discover.mjs')
-  assert.ok(d.includes('seenOf, feed, hiddenOf, probeOverlay, axisNode, upsOf }'))
+  assert.ok(d.includes('seenOf, feed, hiddenOf, probeOverlay, axisNode, upsOf, shownFile })'))
   assert.ok(d.includes("if (typeof hiddenOf === 'function')"))
   assert.ok(d.includes('hiddenNote = { dropped: curH.length - kept.length, kept: kept.length }'))
   assert.ok(d.includes('...(hiddenNote ? { hidden: hiddenNote } : {})'))
