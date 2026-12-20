@@ -46,6 +46,7 @@ import { makeRunLog } from './lib/runlog.mjs'
 import { makeLater } from './lib/later.mjs'
 import { makeSeekMark } from './lib/seek-mark.mjs'
 import { makeAvatarStore, clampBadge } from './lib/avatar.mjs' // 矩阵 :231 桌宠头像（预设/上传/角标）
+import { makeVerdictStore, VERDICTS } from './lib/verdicts.mjs' // 矩阵 :99 三档打分落盘
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
 import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :281 记账：官方峰谷单价 + 北京时间节假日日历（只做估算）
@@ -315,6 +316,8 @@ function applyInner(ctx, config) {
   const laterStore = makeLater({ file: join(paths.dir, 'later.json') })
   // 双层历史断点续播（矩阵 :324）：本地秒表 seek-marks.json，/history 带出 resumeAt
   const seekMark = makeSeekMark({ file: join(paths.dir, 'seek-marks.json') })
+  // 三档打分落盘（矩阵 :99）：刷站报告的「档位：值得看/可以看/不值当」按 bvid 存 verdicts.json
+  const verdictStore = makeVerdictStore({ file: join(paths.dir, 'verdicts.json') })
   // 桌宠头像（矩阵 :231）：5 个内置预设 + 自定义上传 + 待看角标
   const avatarStore = makeAvatarStore({ assetsDir: join(HERE, 'assets'), dir: paths.dir })
   // 消费回执 consumption.json（矩阵 :360）：只能本机人工确认生成
@@ -3750,6 +3753,11 @@ function applyInner(ctx, config) {
       }
     }
 
+    // 三档打分落盘（矩阵 :99）：报告里每条「档位：X」按 bvid 记进 verdicts.json，失败不影响返回
+    try {
+      if (looksLikeReport(text)) verdictStore.ingest(text)
+    } catch { /* 打分落盘失败不影响返回 */ }
+
     // 自动三连闭环：报告里「值得看」的段（一段都没标就退到 lastBvs 前 5）→ 逐条走 runTriple 本体，
     // 写回开关 / 已点账本 / 结果不确定不重试这些闸全部生效（不绕过）。
     try {
@@ -4528,6 +4536,8 @@ async function coverFor(req, res, bv, u) {
       if (!r.ok) return { ok: true, ...sg, reviewed: false, reviewNote: r.note || '模型没筛成，这是原始建议' }
       return { ok: true, axis: sg.axis, sampled: sg.sampled, threshold: sg.threshold, reviewed: true, clusters: r.kept, dropped: r.dropped, loose: sg.loose }
     }),
+    'GET /verdicts': route('GET', '/verdicts', async () => ({ ok: true, ...verdictStore.stats(), verdicts: verdictStore.list() })),
+    'POST /verdict': route('POST', '/verdict', async (body) => verdictStore.record(body?.bvid, body?.verdict, body?.at)),
     'GET /later': route('GET', '/later', async () => laterStore.list()),
     'POST /later/add': route('POST', '/later/add', async (body) => laterStore.add({
       bvid: body?.bvid, title: body?.title, note: body?.note,
