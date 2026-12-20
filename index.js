@@ -50,6 +50,7 @@ import { makeVerdictStore, VERDICTS } from './lib/verdicts.mjs' // 矩阵 :99 �
 import { makeConsumptionStore } from './lib/consumption-receipt.mjs'
 import { makeUsageLedger } from './lib/usage-ledger.mjs' // 矩阵 :239 用量账本 usage-log.jsonl（只记 tokens 不算钱）
 import { priceAt, summarizeUsageCost } from './lib/usage-cost.mjs' // 矩阵 :281 记账：官方峰谷单价 + 北京时间节假日日历（只做估算）
+import { rebuildUps, readUps, upsListFrom } from './lib/ups-store.mjs' // 矩阵 :265 熟人名单（regular/observing/black）
 import { makeAxisTreeStore, AXIS_BASE } from './lib/axis-tree.mjs'
 import { suggestSubs, buildReviewPrompt, reviewClusters } from './lib/axis-suggest.mjs' // 矩阵 :271 子簇挖掘（tag DF+PMI）+ 模型复核（参考 dsh-bili-jar tree.mjs/tree-review.mjs） // 矩阵 :249/:250/:272 兴趣轴树 + 用户增量增量（axis-tree.json）+ /tree 手动编辑
 import { makeProbeStore } from './lib/probe-loop.mjs' // 矩阵 :330 探针四态闭环（confirm/reject/defer/chat）→ 画像 overlay → 推荐重排
@@ -1530,7 +1531,13 @@ function applyInner(ctx, config) {
     },
     async execute(args) {
       const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
-      return recordFeedback(feedbackFile(dir), { bvid: args.bvid, action: args.action })
+      const r = recordFeedback(feedbackFile(dir), { bvid: args.bvid, action: args.action })
+      // 矩阵 :265：反馈动了熟人名单 → 顺手重算 ups.json（失败不影响反馈本身）
+      try {
+        const u = rebuildUps(dir)
+        const bt = u.byTier || {}
+        return { ...r, ups: { regular: (bt.regular || []).length, observing: (bt.observing || []).length, black: (bt.black || []).length, writeOk: u.writeOk } }
+      } catch { return r }
     },
   })
 
@@ -2616,6 +2623,7 @@ function applyInner(ctx, config) {
     getJson, // 施工单A：直连层注入（discover 底模纪律=闭包注入，不 import 宿主内件）
     readCred, // index.js:186 内部函数，作用域可达
     probeOverlay: () => probeStore.overlay(), // 矩阵 :330 探针画像 overlay（confirm 加权 / reject 降权）
+    upsOf: () => readUps((cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')), // 矩阵 :265 熟人名单（recommend 自动打标 + 加权）
     feed: { stateFile: join(paths.dir, 'refresh.json'), cacheFile: join(paths.dir, 'feed-cache.json') }, // 三档刷新+片单缓存
     // 矩阵 :331：dismiss=永久负反馈 + skip 窗口内无感，从普通推荐流剔除
     hiddenOf: (bvids) => {
@@ -4542,6 +4550,19 @@ async function coverFor(req, res, bv, u) {
     'POST /usage/record': route('POST', '/usage/record', async (body) => {
       const r = usageLedger.record(body || {})
       return { ok: r.ok, ...(r.row ? { row: r.row } : { skipped: Boolean(r.skipped), reason: r.reason, error: r.error }), today: usageLedger.today() }
+    }),
+    // 熟人名单（矩阵 :265）：GET /ups 看三档；POST /ups/rebuild 从 feedback/later/seen/feed-cache 重算
+    'GET /ups': route('GET', '/ups', async () => {
+      const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
+      const doc = readUps(dir) || rebuildUps(dir)
+      const t = doc.byTier || { regular: [], observing: [], black: [] }
+      return { ok: true, ts: doc.ts || 0, regular: t.regular || [], observing: t.observing || [], black: t.black || [], upsList: upsListFrom(doc) }
+    }),
+    'POST /ups/rebuild': route('POST', '/ups/rebuild', async () => {
+      const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')
+      const doc = rebuildUps(dir)
+      const t = doc.byTier || { regular: [], observing: [], black: [] }
+      return { ok: true, ts: doc.ts, writeOk: doc.writeOk, counts: { regular: (t.regular || []).length, observing: (t.observing || []).length, black: (t.black || []).length } }
     }),
     // 探针闭环（矩阵 :330）：GET /probe 看账本+overlay；POST /probe/ask 新建；POST /probe/answer 作答
     'GET /probe': route('GET', '/probe', async () => ({ ok: true, items: probeStore.list(), next: probeStore.next(), overlay: probeStore.overlay() })),
