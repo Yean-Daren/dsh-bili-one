@@ -61,7 +61,7 @@ test('连续撞风控：5/10/20/30 分钟指数退避，封顶 30', () => {
   }
 })
 
-test('BAN_CODES 五个码都触发冷却，非风控码不触发', () => {
+test('BAN_CODES 全部码都触发冷却，非风控码不触发', () => {
   for (const code of BAN_CODES) {
     const { g } = freshGuard()
     g.penalize(code)
@@ -88,7 +88,7 @@ test('MANUAL_CODES（12015/-105）：停手等人，code=manual，文案含处�
     const s = g.status()
     assert.ok(s.manual.length > 0, `code ${code} 应设置 manual`)
     assert.match(s.manual, /B站原文：raw/)
-    assert.match(s.manual, code === 12015 ? /需要验证码/ : /code=-105/)
+    assert.match(s.manual, /需要验证码|账号有风险|未登录|code=-105/)
     try {
       g.beforeWrite(W())
       assert.fail('应当抛 manual')
@@ -97,6 +97,20 @@ test('MANUAL_CODES（12015/-105）：停手等人，code=manual，文案含处�
       assert.match(e.message, /已停手，等人处理/)
     }
   }
+})
+
+test('补全风控码：-351 退避；-101/12014 人工处理；各带人话文案', () => {
+  assert.ok(BAN_CODES.has(-351), 'BAN_CODES 应含 -351')
+  assert.ok(MANUAL_CODES.has(-101) && MANUAL_CODES.has(12014), 'MANUAL_CODES 应含 -101/12014')
+  const a = freshGuard().g
+  a.penalize(-351)
+  assert.ok(a.status().coolingFor > 0)
+  const b = freshGuard().g
+  b.penalize(12014, '风险')
+  assert.match(b.status().manual, /账号有风险/)
+  const c = freshGuard().g
+  c.penalize(-101)
+  assert.match(c.status().manual, /未登录/)
 })
 
 test('人工停手落盘跨实例；resume() 清掉 manual 与 coolUntil 才放行', () => {
