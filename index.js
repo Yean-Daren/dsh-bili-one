@@ -129,6 +129,7 @@ import { pipeFetch as audioPipeFetch } from './lib/audio-proxy.mjs' // 矩阵 :3
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
 import { makeCurator } from './lib/curator.mjs' // 矩阵 :267 LLM 策展人（候选池 20+ 条挑 5 + 每句理由）
 import { lookCacheKey, makeLookCache, LOOK_TTL_MS } from './lib/look-cache.mjs' // 矩阵 :183 看视频结果缓存（sha1 key + 24h TTL）
+import { withTimeline } from './lib/timeline.mjs' // 矩阵 :157 时间轴 cues + timeline.exact（官方字幕 true / ASR 估算 false）
 import { loadEngine, saveEngine, processBatch, reportLines } from './lib/batch-reply.mjs' // 矩阵 :193 模型驱动批处理回复引擎
 import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查（同人同视频聊满 N 轮审一次）
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
@@ -1111,7 +1112,7 @@ function applyInner(ctx, config) {
       if (sub && sub.ok) {
         // R27 盲测 B9：空字幕原来只回 {language:'',text:'',segments:[]}，调用方分不清「没有字幕」和「坏了」。
         // 补 language + hint：ok:true 表示这条视频确实没官方字幕（不是失败），并指明下一步该走哪。
-        if (!sub.data) return { ok: true, bvid, via: 'api', language: '', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false, hint: '这条没有官方字幕（不是出错）。要读内容：先 bili_asr_ready 探转写环境，装了就用 bili_asr；画面里的字用 bili_ocr。' }
+        if (!sub.data) return withTimeline({ ok: true, bvid, via: 'api', language: '', text: '', segments: [], credibility: { ok: false, why: sub.why ?? '没有字幕' }, suspect: false, hint: '这条没有官方字幕（不是出错）。要读内容：先 bili_asr_ready 探转写环境，装了就用 bili_asr；画面里的字用 bili_ocr。' }, { source: 'none', exact: false })
         r = { bvid, ...sub.data, via: 'api' }
       }
       if (!r) {
@@ -1176,6 +1177,8 @@ function applyInner(ctx, config) {
           }
         } catch { /* 可信度计算失败不挡字幕 */ }
       }
+      // 矩阵 :157：补时间轴数据模型（cues 统一 {start,end,text}），官方字幕轨 exact:true
+      if (r && typeof r === 'object') withTimeline(r, { source: 'subtitle', exact: true })
       return r
     },
   })
@@ -1209,7 +1212,9 @@ function applyInner(ctx, config) {
     async execute(args) {
       const file = String(args.file ?? '').trim()
       if (file) {
-        return asrTranscribeLocal(file, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB, quota: asrQuota, asrPerDay: cfg.asrPerDay })
+        const lr = await asrTranscribeLocal(file, { lang: args.lang ? String(args.lang) : undefined, asrMaxSec: cfg.asrMaxSec, asrMemMB: cfg.asrMemMB, quota: asrQuota, asrPerDay: cfg.asrPerDay })
+        if (lr && lr.ok) withTimeline(lr, { source: String(lr.source || 'asr'), exact: false })
+        return lr
       }
       const bvid = String(args.bvid ?? '')
       const forceBcut = String(args.source ?? '').trim().toLowerCase() === 'bcut'
@@ -1218,7 +1223,7 @@ function applyInner(ctx, config) {
       try { cached = asrCache.read(bvid) } catch {}
       if (cached && cached.hit) {
         const segs = Array.isArray(cached.meta?.segments) ? cached.meta.segments : []
-        return { ok: true, bvid, source: 'asr-cache', text: cached.text, segments: segs, n: segs.length, cachedAt: cached.meta?.savedAt }
+        return withTimeline({ ok: true, bvid, source: 'asr-cache', text: cached.text, segments: segs, n: segs.length, cachedAt: cached.meta?.savedAt }, { source: 'asr-cache', exact: false })
       }
       const r = forceBcut
         ? await transcribeByBcut(bvid)
@@ -1226,6 +1231,8 @@ function applyInner(ctx, config) {
       // 只有真转成功才落缓存；失败/跳过不落，避免把错误当有效结果缓存起来
       if (r && r.ok) {
         try { asrCache.write(bvid, r.text, { source: r.source, segments: r.segments, n: r.n }) } catch {}
+        // 矩阵 :157：ASR 时间戳是模型估算 → timeline.exact:false（与官方字幕区分）
+        withTimeline(r, { source: String(r.source || 'asr'), exact: false })
       }
       return r
     },
