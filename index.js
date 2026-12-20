@@ -161,6 +161,7 @@ import { learnedFile, pickLearned, learnedBlock, harvestComments } from './lib/l
 import { findUndoTarget, markUnliked, lastLiked } from './lib/likes-undo.mjs' // 矩阵 :218 点赞账本：撤销上一次赞
 import { validateLetter as validateEvidenceLetter, evidenceUrl as evidenceLetterUrl } from './lib/evidence-letter.mjs' // 矩阵 :358 证据信笺（8 字段 + evidence.at 落时长内）
 import { SCENES as MEMORY_SCENES, publicScene as memoryPublicScene, assertScene as memoryAssertScene, visible as memoryVisible, inScope as memoryInScope, topicKind as affectTopicKind, freshTopic as affectFreshTopic, quoteGrounded as affectQuoteGrounded, selectable as affectSelectable, parseCoverage as affectParseCoverage, dualModelInduce as affectDualInduce, emptyAccessState as memoryEmptyAccess, recordAccess as memoryRecordAccess } from './lib/affect-evidence.mjs' // 矩阵 :314–:318 心情证据链/覆盖/对抗归纳/访问记账/作用域
+import { shapeDep as shapeDepItem, summarizeDeps as summarizeDepsShape } from './lib/deps-shape.mjs' // 矩阵 :323 依赖体检结构化 {name,ok,detail,fix}
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -4104,24 +4105,34 @@ async function coverFor(req, res, bv, u) {
   function depsSummary() {
     if (depsCache && Date.now() - depsCacheAt < 600_000) return depsCache
     const probe = (bin, args) => {
-      try { const r = spawnSync(bin, args, { timeout: 8000, encoding: 'utf8' }); return r.status === 0 } catch { return false }
+      try {
+        const r = spawnSync(bin, args, { timeout: 8000, encoding: 'utf8' })
+        const outText = String((r.stdout || '') + (r.stderr || '')).trim().split(String.fromCharCode(10))[0].slice(0, 120)
+        return { ok: r.status === 0, detail: r.status === 0 ? (outText || '可执行') : (outText || `退出码 ${r.status}`) }
+      } catch (e) { return { ok: false, detail: String(e && e.message || e).slice(0, 120) } }
     }
+    const pPy = probe(cfg.pythonPath || 'python', ['-V'])
+    const pYt = probe(cfg.ytdlpPath || 'yt-dlp', ['--version'])
+    const pFf = probe('ffmpeg', ['-version'])
+    const pFp = probe('ffprobe', ['-version'])
     const items = [
-      { name: 'python', ok: probe(cfg.pythonPath || 'python', ['-V']), hint: 'bili_setup 一键装依赖' },
-      { name: 'yt-dlp', ok: probe(cfg.ytdlpPath || 'yt-dlp', ['--version']), hint: 'fallback 视频源' },
-      { name: 'ffmpeg', ok: probe('ffmpeg', ['-version']), hint: '封面代理/抽帧' },
-      { name: 'ffprobe', ok: probe('ffprobe', ['-version']), hint: '媒体探测' },
+      shapeDepItem('python', pPy.ok, pPy.detail),
+      shapeDepItem('yt-dlp', pYt.ok, pYt.detail),
+      shapeDepItem('ffmpeg', pFf.ok, pFf.detail),
+      shapeDepItem('ffprobe', pFp.ok, pFp.detail),
     ]
     let writeOk = false
+    let writeDetail = ''
     try {
       const probeFile = join(CRED_BASE, '.write-probe')
       writeFileSync(probeFile, String(Date.now()))
       unlinkSync(probeFile)
       writeOk = true
-    } catch {}
-    items.push({ name: '数据目录', ok: writeOk, hint: '凭证/手账落盘' })
-    const bad = items.filter((x) => !x.ok).map((x) => x.name)
-    const out = { status: bad.length === 0 ? 'ok' : 'degraded', text: bad.length === 0 ? '依赖齐全' : `缺：${bad.join('、')}`, items, checkedAt: new Date().toISOString() }
+      writeDetail = `可写：${CRED_BASE}`
+    } catch (e) { writeDetail = String(e && e.message || e).slice(0, 120) }
+    items.push(shapeDepItem('数据目录', writeOk, writeDetail))
+    const sum = summarizeDepsShape(items)
+    const out = { status: sum.status, text: sum.text, items: sum.items, checkedAt: new Date().toISOString() }
     depsCache = out
     depsCacheAt = Date.now()
     return out
