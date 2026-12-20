@@ -169,7 +169,8 @@ import { findUndoTarget, markUnliked, lastLiked } from './lib/likes-undo.mjs' //
 import { validateLetter as validateEvidenceLetter, evidenceUrl as evidenceLetterUrl } from './lib/evidence-letter.mjs' // 矩阵 :358 证据信笺（8 字段 + evidence.at 落时长内）
 import { SCENES as MEMORY_SCENES, publicScene as memoryPublicScene, assertScene as memoryAssertScene, visible as memoryVisible, inScope as memoryInScope, topicKind as affectTopicKind, freshTopic as affectFreshTopic, quoteGrounded as affectQuoteGrounded, selectable as affectSelectable, parseCoverage as affectParseCoverage, dualModelInduce as affectDualInduce, emptyAccessState as memoryEmptyAccess, recordAccess as memoryRecordAccess } from './lib/affect-evidence.mjs' // 矩阵 :314–:318 心情证据链/覆盖/对抗归纳/访问记账/作用域
 import { shapeDep as shapeDepItem, summarizeDeps as summarizeDepsShape } from './lib/deps-shape.mjs' // 矩阵 :323 依赖体检结构化 {name,ok,detail,fix}
-import { makeMoodStore } from './lib/mood-decay.mjs' // 矩阵 :319 心情半衰 + trigger/rearm 迟滞
+import { makeMoodStore } from './lib/mood-decay.mjs'
+import { makeInboxGate } from './lib/inbox-gate.mjs' // 矩阵 :125 收件箱四道闸+记账（onceOnly/maxRemind/perDay/回过） // 矩阵 :319 心情半衰 + trigger/rearm 迟滞
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const PKG = JSON.parse(readFileSync(join(HERE, 'package.json'), 'utf8'))
@@ -2256,6 +2257,7 @@ function applyInner(ctx, config) {
       limit: { type: 'number', description: '最多挑几条（默认 10，最多 20）' },
       whitelist: { type: 'string', description: '只留下的 uid 白名单，空格/逗号分隔；不填 = 用配置 guardWhitelist，仍空 = 不限' },
       newOnly: { type: 'boolean', description: '只看水位之后的新评论（投稿轮询守卫）：第一次只记位置不报旧评论，之后只报新于水位的；pending 队列最多攒 60 条' },
+      manual: { type: 'boolean', description: '手动·看一眼：不被「同一条只提醒一次 / 最多提醒几次 / 每天额度」挡住（回过了照旧跳过）' },
       back: { type: 'boolean', description: '回复监听：只查「谁回了我」（从账本找我发过的评论/回复 → 翻楼中楼 → 只挑直接回我且在我最后发言之后的新回复）。每轮轮转 15 楼，游标记在 back-state.json；不发送' },
     },
     async execute(args) {
@@ -2294,6 +2296,14 @@ function applyInner(ctx, config) {
           } catch { /* 审查挂了不吃候选 */ }
         }
       }
+      // 矩阵 :125 收件箱四道闸 + 记账：只挑不记账，真递出去（返回给模型）了才 commit
+      let inboxGateInfo = null
+      if (r?.ok && Array.isArray(r.picked)) {
+        const g = inboxGate.pick(r.picked, { cfg, manual: args.manual === true })
+        if (g.items.length) inboxGate.commit(g.items)
+        r.picked = g.items
+        inboxGateInfo = { stats: g.stats, ...(g.off ? { off: true } : {}) }
+      }
       // :227 扫完把待回候选落盘（guard-pending.json），下一轮 scan 提示词自动带上
       try {
         const pending = (r?.picked || []).map((it) => ({
@@ -2308,7 +2318,7 @@ function applyInner(ctx, config) {
         })).filter((it) => it.rpid)
         if (r?.ok) atomicWriteJson(join(paths.dir, 'guard-pending.json'), { ts: Date.now(), items: pending })
       } catch { /* 待回队列写失败不吃扫描结果 */ }
-      return { ...r, ...(r.ok ? { promptPart: pickTemplate('guard', guardPromptPart(r.picked), cfg.promptOverrides) } : {}) }
+      return { ...r, ...(inboxGateInfo ? { inboxGate: inboxGateInfo } : {}), ...(r.ok ? { promptPart: pickTemplate('guard', guardPromptPart(r.picked), cfg.promptOverrides) } : {}) }
     },
   })
 
@@ -2765,6 +2775,8 @@ function applyInner(ctx, config) {
   })
 
   const replyGuard = makeReplyGuard({ msgfeed: makeMsgfeed({ getJson, readCred }), reader, getCred: readCred, getAnswered: () => readGuardAnswered(join(paths.dir, 'guard-log.jsonl')), stateFile: guardPollFile, isIgnored: (item) => shouldIgnore(paths.dir, item) })
+  // 收件箱四道闸 + 记账（矩阵 :125）：真的递出去了才记账；回答后标已回
+  const inboxGate = makeInboxGate({ file: join(paths.dir, 'inbox-gate.json') })
   // 守护定时器（矩阵 :228，吸收自 dsh-bili-pond :2668-2704）：60s 跳 + pollMs 节流；BILI_GUARD_POLL_MIN>0 才启用
   const guardPollMs = parseGuardPollMs(process.env.BILI_GUARD_POLL_MIN)
   // 定时那一跳走投稿轮询守卫（水位 + pending）：每次只报水位之后的新评论；安静时段只攒 pending 不吐候选
@@ -2938,6 +2950,7 @@ function applyInner(ctx, config) {
       // 守护账本：只记「真回过」（ok===true）的 rpid，guardAnswered 只数这一种
       if (r?.ok === true && !isNew) {
         try { appendGuardLog(join(paths.dir, 'guard-log.jsonl'), { type: 'reply', ok: true, rpid: asId(args.rpid), bvid: String(args.bvid ?? ''), toUid: String(args.toUid ?? '') }) } catch { /* 账本失败不吃结果 */ }
+        try { inboxGate.markReplied({ rpid: asId(args.rpid) }) } catch { /* 收件记账失败不吃结果 */ }
       }
       // 待审回复队列（whale）：从草稿发出去并成功了，草稿定案为 sent（不删，留着当初审的那份）
       if (r?.ok && args.draftId) {
