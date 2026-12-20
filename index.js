@@ -704,6 +704,8 @@ function applyInner(ctx, config) {
           e.biliCode = c.code
           e.retryable = c.retryable
           e.hint = e.hint ?? c.hint
+          e.layer = e.layer ?? c.layer
+          e.friendly = e.friendly ?? c.friendly
         }
         throw e
       }
