@@ -127,6 +127,7 @@ import { registerDiscover } from './lib/ops/discover.mjs'
 import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { pipeFetch as audioPipeFetch } from './lib/audio-proxy.mjs' // 矩阵 :325 音频代理 pipeFetch（Range 透传 + 双端 abort + 强制 content-type）
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
+import { makeCurator } from './lib/curator.mjs' // 矩阵 :267 LLM 策展人（候选池 20+ 条挑 5 + 每句理由）
 import { loadEngine, saveEngine, processBatch, reportLines } from './lib/batch-reply.mjs' // 矩阵 :193 模型驱动批处理回复引擎
 import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查（同人同视频聊满 N 轮审一次）
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
@@ -2610,20 +2611,22 @@ function applyInner(ctx, config) {
 
   tool({
     name: 'bili_candidates',
-    description: '候选池（被动沉淀+主动收）：hot/recommend/weekly/rank 出结果时过阈值条目自动进池，bili_import 手动进。action=list 取待看（默认，按入池时间新→旧）/ consume 标记看过出池 / stats 看池子规模。池里只有 bvid/标题/播放/来源元数据，不存 raw。',
+    description: '候选池（被动沉淀+主动收）：hot/recommend/weekly/rank 出结果时过阈值条目自动进池，bili_import 手动进。action=list 取待看（默认，按入池时间新→旧）/ consume 标记看过出池 / stats 看池子规模 / curate 让 LLM 从池里挑最值得看的几条并给每句理由（缓存 curator.json，force 重挑）。池里只有 bvid/标题/播放/来源元数据，不存 raw。',
     parameters: {
       action: { type: 'string', description: 'list（默认）/ consume / stats' },
       bvid: { type: 'string', description: '[consume] 要出池的 BV 号' },
-      limit: { type: 'number', description: '[list] 取几条（默认 20，最多 100）' },
+      limit: { type: 'number', description: '[list] 取几条（默认 20，最多 100）；[curate] 挑几条（默认 5，最多 24）' },
       includeConsumed: { type: 'boolean', description: '[list] 连已消费的一起列（默认不）' },
+      force: { type: 'boolean', description: '[curate] 忽略缓存重挑（默认用 curator.json 缓存）' },
     },
     async execute(args) {
       refreshCfg()
       const a = String(args.action || 'list')
       if (a === 'consume') return C().consume(String(args.bvid || ''))
       if (a === 'stats') return C().stats()
+      if (a === 'curate') return curator.curate({ force: args.force === true, n: args.limit })
       if (a === 'list') return C().list({ limit: args.limit, includeConsumed: args.includeConsumed })
-      return { ok: false, code: 'BAD_ACTION', why: 'action 只认 list / consume / stats' }
+      return { ok: false, code: 'BAD_ACTION', why: 'action 只认 list / consume / stats / curate' }
     },
   })
 
@@ -2703,6 +2706,14 @@ function applyInner(ctx, config) {
         clearTimeout(timer)
       }
     },
+  })
+
+  // LLM 策展人（矩阵 :267，lib/curator.mjs）：候选池 20+ 条挑 5 + 每句理由，走 reasons.ask（直连优先 → 宿主 llm 回落）
+  const curator = makeCurator({
+    ask: (q) => reasons.ask(q),
+    listPool: () => (C().list({ limit: 24 }) || {}).candidates || [],
+    cfgGet: () => cfg,
+    file: join(paths.dir, 'curator.json'),
   })
 
   registerMailbox({
@@ -4602,6 +4613,13 @@ async function coverFor(req, res, bv, u) {
       const doc = readUps(dir) || rebuildUps(dir)
       const t = doc.byTier || { regular: [], observing: [], black: [] }
       return { ok: true, ts: doc.ts || 0, regular: t.regular || [], observing: t.observing || [], black: t.black || [], upsList: upsListFrom(doc) }
+    }),
+    // LLM 策展人（矩阵 :267，lib/curator.mjs）：GET /curate?force=1 —— 候选池 20+ 条挑 5 + 每句理由
+    'GET /curate': route('GET', '/curate', async (body, q) => {
+      let sp
+      try { sp = new URL(q.url, 'http://x').searchParams } catch { sp = new URLSearchParams() }
+      const force = sp.get('force') === '1' || sp.get('force') === 'true'
+      return curator.curate({ force })
     }),
     'POST /ups/rebuild': route('POST', '/ups/rebuild', async () => {
       const dir = (cfg && cfg.dataDir) || join(DSH_HOME, 'bili-one')

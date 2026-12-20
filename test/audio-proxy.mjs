@@ -26,6 +26,10 @@ function upRes(status, headers, chunks) {
 test('isAllowedAudioUrl 只认 B 站 CDN 的 https 域', () => {
   assert.equal(isAllowedAudioUrl('https://upos-sz-mirrorcos.bilivideo.com/a.m4s?x=1'), true)
   assert.equal(isAllowedAudioUrl('https://i0.hdslb.com/a'), true)
+  assert.equal(isAllowedAudioUrl('https://upos-sz-mirrorakam.akamaized.net/x.m4s'), true)
+  assert.equal(isAllowedAudioUrl('https://us.akamaized.net/x.m4s'), false)
+  assert.equal(isAllowedAudioUrl('https://upos-evil.akamaized.net.evil.com/x'), false)
+  assert.equal(isAllowedAudioUrl('https://akamaized.net/x.m4s'), false)
   assert.equal(isAllowedAudioUrl('https://example.com/a.m4s'), false)
   assert.equal(isAllowedAudioUrl('http://upos-sz-mirrorcos.bilivideo.com/a.m4s'), false)
   assert.equal(isAllowedAudioUrl('https://evilbilivideo.com/a'), false)
