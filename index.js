@@ -128,6 +128,7 @@ import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { pipeFetch as audioPipeFetch } from './lib/audio-proxy.mjs' // 矩阵 :325 音频代理 pipeFetch（Range 透传 + 双端 abort + 强制 content-type）
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
 import { makeCurator } from './lib/curator.mjs' // 矩阵 :267 LLM 策展人（候选池 20+ 条挑 5 + 每句理由）
+import { lookCacheKey, makeLookCache, LOOK_TTL_MS } from './lib/look-cache.mjs' // 矩阵 :183 看视频结果缓存（sha1 key + 24h TTL）
 import { loadEngine, saveEngine, processBatch, reportLines } from './lib/batch-reply.mjs' // 矩阵 :193 模型驱动批处理回复引擎
 import { makeDeepTalk } from './lib/deep-talk.mjs' // 矩阵 :351 深聊审查（同人同视频聊满 N 轮审一次）
 import { readFeedCache, loadRefreshState, explainRefresh } from './lib/refresh.mjs'
@@ -1646,6 +1647,7 @@ function applyInner(ctx, config) {
       strategy: { type: 'string', description: 'compact（默认）/ skim / standard / full —— 越往后格子越大、越贵' },
       maxSheets: { type: 'number', description: '最多回传几张拼图（默认 4，最多 8）—— 超出的帧按等分丢弃，别一次塞十几张图' },
       spriteOnly: { type: 'boolean', description: '只用官方雪碧图取帧、不下载整段视频（省流量省时间）—— 回的是「第几秒 → 图URL 第几行第几列」，自己裁一格；需要 ffmpeg 分镜图的别开它' },
+      refresh: { type: 'boolean', description: '忽略 24 小时看片缓存，强制重新下载/抽帧看图' },
     },
     async execute(args, exec) {
       refreshCfg()
@@ -1704,6 +1706,24 @@ function applyInner(ctx, config) {
       const maxSheets = Math.max(1, Math.min(8, Number(args.maxSheets) || 4))
       const tilePlan = tilePlanOf(wantFrames, { perSheet: 9, maxSheets })
 
+      // 矩阵 :183：看片结果缓存（sha1 参数 key + 24h TTL）；refresh=true 跳过缓存强制重看。
+      const lookStore = makeLookCache({ dir: join(paths.dir, 'look-cache') })
+      const lookKey = lookCacheKey({
+        bvid, frames: wantFrames, strategy: String(args.strategy || 'compact'),
+        detail: cfg.watchDetail || 'low', maxSheets,
+      })
+      if (args.refresh !== true) {
+        const hit = lookStore.get(lookKey)
+        if (hit) {
+          return {
+            ...hit.value,
+            video: hit.value?.video && existsSync(hit.value.video) ? hit.value.video : null,
+            fromCache: true,
+            cache: { key: lookKey, at: hit.at, ttlMs: LOOK_TTL_MS },
+          }
+        }
+      }
+
       const r = await watchVideo(bvid, {
         dir: mediaDir,
         ytdlpPath: cfg.ytdlpPath || undefined,
@@ -1755,7 +1775,7 @@ function applyInner(ctx, config) {
       // §5.2 P2：零件可能真给多于 maxSheets 张 —— 只递前 maxSheets 张，其余留在盘上并说清怎么取。
       const allSheets = (r.sheetList ?? [r.sheet]).filter(Boolean)
       const keptSheets = allSheets.slice(0, maxSheets)
-      return {
+      const lookResult = {
         ok: true,
         bvid,
         sheet: keptSheets[0] ?? r.sheet,
@@ -1777,6 +1797,8 @@ function applyInner(ctx, config) {
         cleanup: cleanup ? { mode: cleanup.mode, removed: cleanup.removed, recycled: (cleanup.recycled || []).length, direct: (cleanup.direct || []).length, failed: (cleanup.failed || []).length } : undefined,
         note: (sb.foreign ? `抽帧借用 ${sb.profile} profile 的 dsh-video-storyboard（当前 profile 没装，先借着用）；` : '') + '图在 sheet 里；**用 read_image 打开它**，按格子编号对照字幕理解它到底演示了什么',
       }
+      lookStore.put(lookKey, lookResult)
+      return lookResult
     },
   })
 
