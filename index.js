@@ -64,6 +64,7 @@ import { makeAsrCache } from './lib/asr-cache.mjs'
 import { makeAsrQuota } from './lib/asr-quota.mjs'
 import { makeOriginQuota } from './lib/origin-quota.mjs'
 import { makeHourQuota } from './lib/quota-hour.mjs'
+import { makeActionQuota } from './lib/action-quota.mjs'
 import { makeCommentDebt, commentOn } from './lib/comment-debt.mjs' // 矩阵 §5.2：评论欠账闸（本轮该评论没发 → 15 分钟内私信被拦） // §5.2 P2：小时滑动窗口（日配额太粗）
 import { makeQuietHours } from './lib/quiet-hours.mjs'
 import { makeStyleWheel } from './lib/comment-style.mjs' // 矩阵 :123：评论口吻轮盘（七种口吻轮转） // §5.2：静默时段（跨零点）写闸（BILI_QUIET_HOURS）
@@ -530,6 +531,33 @@ function applyInner(ctx, config) {
     file: join(CRED_BASE, 'quota-hour.json'),
     limit: Math.max(1, Number(process.env.BILI_QUOTA_PER_HOUR || 60)),
   })
+  // 写动作三级额度（矩阵 :349，参考 dsh-bili-eyes/lib/state.js maxActionsPerRun 20 / maxActionsPerDay 120 / maxPerUpPerRun 2）。
+  // 「一轮」= 一次 scan 起头的一串动作：bili_scan 开头翻页（newActionRun）；另外距上次写动作空窗超过
+  // BILI_ACTION_RUN_GAP_MIN 分钟（默认 10）也自动翻页 —— 否则长时间无 scan 的手动写会永远卡在同一轮。
+  const actionQuota = makeActionQuota({
+    file: join(CRED_BASE, 'action-quota.json'),
+    limits: {
+      perRun: Number(process.env.BILI_ACTION_PER_RUN || 20),
+      perDay: Number(process.env.BILI_ACTION_PER_DAY || 120),
+      perUp: Number(process.env.BILI_ACTION_PER_UP || 2),
+    },
+  })
+  let _actionRun = { id: 'r' + Date.now().toString(36), at: Date.now() }
+  let _actionRunSeq = 0
+  function newActionRun() {
+    _actionRun = { id: 'r' + Date.now().toString(36) + '-' + (++_actionRunSeq), at: Date.now() }
+    return _actionRun.id
+  }
+  function actionRunId() {
+    const gapMs = Math.max(1, Number(process.env.BILI_ACTION_RUN_GAP_MIN || 10)) * 60000
+    if (Date.now() - _actionRun.at > gapMs) newActionRun()
+    else _actionRun.at = Date.now()
+    return _actionRun.id
+  }
+  function actionUpOf(args) {
+    const v = args?.up ?? args?.mid ?? args?.uid ?? args?.bvid ?? ''
+    return v === undefined || v === null || v === '' ? '-' : String(v)
+  }
   // 静默时段（跨零点）：BILI_QUIET_HOURS=23:00-08:00 时，写操作一律本地拦下；未配置即关闭。
   const quietHours = makeQuietHours({})
   // 评论口吻轮盘（矩阵 :123）：游标落盘，读评论时给模型一个起头口吻，避免每条一个调门
@@ -649,6 +677,8 @@ function applyInner(ctx, config) {
           throw e
         }
       }
+      // 写动作三级额度闸（矩阵 :349）：天 → 一轮 → 同一 UP。纯本地账本，被拦不记账；真生效才 record。
+      { const aq = actionQuota.check({ runId: actionRunId(), up: actionUpOf(args) }); if (!aq.ok) { const e = new Error(aq.hint); e.biliCode = aq.code; e.retryable = aq.retryable; e.hint = aq.hint; throw e } }
       const id = traffic.beforeWrite({
         url: `mcp://${name}`,
         body: args,
@@ -659,6 +689,7 @@ function applyInner(ctx, config) {
         traffic.markSent(id)
         // 只有真生效了才吃额度：B 站业务失败（-412/-101）不算用掉一次。
         if (rl && r?.ok !== false) ratelimit.record(rl.action, rl.units)
+        if (r?.ok !== false) actionQuota.record({ runId: actionRunId(), up: actionUpOf(args) })
         // B 站业务错（ok:false / code≠0）是**正常 JSON 返回**，mcp.call 不抛错。
         // 风控码要退避、验证码要停手 —— 这里不过一遍，penalize 永远不触发。
         guardBizCode(r)
@@ -3583,6 +3614,7 @@ function applyInner(ctx, config) {
       const bvid = String(args.bvid ?? '').trim()
       const prompt = bvid ? buildWatchPrompt(bvid) : buildScanPrompt(String(args.direction ?? ''), cfg.perScan)
       if (commentOn(cfg)) commentDebt.owe() // 这轮欠一条评论（照 dsh-bili-subagent:1138）
+      newActionRun() // 新一轮起算：写动作三级额度翻页（矩阵 :349）
       return runSubagent(parent, prompt, { direction: args.direction, bvid, signal: exec?.signal })
     },
   })
