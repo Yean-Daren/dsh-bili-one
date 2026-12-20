@@ -3936,6 +3936,37 @@ function applyInner(ctx, config) {
           atomicWriteJson(paths.state, st)
         } catch { /* 记账失败不影响已经点出去的动作 */ }
       }
+    // 自动收藏本轮挑中的（矩阵 :101）：刷站报告里「值得看」的逐条走 runTriple(..., mode:'fav')，
+    // 写回开关 / 人类授权文件 / 已点账本 / 结果不确定不重试这些闸全部生效（不绕过）。
+    try {
+      if (looksLikeReport(text) && cfg.favAuto) {
+        const st0 = readJson(paths.state, {}) || {}
+        const day = dayKey()
+        const used = st0.favAutoDay === day ? (st0.favAutoCount | 0) : 0
+        const cap = Number(cfg.favAutoPerDay) > 0 ? Number(cfg.favAutoPerDay) : 0
+        const left = cap > 0 ? Math.max(0, cap - used) : 0
+        if (left > 0) {
+          const picked = pickTripleTargets(text, bvs, left)
+          const fres = []
+          for (const bvid of picked.targets) {
+            try {
+              const r = await runTriple({ bvid, mode: 'fav', reason: '报告下来 · 自动收藏' })
+              fres.push({ bvid, ok: r?.ok !== false, skipped: r?.skipped === true, blocked: r?.blocked === true, why: r?.why })
+            } catch (e) {
+              fres.push({ bvid, ok: false, why: e?.message ?? String(e) })
+            }
+          }
+          const doneN = fres.filter((x) => x.ok && !x.skipped && !x.blocked).length
+          try {
+            const st = readJson(paths.state, {}) || {}
+            st.favAuto = { at: Date.now(), day, picked: picked.targets, results: fres }
+            if (st.favAutoDay !== day) { st.favAutoDay = day; st.favAutoCount = 0 }
+            st.favAutoCount = (st.favAutoCount | 0) + doneN
+            atomicWriteJson(paths.state, st)
+          } catch { /* 记账失败不影响已经收进收藏的动作 */ }
+        }
+      }
+    } catch { /* 自动收藏失败不影响返回 */ }
     } catch { /* 意图行失败不影响返回 */ }
     return bvs
   }
