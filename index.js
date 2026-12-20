@@ -3625,7 +3625,7 @@ function applyInner(ctx, config) {
   function buildScanPrompt(direction, n) {
     // K2：判重表注入提示词（loadSeen → 一行 BV 清单）
     let seenLine = ''
-    try { seenLine = renderSeenPrompt(loadSeen(paths.seenJson)) } catch (e) { log?.(`seen 判重表读取失败：${e?.message || e}`) }
+    try { seenLine = renderSeenPrompt(loadSeen(paths.seenJson), { limit: 40 }) } catch (e) { log?.(`seen 判重表读取失败：${e?.message || e}`) }
     let learned = ''
     try { learned = learnedBlock(pickLearned(learnedJsonl)) } catch (e) { log?.(`学说话读取失败：${e?.message || e}`) }
     return pickTemplate('scan', SCAN_PROMPT(direction, n, cfg.reportLevel), cfg.promptOverrides, { direction: direction || '随便，你挑', n }) + seenLine + (learned ? '\n\n' + learned : '')

@@ -53,7 +53,7 @@ test('saveSeen/loadSeen 落盘后读回一致（json + md）', () => {
 })
 
 test('接线：buildScanPrompt 用 renderSeenPrompt(loadSeen(paths.seenJson))', () => {
-  assert.match(SRC, /renderSeenPrompt\(loadSeen\(paths\.seenJson\)\)/)
+  assert.match(SRC, /renderSeenPrompt\(loadSeen\(paths\.seenJson\), \{ limit: 40 \}\)/)
   assert.match(SRC, /return pickTemplate\('scan', SCAN_PROMPT\(direction, n, cfg\.reportLevel\), cfg\.promptOverrides, \{ direction: direction \|\| '[^']*', n \}\) \+ seenLine/)
 })
 
