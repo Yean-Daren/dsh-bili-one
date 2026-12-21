@@ -128,6 +128,7 @@ import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { pipeFetch as audioPipeFetch } from './lib/audio-proxy.mjs' // 矩阵 :325 音频代理 pipeFetch（Range 透传 + 双端 abort + 强制 content-type）
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
 import { makeDmWatch } from './lib/dm-watch.mjs' // 矩阵 :103 私信双向（轮询→代回→发，跨宿主锁+日额度）
+import { makeDraftWorker } from './lib/draft-worker.mjs' // 矩阵 :356 草稿队列 worker（模型只产草稿、worker 过双层节流代发）
 import { makeCurator } from './lib/curator.mjs' // 矩阵 :267 LLM 策展人（候选池 20+ 条挑 5 + 每句理由）
 import { lookCacheKey, makeLookCache, LOOK_TTL_MS } from './lib/look-cache.mjs' // 矩阵 :183 看视频结果缓存（sha1 key + 24h TTL）
 import { withTimeline } from './lib/timeline.mjs' // 矩阵 :157 时间轴 cues + timeline.exact（官方字幕 true / ASR 估算 false）
@@ -2783,6 +2784,33 @@ function applyInner(ctx, config) {
     } catch (e) { log(`私信双向 tick 出错（已兜住）：${e?.message ?? e}`) }
   }
 
+  // 草稿队列 worker（矩阵 :356）：模型（bili_reply dryRun / batch-reply dryRun）只产草稿进 reply-drafts.json；
+  // 本 worker 60s 一 tick，取最早一条 pending，过「间隔闸 draftGapMin + 日额度闸 draftPerDay」双层节流后，
+  // 调 bili_reply({draftId}) 代发（那里还有 traffic 写闸 + autoComment 闸 = 第三层）。默认关（draftWorkerOn）。
+  let draftWorkerSending = false // worker 代发中途的旗：让 bili_reply 认得出「这条是 worker 发的」
+  const draftWorker = makeDraftWorker({
+    file: join(paths.dir, 'draft-worker.json'),
+    draftFile: DRAFT_FILE(),
+    lockFile: join(paths.dir, 'draft-worker.lock'),
+    cfgGet: () => cfg,
+    send: async (d) => {
+      draftWorkerSending = true
+      try { return await call('bili_reply', { draftId: d.id, reason: '草稿 worker 代发（矩阵 :356）' }, { write: true, kind: 'reply' }) }
+      finally { draftWorkerSending = false }
+    },
+    now: () => Date.now(),
+    log: (m) => log(m),
+  })
+
+  async function draftWorkerTick() {
+    try {
+      const r = await draftWorker.tick()
+      if (r && r.ran && (r.why === 'sent' || r.why === 'send-failed' || r.why === 'all-failed')) {
+        log(`草稿 worker：${r.why} id=${r.id ?? '-'} 今日 ${r.sentToday ?? '-'}/${r.quota ?? '-'}`)
+      }
+    } catch (e) { log(`草稿 worker tick 出错（已兜住）：${e?.message ?? e}`) }
+  }
+
   registerMailbox({
     tool, mcpReady, call,
     simpleCall,
@@ -2862,12 +2890,23 @@ function applyInner(ctx, config) {
       // R23-4 拍 C（大肥鱼 2026-12-10）：闸去掉 isNew 条件——楼中楼回复此前完全绕闸
       // （autoComment 默认 false 时新评论被拦、回复裸奔），现在统一管「自动评论（含回复）」。
       // force 语义三道独立：本闸只管 autoComment 开关；requireReason 照旧必填；traffic 写闸不受影响。
-      if (!cfg.autoComment && !args.force) {
+      if (!cfg.autoComment && !args.force && !draftWorkerSending) {
         return {
           ok: false,
           blocked: true,
           why: `自动评论是关着的（设置页 → 自动评论），手动带 force 发这一条。这是${isNew ? '新评论' : '楼中楼回复'}。`,
           hint: '本人当场让你发的话，带 force:true；要长期开就去设置页打开',
+        }
+      }
+      // 草稿队列 worker 模式（矩阵 :356）：draftWorkerOn 开着时模型只产草稿（dryRun），
+      // 真发只走 worker（draftId + 旗）；force 也越不过这道闸。worker 自己代发时旗为 true，放行。
+      if (cfg.draftWorkerOn === true && !args.dryRun && !draftWorkerSending) {
+        return {
+          ok: false,
+          blocked: true,
+          code: 'DRAFT_MODE',
+          why: '草稿队列 worker 开着：只能 dryRun:true 产草稿，真发由 worker 过「间隔闸 + 日额度闸」代发。',
+          hint: '这一条改成 dryRun:true 存草稿；要立刻直发就先在设置页关掉「草稿队列 worker」',
         }
       }
       // 施工单 B-2：发新评论前可选挑互动人格（调用方显式传 personaCandidateId 才触发；审阅未完成不阻断）
@@ -4259,6 +4298,7 @@ function applyInner(ctx, config) {
       dutyAutoTick().catch(() => {}) // :210 值班自动调度（dutyAuto 关着就直接返回）
       dynamicAutoTick().catch(() => {}) // :129 中途发动态调度（dynamicAutoOn 关着就直接返回）
       dmWatchTick().catch(() => {}) // :103 私信双向按钟器（dmWatchOn 关着就直接返回）
+      draftWorkerTick().catch(() => {}) // :356 草稿队列 worker（draftWorkerOn 关着就直接返回）
       guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228 守护定时器
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
@@ -4622,6 +4662,7 @@ async function coverFor(req, res, bv, u) {
         lastTickAt,
         queue: (() => { try { const l = laterStore.list(); return l && l.ok ? (l.pending | 0) : 0 } catch { return 0 } })(),
         mcpRunning: Boolean(mcp.running),
+        draftWorker: draftWorker.status(),
       }
     }),
 
