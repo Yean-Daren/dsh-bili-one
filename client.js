@@ -1429,30 +1429,9 @@ window.__ModuleLoader__.load({
         })();
         return () => { alive = false; };
       }, []);
-      const [next, setNext] = useState(null);
-      useEffect(() => {
-        let alive = true;
-        (async () => {
-          try {
-            const r = await api("POST", "/op", { op: "bili_recommend", size: 20 });
-            if (!alive) return;
-            const list = Array.isArray(r) ? r : (r.videos || []); // contract 11: {success,count,videos}
-            setNext({ list: list.slice(0, 3) });
-          } catch (e) { if (alive) setNext({ err: String((e && e.message) || e) }); }
-        })();
-        return () => { alive = false; };
-      }, []);
       const note = (t) => h("div", { "data-bo-note": "" }, t);
       const ran = st ? (st.count ?? 0) : 0;
       const last = st && st.lastRunAt ? new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false }) : "还没跑过";
-      const card = (v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, recsShown) }, // T4：把整页列表一起交给队列条，否则详情屏只有单条、上下条是死的（card DOM same as FeedPane）
-        v.bvid ? h("img", { "data-bo-cover": "", src: v.pic || (API + "/cover?bv=" + v.bvid), loading: "lazy", alt: "",
-            onError: (e) => { const im = e.currentTarget; if (im.dataset.fb) return; im.dataset.fb = "1"; im.src = API + "/cover?bv=" + v.bvid } }) : null, // 直链优先（pic 补 https:），代理兜底防死循环（2026-12-10 封面全灰根因②）
-        h("div", { "data-bo-item-body": "" },
-          h("div", { "data-bo-item-t": "" }, v.title || "no title"),
-          h("div", { "data-bo-item-n": "" }, v.author || "")));
-      const recs = (next && next.list) || [];
-      const recsShown = recs; // T5 改造后兴趣交给 FeedPane 去 B 站搜，这里不再在 3 条推荐里筛（旧逻辑残留会把推荐区筛空）
       return h(React.Fragment, null,
         // T5：兴趣 chips —— 「全部」+ interests 每一项；不配兴趣时不渲染这行，不留空壳
         Array.isArray(interests) && interests.length ? h("div", { "data-bo-interests": "", role: "tablist" },
@@ -1461,10 +1440,6 @@ window.__ModuleLoader__.load({
             onClick: () => setInterest(w),
           }, w || "全部"))) : null,
         ran > 0 ? note(`今天刷了 ${ran} 条 · 上次 ${last}`) : null, // T5: 空态收敛，主提示交给 FeedPane
-        next && next.err ? note("读取失败：" + next.err) : null,
-        recsShown.length ? [
-          h("div", { key: "l", "data-bo-list": "" }, recsShown.map(card)),
-        ] : null, // T5: 推荐空态由下方 FeedPane 的分类条+空态表达，不在这里复读
         h(FeedPane, { openDetail, interest }));
     }
     // T2 2026-12-08：B 站样式分页条（自创：21 材料无现成分页组件，pagination/pager 零命中）
@@ -2059,6 +2034,8 @@ function BiliFloat() {
   const dragRef = React.useRef(null)
   function onBarDown(e) {
     if (e.button !== 0) return
+    // 2026-12-21 用户实测「小窗无法关闭」：bar 上 setPointerCapture 后 click 落在 bar 上，× / — 按钮的 onClick 收不到
+    if (e.target && e.target.closest && e.target.closest("button")) return
     e.preventDefault()
     const s = stRef.current
     dragRef.current = { mode: "move", sx: e.clientX, sy: e.clientY, ox: s.x ?? 40, oy: s.y ?? 40, ow: s.w, oh: s.h }

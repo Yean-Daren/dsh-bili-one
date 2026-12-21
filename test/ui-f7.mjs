@@ -58,10 +58,12 @@ test('F7：注释里的注入点数与实现一致（四个）', () => {
 
 test('前端 op 参数对齐（2026-12-21 实测修）：推荐/热门/排行/每周/热搜词 各用对参数', () => {
   // HomePane 推荐不能用 page/count（后端 BAD_PARAM：这个动作不收参数：page, count）
-  assert.ok(src.includes('{ op: "bili_recommend", size: 20 }'), 'HomePane 推荐用 size')
+  const home = src.slice(src.indexOf('function HomePane('), src.indexOf('function Pager('))
+  assert.ok(!home.includes('bili_recommend'), 'HomePane 不再重复拉推荐（FeedPane 统一拉）')
   assert.ok(!/bili_recommend"\s*,\s*page/.test(src))
   const feed = src.slice(src.indexOf('function FeedPane('), src.indexOf('function fmtSec('))
   assert.ok(feed.includes('bili_buzzwords", page, size: 20'))
+  assert.ok(feed.includes('{ op: "bili_recommend", size: 20 }'), 'FeedPane 推荐用 size')
   assert.ok(feed.includes('bili_hot", page, size: 20'))
   assert.ok(feed.includes('bili_rank", limit: 20'))
   assert.ok(feed.includes('bili_weekly", limit: 20'))
@@ -82,4 +84,9 @@ test('FeedPane 非空列表分支保留子 tab 条（防加载完子 tab 消失�
   assert.ok(idx > 0)
   const tail = feed.slice(idx)
   assert.ok(tail.includes('return h(React.Fragment, null, secBar,'), 'list 分支 return 带 secBar')
+})
+
+test('悬浮小窗 ×/— 能点（bar 的 pointerdown 不能吞掉 button 点击）', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  assert.ok(src.includes('e.target.closest("button")'), 'onBarDown 跳过按钮')
 })
