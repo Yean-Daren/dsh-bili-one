@@ -337,6 +337,11 @@ window.__ModuleLoader__.load({
     "[data-bo-pg-gap]{cursor:pointer;color:var(--dsw-alias-label-secondary,inherit);font-size:13px;padding:0 4px;}",
 
     "[data-bo-list]{margin:10px 0 0;max-height:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;}",
+    "[data-bo-favsplit]{display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start;}",
+    "[data-bo-favsplit] [data-bo-favlists]{display:flex;flex-direction:column;gap:6px;max-height:520px;overflow:auto;}",
+    "[data-bo-favsplit] [data-bo-favmain]{min-width:0;}",
+    "[data-bo-favsplit] [data-bo-list]{margin-top:8px;}",
+    "[data-bo-fav-on]{border-color:var(--bo-accent);}",
     "[data-bo-chips]{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0;}",
     "[data-bo-chip]{align-self:flex-start;cursor:pointer;white-space:nowrap;font:inherit;font-size:12px;padding:3px 10px;border-radius:999px;",
     "border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;",
@@ -1834,35 +1839,43 @@ window.__ModuleLoader__.load({
       const [kwInput, setKwInput] = useState("");
       const [busy, setBusy] = useState(false);
       const [err, setErr] = useState(null);
-      const load = async (fidArg, pageArg, kwArg) => {
+      const loadContent = async (fidArg, pageArg, kwArg) => {
         setBusy(true); setErr(null);
         try {
-          const body = fidArg ? { op: "bili_favcontent", mediaId: fidArg, page: pageArg || 1 } : { op: "bili_favlists" };
-          if (fidArg && kwArg) body.keyword = kwArg;
+          const body = { op: "bili_favcontent", mediaId: fidArg, page: pageArg || 1 };
+          if (kwArg) body.keyword = kwArg;
           const r = await api("POST", "/op", body);
-          if (!r) { setErr("请求失败"); return; }
-
-          if (fidArg) {
-            setMedias((prev) => (pageArg && pageArg > 1 ? prev || [] : []).concat(r.medias || []));
-            setHasMore(!!r.has_more);
-          } else { setLists(r.lists || []); setHasMore(false); }
+          if (!r) { setErr("\u8bf7\u6c42\u5931\u8d25"); return; }
+          setMedias((prev) => (pageArg && pageArg > 1 ? prev || [] : []).concat(r.medias || []));
+          setHasMore(!!r.has_more);
         } catch (e) { setErr("\u7f51\u7edc\u9519\u8bef\uff1a" + ((e && e.message) || String(e))); }
         finally { setBusy(false); }
       };
-      useEffect(() => { if (!fid) load(0, 1, null); }, [fid]);
-      if (err) return h("div", { "data-bo-note": "" }, err, h("button", { "data-bo-chip": "", style: { marginLeft: 8 }, onClick: () => { setErr(null); load(fid, page, kw); } }, "重试"));
-      if (!fid) {
-        if (!lists) return h("div", { "data-bo-note": "" }, "\u52a0\u8f7d\u4e2d\u2026");
-        if (!lists.length) return h("div", { "data-bo-note": "" }, "\u8fd8\u6ca1\u6709\u6536\u85cf\u5939");
-        return h("div", { "data-bo-list": "" },
-          lists.map((x, i) => h("div", { key: String(x.id) + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => { setFid(x.id); setPage(1); setKw(null); setKwInput(""); load(x.id, 1, null); } },
-            h("div", { "data-bo-item-body": "" },
-              h("div", { "data-bo-item-t": "" }, x.title),
-              h("div", { "data-bo-item-n": "" }, (x.media_count || 0) + " \u4e2a\u89c6\u9891")))));
-      }
-      return h("div", null,
-        h("button", { "data-bo-chip": "", onClick: () => { setFid(0); setPage(1); setKw(null); setKwInput(""); } }, "\u2190 \u8fd4\u56de\u6536\u85cf\u5939"),
-        h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); load(fid, 1, v || null); } } }),
+      useEffect(() => {
+        let dead = false;
+        (async () => {
+          try {
+            const r = await api("POST", "/op", { op: "bili_favlists" });
+            if (dead) return;
+            const ls = (r && r.lists) || [];
+            setLists(ls);
+            if (ls.length) { setFid(ls[0].id); setPage(1); setKw(null); setKwInput(""); loadContent(ls[0].id, 1, null); }
+          } catch (e) { if (!dead) { setLists([]); setErr("\u7f51\u7edc\u9519\u8bef\uff1a" + ((e && e.message) || String(e))); } }
+        })();
+        return () => { dead = true; };
+      }, []);
+      const pick = (id) => { setFid(id); setPage(1); setKw(null); setKwInput(""); setMedias(null); setHasMore(false); loadContent(id, 1, null); };
+      const left = h("div", { "data-bo-favside": "" },
+        lists === null ? h("div", { "data-bo-note": "" }, "\u52a0\u8f7d\u4e2d\u2026")
+          : !lists.length ? h("div", { "data-bo-note": "" }, "\u8fd8\u6ca1\u6709\u6536\u85cf\u5939")
+            : h("div", { "data-bo-favlists": "" },
+              lists.map((x, i) => h("div", { key: String(x.id) + ":" + i, "data-bo-item": "", "data-bo-clickable": "", "data-bo-fav-on": fid === x.id ? "" : undefined, onClick: () => pick(x.id) },
+                h("div", { "data-bo-item-body": "" },
+                  h("div", { "data-bo-item-t": "" }, x.title),
+                  h("div", { "data-bo-item-n": "" }, (x.media_count || 0) + " \u4e2a\u89c6\u9891"))))));
+      const right = h("div", { "data-bo-favmain": "" },
+        err ? h("div", { "data-bo-note": "" }, err, h("button", { "data-bo-chip": "", style: { marginLeft: 8 }, onClick: () => { setErr(null); if (fid) loadContent(fid, page, kw); else { setLists(null); } } }, "\u91cd\u8bd5")) : null,
+        h("input", { "data-bo-input": "", value: kwInput, placeholder: "\u641c\u7d22\u6536\u85cf\u5185\u5bb9\uff08\u56de\u8f66\u89e6\u53d1\uff09", onKeyDown: (e) => { if (e.key === "Enter") { const v = (e.target.value || "").trim(); setKwInput(v); setKw(v || null); setPage(1); if (fid) loadContent(fid, 1, v || null); } } }),
         medias && medias.length ? h("div", { "data-bo-list": "" },
           medias.map((x, i) => h("div", { key: (x.bvid || "x") + ":" + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => x.bvid && openDetail(x, medias.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
             x.bvid ? h("img", { "data-bo-cover": "", src: x.pic || (API + "/cover?bv=" + x.bvid), loading: "lazy", alt: "",
@@ -1870,8 +1883,9 @@ window.__ModuleLoader__.load({
             h("div", { "data-bo-item-body": "" },
               h("div", { "data-bo-item-t": "" }, x.title),
               h("div", { "data-bo-item-n": "" }, (x.author || "\u672a\u77e5UP") + (x.duration ? " \u00b7 " + x.duration : "")),
-              h("div", { "data-bo-item-why": "" }, (x.play || 0) + " \u64ad\u653e \u00b7 " + (x.collect || 0) + " \u6536\u85cf"))))) : h("div", { "data-bo-note": "" }, "\u8fd9\u4e2a\u6536\u85cf\u5939\u8fd8\u6ca1\u6709\u5185\u5bb9"),
-        hasMore ? h("button", { "data-bo-panel-refresh": "", disabled: busy, onClick: () => { const np = page + 1; setPage(np); load(fid, np, kw); } }, busy ? "\u52a0\u8f7d\u4e2d\u2026" : "\u52a0\u8f7d\u66f4\u591a") : null);
+              h("div", { "data-bo-item-why": "" }, (x.play || 0) + " \u64ad\u653e \u00b7 " + (x.collect || 0) + " \u6536\u85cf"))))) : h("div", { "data-bo-note": "" }, fid ? "\u8fd9\u4e2a\u6536\u85cf\u5939\u8fd8\u6ca1\u6709\u5185\u5bb9" : "\u5148\u5728\u5de6\u8fb9\u9009\u4e2a\u6536\u85cf\u5939"),
+        hasMore ? h("button", { "data-bo-panel-refresh": "", disabled: busy, onClick: () => { const np = page + 1; setPage(np); loadContent(fid, np, kw); } }, busy ? "\u52a0\u8f7d\u4e2d\u2026" : "\u52a0\u8f7d\u66f4\u591a") : null);
+      return h("div", { "data-bo-favsplit": "" }, left, right);
     }
 
 

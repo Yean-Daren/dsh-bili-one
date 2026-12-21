@@ -102,3 +102,19 @@ test('F5 消息页四格 Metric 接线：InboxPane 拉 bili_inbox 并渲染 未�
   assert.ok(pane.includes('Metric({ label: "未读"'), '用 Metric 组件')
   assert.ok(/const \[r, u\] = await Promise\.all/.test(pane), 'bili_dms 与 bili_inbox 并发拉')
 })
+
+test('F5 收藏页双栏：左收藏夹列表 + 右内容网格（data-bo-favsplit/side/favlists/main），载完自动选首个夹', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const i = src.indexOf('function FavPane(')
+  const e = src.indexOf('function BiliOnePanel(')
+  assert.ok(i > 0 && e > i)
+  const pane = src.slice(i, e)
+  for (const k of ['data-bo-favsplit', 'data-bo-favside', 'data-bo-favlists', 'data-bo-favmain', 'data-bo-fav-on']) {
+    assert.ok(pane.includes('"' + k + '"'), 'FavPane 含 ' + k)
+  }
+  assert.ok(pane.includes('"bili_favcontent"'), '拉内容')
+  assert.ok(pane.includes('"bili_favlists"'), '拉收藏夹')
+  assert.ok(pane.includes('loadContent(ls[0].id, 1, null)'), '载完列表自动选首个夹并拉内容')
+  assert.ok(pane.includes('return h("div", { "data-bo-favsplit": "" }, left, right)'), '双栏同时渲染')
+  assert.ok(src.includes('[data-bo-favsplit]{display:grid;grid-template-columns:220px minmax(0,1fr)'), '双栏 CSS 存在')
+})
