@@ -1,22 +1,15 @@
 /**
- * dsh-bili-one —— 浏览器半端（「设置」里的一页 + 会话视图「刷过的视频」）
+ * dsh-bili-one —— 浏览器半端（「设置」里的一页 + 侧栏入口 + 悬浮播放窗）
  * ============================================================================
- * v0.3.0 重做（2026-12-02）：本文件不是手搓的。四路参考全部过目后才动笔，
- * 过程与翻车案例清单见 docs/UI-REDESIGN-NOTES.md：
- *   · dsh-bili-scroll/client.js（1162 行）—— data-bd-* 交互模式 / badge 状态行 /
- *     总开关→子项展开 / select 深色模式钉色 / 只用真实存在的 token
- *   · dsh-bili-subagent/client.js（1244 行）—— __ModuleLoader 自注册约定 /
- *     slots.inject('settings.section') 规范姿势（别糊标题栏+全屏 overlay）/
- *     asJson 必查 res.ok / 危险项默认关
- *   · HaireXe-dsh-bili-whale/lib/client.js（830 行）—— 宿主对齐的 .blw 行式布局 /
- *     FIELDS 唯一真相 / 整份配置提交（未显示字段不抹）/ label-primary-foreground
- *   · dsh-bili-humanism —— 无 UI 面，无参考价值（如实记录）
- *
- * R-06 F1：组件库逐字取自 dsh-bili-pond client.js:449-541（bd→bo），
- * CSS 八段+变量层取自 pond :64-77/:104-146/:149-190/:221-234/:322-343/:352-367/:2194-2198；
- * 外壳 BiliOnePanel（顶栏+5 tab 空态+设置 tab 嵌 BiliOneSection），tab 写法照 openbiliclaw LIBRARY_TABS。
- * 数据流不变：GET/POST /api/bili-one/config（整份 cfg 提交）+ GET /status +
- * 登录轮询 + POST /cookie + POST /run + GET /history。
+ * 2026-12-21 F7（蓝图 10 施工）：对齐宿主契约后收敛为——
+ *   · sidebar.panellist（id=bili-one，order=6）与 main（key=bili-one）成对保留：
+ *     侧栏只画图标并调 layout.selectPanel(id)；selectPanel 要求 keyed main 已注册
+ *     （dsh-client-ui-layout service.ts:72：main panel "…" is not registered），删 main 面板打不开
+ *   · settings.section：设置页里的 B站 一块
+ *   · shell.overlay：悬浮播放窗（T3，不放 main、不抢面板）
+ *   已删：conversation.view / conversation.input.left(ScopeProbe) / sidebar.footer.action(BiliFooterChip)。
+ *   原「刷过的视频」会话 tab 的内容并入「历史」tab 的卡片墙视图（WatchTab，按天分组）。
+ *   蓝图 10 的「六门剩二」与此处两处偏差已登记接手说明 §2.121（以宿主契约为准）。
  * ============================================================================
  */
 window.__ModuleLoader__.load({
@@ -354,7 +347,6 @@ window.__ModuleLoader__.load({
     "background:color-mix(in srgb,var(--dsw-alias-brand-primary,#4c8dff) 16%,transparent);}",
     "[data-bo-empty]{padding:24px 0;text-align:center;font-size:12px;line-height:18px;color:var(--dsw-alias-label-tertiary,inherit);}",
     "[data-bo-note]{padding:10px 12px;font-size:12px;line-height:17px;color:var(--dsw-alias-label-secondary,inherit);background:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.1));border-radius:10px;}",
-    "[data-bo-probe]{display:none !important;}",
       "[data-bo-clickable]{cursor:pointer;transition:border-color .12s,background .12s;}",
       "[data-bo-clickable]:hover{border-color:var(--dsw-alias-brand-primary,rgba(76,141,255,.5));",
       "background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1));}",
@@ -1216,73 +1208,6 @@ window.__ModuleLoader__.load({
       );
     }
 
-    /* ── session-scope 判定（吸收自 bili-scroll client.js:1075-1165）：
-       view 是 list 槽，壳子对每个注册项都画 tab，没有按会话隐藏的开关
-       ⇒ 往 conversation.input.left（每个会话都渲染）塞隐藏探针拿 sessionId，
-       问宿主 GET /session-scope，是 ⇒ 注册 tab，不是 ⇒ 立刻撤销。
-       宁可晚一帧出现，也别让 tab 在别的会话上闪。 */
-    const scopeCache = new Map();
-    const SCOPE_TTL = 20000;
-    const scopeSubs = new Set();
-    let viewOff = null;
-    let lastInScope = false;
-    const bumpScope = () => { scopeSubs.forEach((f) => { try { f(); } catch {} }); };
-    const dropView = () => {
-      if (!viewOff) return;
-      try { viewOff(); } catch {}
-      viewOff = null;
-    };
-    const ensureView = () => {
-      if (viewOff) return;
-      try {
-        // label 用字符串字面量（scroll :1100 原文同款）：view 槽 register 传函数形态
-        // 曾疑似被宿主拒掉（异常被下一行吞掉，tab 永不出现）——2026-12-04 实测定位。
-        viewOff = CTX.slots.register({ name: "conversation.view", id: "bili-one-watched", order: 40, label: "刷过的视频", scope: "session" }, () => h(WatchTab));
-      } catch (e) { console.error("[bili-one] view register 失败:", e && e.message); viewOff = null; }
-    };
-
-    function ScopeProbe({ sessionId }) {
-      const [nonce, setNonce] = useState(0);
-      useEffect(() => {
-        const fn = () => setNonce((n) => n + 1);
-        scopeSubs.add(fn);
-        return () => scopeSubs.delete(fn);
-      }, []);
-      useEffect(() => {
-        const t = setInterval(() => bumpScope(), 15000);
-        if (t.unref) t.unref();
-        return () => clearInterval(t);
-      }, []);
-      useEffect(() => {
-        ensureView(); // 挂载即注册：先给 tab，判定不属于本插件再撤
-        const sid = String(sessionId || "");
-        // 拿不到 sessionId（槽位没给/老宿主）：退回老行为——照常显示，别把 tab 弄没了
-        if (!sid) { lastInScope = true; ensureView(); return undefined; }
-        const hit = scopeCache.get(sid);
-        if (hit && Date.now() - hit.at < SCOPE_TTL) {
-          if (hit.v) { lastInScope = true; ensureView(); } else dropView();
-          return undefined;
-        }
-        // 没缓存/过期：保持注册直接问（tab 先在着，判定不属于才撤）
-        let alive = true;
-        api("GET", "/session-scope?session=" + encodeURIComponent(sid))
-          .then((r) => {
-            if (!alive) return;
-            // 老宿主没有这个接口 ⇒ 退回老行为，别静默把 tab 藏掉
-            if (!r || r.ok !== true) { lastInScope = true; scopeCache.set(sid, { v: true, at: Date.now() }); ensureView(); return; }
-            const inScope = Boolean(r.match);
-            lastInScope = inScope;
-            scopeCache.set(sid, { v: inScope, at: Date.now() });
-            if (inScope) ensureView(); else dropView();
-          })
-          .catch(() => { if (alive) { lastInScope = true; scopeCache.set(sid, { v: true, at: Date.now() }); ensureView(); } });
-        return () => { alive = false; };
-      }, [sessionId, nonce]);
-      // 探针被卸载（切到没有会话的首页/别的面板）⇒ 把 tab 收起来
-      useEffect(() => () => { dropView(); }, []);
-      return h("span", { "data-bo-probe": "", style: { display: "none" } });
-    }
-
     /* ── 「刷过的视频」历史栏目（吸收自 bili-scroll conversation.view，v0.2.2 找回） ──
        v0.3.0：样式 token 换成实证存在的变量（旧版用了不存在的 --dsw-alias-border /
        --dsw-alias-text —— 正是 scroll 2026-10-21 记过的翻车案例）。 */
@@ -1769,6 +1694,19 @@ window.__ModuleLoader__.load({
       );
     }
 
+    function HistoryTab({ openDetail }) {
+      // F7（蓝图 10）：conversation.view 不再单独挂 tab；「历史」tab 内分两视图——
+      // 列表（HistoryPane，游标翻页）/ 卡片墙（WatchTab，按天分组）。
+      const [sub, setSub] = useState("list");
+      return h("div", { "data-bo-hist": "" },
+        h("div", { "data-bo-hist-switch": "", role: "tablist", style: { display: "flex", gap: 6, padding: "8px 12px" } },
+          h("button", { "data-bo-chip": "", "data-active": sub === "list" ? "" : undefined, role: "tab", "aria-selected": sub === "list" ? "true" : "false", onClick: () => setSub("list") }, "列表"),
+          h("button", { "data-bo-chip": "", "data-active": sub === "wall" ? "" : undefined, role: "tab", "aria-selected": sub === "wall" ? "true" : "false", onClick: () => setSub("wall") }, "卡片墙"),
+        ),
+        sub === "list" ? h(HistoryPane, { openDetail }) : h(WatchTab),
+      );
+    }
+
     function HistoryPane({ openDetail }) {
       const [st, setSt] = useState(null); // {loading}|{err}|{list,cursor,done,appending}
       const [tick, setTick] = useState(0); // T4: 手动重试计数
@@ -2021,7 +1959,7 @@ window.__ModuleLoader__.load({
           { "data-bo-tab-body": "" },
           detail ? h(DetailPane, { v: detail, onBack: () => setDetail(null), queue, qIndex, playMode, onNav: goNav, onMode: cycleMode }) : null,
           !detail && tab === "home" ? h(HomePane, { st, openDetail: openDetail }) : null,
-          !detail && tab === "history" ? h(HistoryPane, { openDetail: openDetail }) : null,
+          !detail && tab === "history" ? h(HistoryTab, { openDetail: openDetail }) : null,
           !detail && tab === "fav" ? h(FavPane, { openDetail: openDetail }) : null,
           !detail && tab === "inbox" ? h(InboxPane) : null,
           !detail && tab === "settings" ? h(BiliOneSection) : null,
@@ -2174,87 +2112,9 @@ function BiliFloat() {
     h("div", { "data-bo-win-resize": "", onPointerDown: onResizeDown, onPointerMove: onMove, onPointerUp: onUp, onPointerCancel: onUp }),
   )
 }
-    function BiliFooterChip(props) {
-      const wide = !!(props && props.wide);
-      const statusRes = useBiliStatus();
-      const meRes = useBiliMe();
-      // 对照 dsh-sidebar-account（client.js:233 loaded!==true 先不渲染，防宿主侧栏闪跳）
-      const st = statusRes ? statusRes.st : null;
-      const m = meRes && meRes.loggedIn ? meRes.me : null;
-      // 路径重复裁决（主人 2026-12-04）：侧栏导航已有「刷B站」入口（panellist），
-      // footer 账号卡在无账号数据时再退化出「● 刷B站 ●」按钮 = 同一入口出现两次。
-      // 对齐 sidebar-account 纪律：账号数据断 = 整卡不渲染（st 运行状态去设置页看）。
-      if (st === null || !m) return null;
-      const dot = boDot(st);
-      if (!wide) {
-        const railTitle = (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板";
-        return h(
-          "button",
-          {
-            className: "bo-rail",
-            title: railTitle,
-            "aria-label": m ? "B站账号 " + (m.name || "") : "刷B站",
-            onClick: boOpenPanel,
-            // 对齐 dsa-rail（sidebar-account :88-90）：32px 触达面 + radius-md + 透明底（hover 由 .bo-rail CSS 接管）
-          style: { position: "relative", minWidth: "32px", height: "32px", padding: "0 6px", border: "none", borderRadius: "var(--dsw-radius-md, 8px)", background: "transparent", color: "var(--dsw-alias-label-secondary)", cursor: "pointer", display: "inline-flex", alignItems: "center", justifyContent: "center" },
-          },
-          m && m.face
-            ? h("img", { className: "bo-rail-avatar", src: m.face, alt: "", style: { width: "24px", height: "24px", borderRadius: "50%", display: "block", objectFit: "cover", boxShadow: "0 1px 3px rgb(0 0 0 / 25%)" } })
-            : h("span", { className: "bo-rail-avatar", style: { width: "24px", height: "24px", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--dsw-alias-bg-layer-3, #e8e8ec)", color: "var(--dsw-alias-label-secondary)", fontSize: "12px", fontWeight: "600" } }, (m && m.name) || "B"),
-          h("span", { className: "bo-rail-dot", style: { position: "absolute", right: "1px", bottom: "2px", width: "8px", height: "8px", borderRadius: "50%", background: dot.c, border: "1.5px solid var(--dsw-alias-bg-layer-1, #fff)" } }),
-        );
-      }
-      // 对齐 dsa-card 结构：左信息组（头像+名+Lv）flex:1，右侧状态点（space-between 两端）——sidebar-account :276-292
-      // m 必非 null（上方 null-guard 已拦截），「● 刷B站 ●」退化分支已随路径重复裁决删除。
-      const mainKids = [
-        m.face ? h("img", { className: "bo-avatar", src: m.face, alt: "", referrerPolicy: "no-referrer" }) : h("span", { className: "bo-avatar-ph" }, (m.name || "B").slice(0, 1)),
-        h("span", { className: "bo-name" }, m.name || "mid " + (m.mid || "?")),
-        m.level ? h("span", { className: "bo-lv" }, "Lv" + m.level) : null,
-      ].filter(Boolean);
-      const main = h("span", { className: "bo-main" }, mainKids);
-      const dotEl = h("span", { className: "bo-dot", style: { background: dot.c, flex: "none" } });
-      // v0.4.6 排布规整整改（主人 2026-12-04 点名）：对齐宿主侧栏标准卡片 dsa-card
-      // （sidebar-account :276 dsa-wrap width:100% + :54-60 卡片逐属性 + :283-284 内联兜底教训）。
-      return h(
-        "div",
-        { className: "bo-wrap", style: { width: "100%", display: "block" } },
-        h(
-          "button",
-          {
-            className: "bo-chip",
-            title: (m ? (m.name || "B站账号") + " · " : "") + "打开刷B站面板",
-            "aria-label": m ? "B站账号 " + (m.name || "") : "刷B站",
-            onClick: boOpenPanel,
-            // 内联兜底（:283-284 注释同款）：关键样式 class 失守时仍占满整行、与相邻卡片同密度。
-            style: {
-              boxSizing: "border-box",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "8px",
-              width: "100%",
-              minWidth: "0",
-              margin: "0 2px 6px",
-              padding: "6px 8px",
-              border: ".5px solid var(--dsw-alias-border-l1)",
-              borderRadius: "var(--dsw-radius-md, 8px)",
-              background: "var(--dsw-alias-bg-layer-1)",
-              color: "var(--dsw-alias-label-primary)",
-              fontSize: "12px",
-              lineHeight: "16px",
-              cursor: "pointer",
-            },
-          },
-          main,
-          dotEl,
-        ),
-      );
-    }
-
-
     function apply(ctx) {
       CTX = ctx;
-      // 六个注入点统一登记撤销函数（radio client.js:2846 注释同款语义：slots.inject 返回 dispose）
+      // F7：四个注入点（main / sidebar.panellist / settings.section / shell.overlay）统一登记撤销函数（slots.inject 返回 dispose）
       const disposes = [];
       try {
         // 对照 dsh-bilibili-radio（client.js:2830-2835）：CSS 在 apply 时一次性全局注入
@@ -2280,18 +2140,6 @@ function BiliFloat() {
         console.error("[bili-one] settings.section 注入失败（重复注入保护）:", e && e.message);
       }
       try {
-        // 对齐 bili-scroll client.js:1095-1101：inject 回调里直接 register（回调被调
-        // = 槽位就绪），判定交给 ScopeProbe（dropView/ensureView 切换）。旧两段式
-        // （viewSlotReady 信号 + ensureView 延迟注册）在回调晚于探针 effect 时死锁不渲染。
-        disposes.push(ctx.slots.inject("conversation.view", () => {
-          ensureView();
-          return () => dropView();
-        }));
-        disposes.push(ctx.slots.inject("conversation.input.left", () => ctx.slots.register({ name: "conversation.input.left", id: "bili-one-scope", order: 5 }, (props) => h(ScopeProbe, props || {}))));
-      } catch (e) {
-        console.error("[bili-one] conversation.view 注入失败:", e && e.message);
-      }
-      try {
         // 2026-12-08 修：侧栏图标原本只画 SVG、不给点击，宿主点了只 pin 不导航，主区永远空白。
         // 参考 dsh-bili-pond/client.js:2860 的姿势——panellist 注册完要自己调 layout.selectPanel(id)。
         disposes.push(ctx.slots.inject("sidebar.panellist", () => ctx.slots.register({ name: "sidebar.panellist", id: "bili-one", order: 6, label: () => "刷B站" }, (owner) => h("div", {
@@ -2310,11 +2158,6 @@ function BiliFloat() {
         disposes.push(ctx.slots.inject("main", () => ctx.slots.register({ name: "main", key: "bili-one" }, () => h(BiliOnePanel))));
       } catch (e) {
         console.error("[bili-one] main 面板注入失败:", e && e.message);
-      }
-      try {
-        disposes.push(ctx.slots.inject("sidebar.footer.action", () => ctx.slots.register({ name: "sidebar.footer.action", id: "bili-one", order: 114 }, (owner) => h(BiliFooterChip, { wide: !!(owner && owner.wide) }))));
-      } catch (e) {
-        console.error("[bili-one] sidebar.footer.action 注入失败:", e && e.message);
       }
 
     // T3：悬浮播放窗挂 shell.overlay（widget 同一挂载点），不放 main、不抢面板

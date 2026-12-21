@@ -69,7 +69,8 @@ test('withDeadline：正常完成不抛，原值透传', async () => {
 })
 
 test('withDeadline：超时抛 DeadlineError，心跳健康时归 net-slow', async () => {
-  const wd = makeWatchdog({ heartbeatMs: 20 })
+  // 用假看门狗钉判定：真实定时器在并行满负载时会被拖到 >4× 间隔，误报 event-loop-stuck（全量跑时抓到过）
+  const wd = fakeWd({ heartbeatMs: 20, maxGap: 5, sinceLastBeat: 5 })
   try {
     await assert.rejects(
       () => withDeadline(() => new Promise(() => {}), { ms: 40, op: 'bili_search', watchdog: wd, inFlight: () => 1 }),
