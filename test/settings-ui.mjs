@@ -75,3 +75,17 @@ test('select 字段的 options 全在 DEFAULTS 或明确枚举里（防止漏选
     assert.ok(opts.includes(String(DEFAULTS[key])), 'default not in options: ' + key)
   }
 })
+
+test('诊断 tab：DiagnosePane 读 /health /deps /runlog，接进设置页 tab', () => {
+  const i = src.indexOf('function DiagnosePane()')
+  assert.ok(i > -1, 'DiagnosePane missing')
+  const block = src.slice(i, src.indexOf('function BiliOneSection()', i))
+  assert.match(block, /api\("GET", "\/health"\)/)
+  assert.match(block, /api\("GET", "\/deps"\)/)
+  assert.match(block, /api\("GET", "\/runlog\?n=20"\)/)
+  assert.ok(block.indexOf('/health') < block.indexOf('/deps'))
+  const tabs = src.slice(src.indexOf('bo-tabs', src.indexOf('function BiliOneSection')), src.indexOf('bo-tabs', src.indexOf('function BiliOneSection')) + 600)
+  assert.match(tabs, /\["diag", "诊断"\]/)
+  assert.match(src, /tab === "diag" \? h\(DiagnosePane\) : null/)
+  assert.ok(!/document\.cookie/.test(block), 'diagnose must not read cookies client-side')
+})

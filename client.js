@@ -729,6 +729,47 @@ window.__ModuleLoader__.load({
         h("div", { className: "bo-hint" }, note || "整份 config（含未在上面表单出现的键）；改成合法 JSON 后点应用，再点保存才会写盘。"),
       );
     }
+    function DiagnosePane() {
+      const [health, setHealth] = useState(null);
+      const [deps, setDeps] = useState(null);
+      const [run, setRun] = useState(null);
+      const [busy, setBusy] = useState(false);
+      const load = useCallback(() => {
+        setBusy(true);
+        Promise.all([
+          api("GET", "/health").catch((e) => ({ error: String((e && e.message) || e) })),
+          api("GET", "/deps").catch((e) => ({ error: String((e && e.message) || e) })),
+          api("GET", "/runlog?n=20").catch((e) => ({ error: String((e && e.message) || e) })),
+        ]).then(([h, d, r]) => { setHealth(h); setDeps(d); setRun(r); }).finally(() => setBusy(false));
+      }, []);
+      useEffect(() => { load(); }, [load]);
+      const dsum = deps && deps.deps ? deps.deps : deps;
+      const items = dsum && Array.isArray(dsum.items) ? dsum.items : [];
+      return h("div", { "data-bo-diag": "" },
+        h(Card, { title: "插件状态", desc: "GET /health —— 只报不碰，不读凭证不联网" },
+          health && !health.error ? h("div", { "data-bo-diag-health": "" },
+            h(Metric, { label: "ops", value: health.ops == null ? "?" : String(health.ops) }),
+            h(Metric, { label: "运行时长", value: health.uptimeSec == null ? "?" : Math.round(health.uptimeSec) + " 秒" }),
+            h(Metric, { label: "工作区", value: health.workspace || "（不限）" }),
+          ) : h("div", { className: "bo-err" }, health ? ("health 取不到：" + health.error) : "读取中…"),
+        ),
+        h(Card, { title: "依赖体检", desc: "GET /deps —— python / yt-dlp / ffmpeg / ffprobe / 数据目录（10 分钟缓存）" },
+          dsum && !dsum.error ? h("div", { "data-bo-diag-deps": "" },
+            h("div", { className: "bo-note" }, (dsum.status === "ok" ? "✓ " : "✗ ") + (dsum.text || "")),
+            items.map((it, i) => h(Row, { key: it.name || i, label: it.name || ("项 " + (i + 1)), hint: it.fix || "", children: h("span", { className: it.ok ? "bo-ok" : "bo-err" }, (it.ok ? "✓ " : "✗ ") + (it.detail || "")) })),
+          ) : h("div", { className: "bo-err" }, deps ? ("deps 取不到：" + deps.error) : "读取中…"),
+        ),
+        h(Card, { title: "最近运行", desc: "GET /runlog —— 上一轮刷站跑到哪一步" },
+          run && !run.error ? h("div", { "data-bo-diag-run": "" },
+            h("div", { className: "bo-note" }, "阶段：" + (run.stage || "?") + " · 来源：" + (run.source || "?")),
+            h("pre", { className: "bo-pre", style: { whiteSpace: "pre-wrap", maxHeight: 240, overflow: "auto" } }, (run.lines || []).join(String.fromCharCode(10)) || "（还没有运行记录）"),
+          ) : h("div", { className: "bo-err" }, run ? ("runlog 取不到：" + run.error) : "读取中…"),
+        ),
+        h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0 } },
+          h("button", { className: "bo-btn", disabled: busy, onClick: load }, busy ? "读取中…" : "重新读取"),
+        ),
+      );
+    }
     function BiliOneSection() {
       const [cfg, setCfg] = useState(null);
       const [defaults, setDefaults] = useState({});
@@ -1038,8 +1079,9 @@ window.__ModuleLoader__.load({
         traffic.coolingFor > 0 ? h("div", { className: "bo-err" }, `冷却中（${traffic.coolingFor} 秒后恢复）`) : traffic.manual ? h("div", { className: "bo-err" }, "手动停写") : null,
 
         h("div", { className: "bo-tabs", role: "tablist" },
-          [["daily", "日常"], ["account", "账号"], ["run", "运行"]].map(([v, label]) =>
+          [["daily", "日常"], ["account", "账号"], ["run", "运行"], ["diag", "诊断"]].map(([v, label]) =>
             h("button", { key: v, className: "bo-tab", "aria-selected": tab === v ? "true" : "false", onClick: () => setTab(v) }, label))),
+          tab === "diag" ? h(DiagnosePane) : null,
 
         /* ── 日常（谷时段+分组只在 daily tab 渲染） ── */
         tab === "daily" && h("div", { style: { marginTop: 6 } },
