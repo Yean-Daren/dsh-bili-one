@@ -362,6 +362,12 @@ window.__ModuleLoader__.load({
       "[data-bo-tab][aria-selected=true]{background:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.18));color:var(--dsw-alias-label-primary,inherit);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.12);}",
       // T5 兴趣 chips：胶囊小按钮，选中填品牌色。「全部」也走同一套，不特殊化。
       "[data-bo-interests]{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px;}",
+      "[data-bo-search]{position:relative;margin:4px 0 6px;}",
+      "[data-bo-search-input]{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;color:inherit;font:inherit;font-size:13px;outline:none;}",
+      "[data-bo-search-input]:focus{border-color:var(--bo-accent,#2563eb);}",
+      "[data-bo-suggest]{position:absolute;left:0;right:0;top:100%;z-index:5;margin-top:4px;padding:4px;border-radius:8px;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:var(--dsw-alias-bg-layer-1,#fff);box-shadow:0 8px 24px rgba(0,0,0,.12);display:flex;flex-direction:column;}",
+      "[data-bo-suggest-word]{appearance:none;border:0;background:transparent;color:inherit;font:inherit;font-size:13px;text-align:left;padding:6px 8px;border-radius:6px;cursor:pointer;}",
+      "[data-bo-suggest-word]:hover{background:var(--dsw-alias-bg-layer-3,rgba(127,127,127,.12));}",
       "[data-bo-interest]{appearance:none;border:1px solid var(--dsw-alias-bg-layer-3,rgba(127,127,127,.22));background:transparent;color:var(--dsw-alias-label-secondary,inherit);font:inherit;font-size:12px;line-height:1;padding:5px 10px;border-radius:999px;cursor:pointer;}",
       // chip 的强调色用 --bo-accent（#2563eb），不用 --dsw-alias-brand-primary —— 这个宿主主题下它是 #f9fafb（近白），
       // 选中态会变成白底白字（2026-12-08 3100 实机抓到的）
@@ -1441,13 +1447,34 @@ window.__ModuleLoader__.load({
     }
 
         const PANEL_TABS = [
-      { key: "home", label: "今日" },
+      { key: "home", label: "首页" },
       { key: "history", label: "历史" },
       { key: "fav", label: "收藏" },
       { key: "inbox", label: "消息" },
       { key: "settings", label: "设置" },
     ];
 
+    function HomeSearch({ onPick }) { // 蓝图12 §二：热搜词降级为首页顶部搜索框的联想下拉
+      const [q, setQ] = useState("");
+      const [words, setWords] = useState(null);
+      const [open, setOpen] = useState(false);
+      const load = () => {
+        if (words) return;
+        api("POST", "/op", { op: "bili_buzzwords", page: 1, size: 20 }).then((r) => {
+          const ws = ((r && r.buzzwords) || []).map((w) => (typeof w === "string" ? w : (w && w.word) || "")).filter(Boolean);
+          setWords(ws);
+        }).catch(() => setWords([]));
+      };
+      const list = (words || []).filter((w) => !q.trim() || w.indexOf(q.trim()) >= 0).slice(0, 8);
+      const go = (w) => { const t = String(w || q).trim(); if (!t) return; setOpen(false); onPick(t); };
+      return h("div", { "data-bo-search": "" },
+        h("input", { type: "search", placeholder: "搜点什么…", value: q, "data-bo-search-input": "", "aria-label": "搜索",
+          onFocus: () => { load(); setOpen(true); },
+          onInput: (e) => { load(); setOpen(true); setQ(e.currentTarget.value); },
+          onKeyDown: (e) => { if (e.key === "Enter") go(q); else if (e.key === "Escape") setOpen(false); } }),
+        open && list.length ? h("div", { "data-bo-suggest": "" },
+          list.map((w, i) => h("button", { key: i, type: "button", "data-bo-suggest-word": "", onMouseDown: (e) => { e.preventDefault(); go(w); } }, w))) : null);
+    }
     function HomePane({ st, openDetail }) { // r12: 蓝图13 §二 唯一新建页，纵向三段
       const [interest, setInterest] = useState(""); // T5: 兴趣过滤，空=全部
       // T5：兴趣词来自 GET /config 的 cfg.interests（设置页配）。自己拉一次，不走 prop ——
@@ -1468,6 +1495,7 @@ window.__ModuleLoader__.load({
       const ran = st ? (st.count ?? 0) : 0;
       const last = st && st.lastRunAt ? new Date(st.lastRunAt).toLocaleString("zh-CN", { hour12: false }) : "还没跑过";
       return h(React.Fragment, null,
+        h(HomeSearch, { onPick: (w) => setInterest(w) }), // 蓝图12 §二：搜什么走搜索框联想，不再单开热搜词 tab
         // T5：兴趣 chips —— 「全部」+ interests 每一项；不配兴趣时不渲染这行，不留空壳
         Array.isArray(interests) && interests.length ? h("div", { "data-bo-interests": "", role: "tablist" },
           [""].concat(interests).map((w) => h("button", {
@@ -1494,7 +1522,7 @@ window.__ModuleLoader__.load({
         h("button", { "data-bo-pg": "", onClick: () => onPage(page + 1) }, "下一页"));
     }
     function FeedPane({ openDetail, interest }) { // T5: interest 来自 HomePane 的兴趣 chips，空=不过滤
-      const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"], ["buzzwords", "\u70ed\u641c\u8bcd"]];
+      const SECS = [["recommend", "\u63a8\u8350"], ["hot", "\u70ed\u95e8"], ["rank", "\u6392\u884c"], ["weekly", "\u6bcf\u5468"]];
       const [sec, setSec] = useState("recommend");
       const [page, setPage] = useState(1); // T2: 分页 state
       const [st, setSt] = useState(null);
@@ -1503,17 +1531,12 @@ window.__ModuleLoader__.load({
         setSt({ loading: true }); // switch clears previous list (r7 s5)
         (async () => {
           try {
-            const body = sec === "buzzwords" ? { op: "bili_buzzwords", page, size: 20 } : sec === "hot" ? { op: "bili_hot", page, size: 20 } : sec === "rank" ? { op: "bili_rank", limit: 20 } : sec === "weekly" ? { op: "bili_weekly", limit: 20 } : { op: "bili_recommend", size: 20 };
+            const body = sec === "hot" ? { op: "bili_hot", page, size: 20 } : sec === "rank" ? { op: "bili_rank", limit: 20 } : sec === "weekly" ? { op: "bili_weekly", limit: 20 } : { op: "bili_recommend", size: 20 };
             const r = await api("POST", "/op", body);
             if (!alive) return;
             if (!r || r.ok === false) { setSt({ err: errText(r && (r.error || r.why)) || "load failed" }); return; }
-            if (sec === "buzzwords") {
-              const words = (r.buzzwords || []).map((w) => (typeof w === "string" ? w : w)).filter(Boolean);
-              setSt({ words });
-            } else {
               const list = Array.isArray(r) ? r : (r.videos || []); // weekly is a top-level array (r7 s1)
               setSt({ list });
-            }
           } catch (e) { if (alive) setSt({ err: String((e && e.message) || e) }); }
         })();
         return () => { alive = false; };
@@ -1552,15 +1575,6 @@ window.__ModuleLoader__.load({
       }
       if (st && st.err) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u5931\u8d25\uff1a" + st.err));
       if (st && st.loading) return h(React.Fragment, null, secBar, note("\u8bfb\u53d6\u4e2d\u2026"));
-      if (st && st.words) return h(React.Fragment, null, secBar, h("div", { "data-bo-list": "" },
-        st.words.map((w, i) => {
-          const word = typeof w === "string" ? w : (w.word || "");
-          const heat = typeof w === "string" ? "" : (w.heat ? "\u70ed\u5ea6 " + w.heat : "");
-          return h("div", { key: i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => window.open("https://search.bilibili.com/all?keyword=" + encodeURIComponent(word), "_blank") },
-            h("div", { "data-bo-item-body": "" },
-              h("div", { "data-bo-item-t": "" }, word),
-              heat ? h("div", { "data-bo-item-n": "" }, heat) : null));
-        })));
       const list = (st && st.list) || [];
       if (!list.length) return h(React.Fragment, null, secBar, note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9"));
       return h(React.Fragment, null, secBar,
@@ -1573,7 +1587,7 @@ window.__ModuleLoader__.load({
             h("div", { "data-bo-item-n": "" },
               [v.author, v.play != null ? "播放 " + nfmt(v.play) : "", v.duration ? fmtSec(v.duration) : "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))),
       ),
-      (sec === "hot" || sec === "buzzwords") ? h(Pager, { page, onPage: (p) => setPage(p) }) : null);
+      sec === "hot" ? h(Pager, { page, onPage: (p) => setPage(p) }) : null);
     }
 
     function fmtSec(sec) {

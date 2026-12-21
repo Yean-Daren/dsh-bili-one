@@ -62,12 +62,12 @@ test('前端 op 参数对齐（2026-12-21 实测修）：推荐/热门/排行/�
   assert.ok(!home.includes('bili_recommend'), 'HomePane 不再重复拉推荐（FeedPane 统一拉）')
   assert.ok(!/bili_recommend"\s*,\s*page/.test(src))
   const feed = src.slice(src.indexOf('function FeedPane('), src.indexOf('function fmtSec('))
-  assert.ok(feed.includes('bili_buzzwords", page, size: 20'))
   assert.ok(feed.includes('{ op: "bili_recommend", size: 20 }'), 'FeedPane 推荐用 size')
   assert.ok(feed.includes('bili_hot", page, size: 20'))
   assert.ok(feed.includes('bili_rank", limit: 20'))
   assert.ok(feed.includes('bili_weekly", limit: 20'))
-  assert.ok(/sec === "hot" \|\| sec === "buzzwords"/.test(feed), 'Pager 只在 hot/buzzwords 显示')
+  assert.ok(/sec === "hot" \? h\(Pager/.test(feed), "Pager 只在 hot 显示（热搜词已移出二级 tab）")
+  assert.ok(!feed.includes("buzzwords"), "热搜词不再占二级 tab（蓝图12 §二）")
 })
 
 test('前端错误话术：errText 把 {code,message,hint} 对象展开成文字，api 抛错走 errText', () => {
@@ -117,4 +117,18 @@ test('F5 收藏页双栏：左收藏夹列表 + 右内容网格（data-bo-favspl
   assert.ok(pane.includes('loadContent(ls[0].id, 1, null)'), '载完列表自动选首个夹并拉内容')
   assert.ok(pane.includes('return h("div", { "data-bo-favsplit": "" }, left, right)'), '双栏同时渲染')
   assert.ok(src.includes('[data-bo-favsplit]{display:grid;grid-template-columns:220px minmax(0,1fr)'), '双栏 CSS 存在')
+})
+
+test('蓝图12 §二：一级 tab 叫首页，热搜词降级为首页顶部搜索框联想', () => {
+  const tabs = src.match(/const PANEL_TABS = \[([\s\S]*?)\];/)[1]
+  assert.ok(tabs.includes('label: "首页"'), '一级 tab label 是 首页')
+  assert.ok(!tabs.includes('label: "今日"'), '不再叫 今日')
+  const secs = src.match(/const SECS = \[([\s\S]*?)\];/)[1]
+  assert.ok(!secs.includes('buzzwords'), '二级 tab 不含热搜词')
+  assert.ok(src.includes('function HomeSearch('), '有 HomeSearch 组件')
+  const home = src.slice(src.indexOf('function HomePane('), src.indexOf('function Pager('))
+  assert.ok(home.includes('h(HomeSearch'), 'HomePane 挂上搜索框')
+  const hs = src.slice(src.indexOf('function HomeSearch('), src.indexOf('function HomePane('))
+  assert.ok(hs.includes('bili_buzzwords'), '联想词来自 bili_buzzwords')
+  assert.ok(hs.includes('onPick'), '选中/回车交给 onPick')
 })
