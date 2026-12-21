@@ -557,6 +557,20 @@ window.__ModuleLoader__.load({
         open ? h('pre', { 'data-bo-pre': '' }, text) : null)
     }
 
+    /** 可折叠高级区（P3）：默认收起，点标题展开 —— 安装 / 日志 / 体检 这类不常动的高级项放这里。 */
+    function Fold({ label, desc, open, onToggle, children }) {
+      return h('div', { 'data-bo-fold': '', 'data-bo-logfold': '' },
+        h('button', {
+          'data-bo-fold-head': '', 'data-bo-logfold-head': '', 'data-open': open ? '' : undefined, type: 'button',
+          onClick: onToggle,
+        },
+          h('span', { 'data-bo-fold-caret': '', 'data-bo-logfold-caret': '' }, open ? '▾' : '▸'),
+          h('span', { 'data-bo-fold-label': '', 'data-bo-logfold-label': '' }, label),
+          desc ? h('span', { 'data-bo-fold-desc': '', 'data-bo-logfold-desc': '' }, desc) : null,
+          h('span', { 'data-bo-fold-hint': '', 'data-bo-logfold-hint': '' }, open ? '收起' : '展开')),
+        open ? h('div', { 'data-bo-fold-body': '' }, children) : null)
+    }
+
     /** 指标格 */
     function Metric({ label, value, tone }) {
       return h('div', { 'data-bo-metric': '', 'data-tone': tone || undefined },
@@ -742,6 +756,8 @@ window.__ModuleLoader__.load({
       const [deps, setDeps] = useState(null);
       const [run, setRun] = useState(null);
       const [busy, setBusy] = useState(false);
+      const [openDeps, setOpenDeps] = useState(false);
+      const [openRun, setOpenRun] = useState(false);
       const load = useCallback(() => {
         setBusy(true);
         Promise.all([
@@ -761,13 +777,13 @@ window.__ModuleLoader__.load({
             h(Metric, { label: "工作区", value: health.workspace || "（不限）" }),
           ) : h("div", { className: "bo-err" }, health ? ("health 取不到：" + health.error) : "读取中…"),
         ),
-        h(Card, { title: "依赖体检", desc: "GET /deps —— python / yt-dlp / ffmpeg / ffprobe / 数据目录（10 分钟缓存）" },
+        h(Fold, { label: "依赖体检", desc: "GET /deps —— python / yt-dlp / ffmpeg / ffprobe / 数据目录（10 分钟缓存）", open: openDeps, onToggle: () => setOpenDeps(!openDeps) },
           dsum && !dsum.error ? h("div", { "data-bo-diag-deps": "" },
             h("div", { className: "bo-note" }, (dsum.status === "ok" ? "✓ " : "✗ ") + (dsum.text || "")),
             items.map((it, i) => h(Row, { key: it.name || i, label: it.name || ("项 " + (i + 1)), hint: it.fix || "", children: h("span", { className: it.ok ? "bo-ok" : "bo-err" }, (it.ok ? "✓ " : "✗ ") + (it.detail || "")) })),
           ) : h("div", { className: "bo-err" }, deps ? ("deps 取不到：" + deps.error) : "读取中…"),
         ),
-        h(Card, { title: "最近运行", desc: "GET /runlog —— 上一轮刷站跑到哪一步" },
+        h(Fold, { label: "最近运行（日志）", desc: "GET /runlog —— 上一轮刷站跑到哪一步", open: openRun, onToggle: () => setOpenRun(!openRun) },
           run && !run.error ? h("div", { "data-bo-diag-run": "" },
             h("div", { className: "bo-note" }, "阶段：" + (run.stage || "?") + " · 来源：" + (run.source || "?")),
             h("pre", { className: "bo-pre", style: { whiteSpace: "pre-wrap", maxHeight: 240, overflow: "auto" } }, (run.lines || []).join(String.fromCharCode(10)) || "（还没有运行记录）"),
@@ -786,6 +802,7 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = useState("");
       const [err, setErr] = useState("");
       const [busy, setBusy] = useState("");
+      const [openSetup, setOpenSetup] = useState(false);
       const [qr, setQr] = useState(null);
       const [cookie, setCookie] = useState({ sessdata: "", bili_jct: "", buvid3: "", dedeuserid: "" });
       const [direction, setDirection] = useState("");
