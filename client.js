@@ -1764,11 +1764,16 @@ window.__ModuleLoader__.load({
       const [loaded, setLoaded] = useState(false);
       const [busy, setBusy] = useState(false);
       const [err, setErr] = useState("");
+      const [uni, setUni] = useState(null);
 
       const loadConvs = async () => {
         setBusy(true); setErr("");
         try {
-          const r = await api("POST", "/op", { op: "bili_dms" });
+          const [r, u] = await Promise.all([
+            api("POST", "/op", { op: "bili_dms" }),
+            api("POST", "/op", { op: "bili_inbox" }).catch(() => null),
+          ]);
+          if (u && u.ok) setUni(u);
           if (r && r.ok) { setMe(r.me || 0); setItems(r.items || []); setLoaded(true); }
           else setErr(errText(r && (r.error || r.why)) || "读取失败");
         } catch (e) { setErr(String(e && e.message || e)); }
@@ -1787,7 +1792,13 @@ window.__ModuleLoader__.load({
       if (fid !== 0 && !conv) return null;
 
       if (fid === 0) {
+        const uniSum = uni ? ["at", "chat", "reply", "recv_reply", "like", "coin", "danmu", "favorite", "sys_msg", "up", "recv_like"].reduce((n, k) => n + (Number(uni[k]) || 0), 0) : 0;
         return h("div", null,
+          uni ? h("div", { "data-bo-metrics": "" },
+            Metric({ label: "未读", value: String(uniSum), tone: uniSum > 0 ? "warn" : "ok" }),
+            Metric({ label: "私信", value: String(Number(uni.chat) || 0) }),
+            Metric({ label: "回复", value: String(Number(uni.reply) || 0) }),
+            Metric({ label: "@我", value: String(Number(uni.at) || 0) })) : null,
           loaded && !err && !items.length ? h("div", { "data-bo-empty": "" }, "\u6ca1\u6709\u79c1\u4fe1\u4f1a\u8bdd") : null,
           err ? h("div", { "data-bo-note": "" }, err + " \u2014\u2014 ", h("button", { "data-bo-chip": "", onClick: () => { setLoaded(false); loadConvs(); } }, "\u91cd\u8bd5")) : null,
           busy && !loaded ? h("div", { "data-bo-empty": "" }, "\u52a0\u8f7d\u4e2d\u2026") : null,

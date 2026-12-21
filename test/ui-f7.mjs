@@ -90,3 +90,15 @@ test('悬浮小窗 ×/— 能点（bar 的 pointerdown 不能吞掉 button 点�
   const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   assert.ok(src.includes('e.target.closest("button")'), 'onBarDown 跳过按钮')
 })
+
+test('F5 消息页四格 Metric 接线：InboxPane 拉 bili_inbox 并渲染 未读/私信/回复/@我', () => {
+  const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const i = src.indexOf('function InboxPane(')
+  assert.ok(i > 0)
+  const pane = src.slice(i, src.indexOf('function FavPane('))
+  assert.ok(pane.includes('"bili_inbox"'), 'InboxPane 调 bili_inbox')
+  assert.ok(pane.includes('"data-bo-metrics"'), 'InboxPane 渲染 Metric 行')
+  for (const label of ['未读', '私信', '回复', '@我']) assert.ok(pane.includes('label: "' + label + '"'), 'Metric ' + label)
+  assert.ok(pane.includes('Metric({ label: "未读"'), '用 Metric 组件')
+  assert.ok(/const \[r, u\] = await Promise\.all/.test(pane), 'bili_dms 与 bili_inbox 并发拉')
+})
