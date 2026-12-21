@@ -127,6 +127,7 @@ import { registerDiscover } from './lib/ops/discover.mjs'
 import { makeFeedPeek } from './lib/feed-peek.mjs'
 import { pipeFetch as audioPipeFetch } from './lib/audio-proxy.mjs' // 矩阵 :325 音频代理 pipeFetch（Range 透传 + 双端 abort + 强制 content-type）
 import { makeReasons } from './lib/reasons.mjs' // 矩阵 :268/:269 推荐理由（一句话 + /explain 长理由）
+import { makeDmWatch } from './lib/dm-watch.mjs' // 矩阵 :103 私信双向（轮询→代回→发，跨宿主锁+日额度）
 import { makeCurator } from './lib/curator.mjs' // 矩阵 :267 LLM 策展人（候选池 20+ 条挑 5 + 每句理由）
 import { lookCacheKey, makeLookCache, LOOK_TTL_MS } from './lib/look-cache.mjs' // 矩阵 :183 看视频结果缓存（sha1 key + 24h TTL）
 import { withTimeline } from './lib/timeline.mjs' // 矩阵 :157 时间轴 cues + timeline.exact（官方字幕 true / ASR 估算 false）
@@ -2758,6 +2759,30 @@ function applyInner(ctx, config) {
     file: join(paths.dir, 'curator.json'),
   })
 
+  // 私信双向（矩阵 :103，吸收自 dsh-bili-whale scheduler dmTick）：
+  // 轮询 unread>0 的会话 → 读最近几条 → reasons.ask 写一句 → call bili_send_message 发；
+  // dm-watch.lock 跨宿主锁（同 run-lock 纸条） + dmPerDay 日额度；默认关（dmWatchOn 且 dmMode ≠ off 才动）。
+  const dmWatch = makeDmWatch({
+    file: join(paths.dir, 'dm-watch.json'),
+    lockFile: join(paths.dir, 'dm-watch.lock'),
+    cfgGet: () => cfg,
+    listSessions: () => call('bili_dm_sessions', { size: 20 }),
+    readRecent: (uid) => call('bili_dm_recent', { talker_id: Number(uid) || 0, size: 10, pages: 1 }),
+    ask: (q) => reasons.ask(q),
+    send: async (uid, text) => call('bili_send_message', { receiver_uid: Number(uid) || 0, text: String(text ?? '') }, { write: true, kind: 'dm' }),
+    now: () => Date.now(),
+    log: (m) => log(m),
+  })
+
+  async function dmWatchTick() {
+    try {
+      const r = await dmWatch.tick()
+      if (r && r.ran && (r.replied || r.why === 'send-failed' || r.why === 'no-reply')) {
+        log(`私信双向：${r.why} uid=${r.uid ?? '-'} 今日 ${r.sentToday ?? '-'}/${r.quota ?? '-'}`)
+      }
+    } catch (e) { log(`私信双向 tick 出错（已兜住）：${e?.message ?? e}`) }
+  }
+
   registerMailbox({
     tool, mcpReady, call,
     simpleCall,
@@ -4233,6 +4258,7 @@ function applyInner(ctx, config) {
       inboxTick().catch(() => {}) // R-19：与刷站并行，互不阻塞
       dutyAutoTick().catch(() => {}) // :210 值班自动调度（dutyAuto 关着就直接返回）
       dynamicAutoTick().catch(() => {}) // :129 中途发动态调度（dynamicAutoOn 关着就直接返回）
+      dmWatchTick().catch(() => {}) // :103 私信双向按钟器（dmWatchOn 关着就直接返回）
       guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228 守护定时器
     }, 60_000)
     // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
