@@ -119,3 +119,10 @@ test('设置页高级项放 Fold（F6 / P3）：依赖体检与最近运行默�
   assert.ok(!/h\(Card, \{ title: "依赖体检"/.test(block), '依赖体检 still naked Card')
   assert.ok(!/h\(Card, \{ title: "最近运行"/.test(block), '最近运行 still naked Card')
 })
+
+test('设置页头像块只在「日常」tab 显示（与谷时段/字段组一致，其它 tab 不露）', () => {
+  const grp = src.match(/h\("div", \{ className: "bo-group", style: \{ marginTop: 8 \}, hidden: tab !== "daily" \}, "桌宠头像[^"]*"\)/)
+  assert.ok(grp, '头像 group 必须带 hidden: tab !== "daily"')
+  const rows = src.match(/h\("div", \{ className: "bo-rows", hidden: tab !== "daily" \},\s*\n\s*h\("div", \{ className: "bo-note" \}, avatar \?/)
+  assert.ok(rows, '头像 rows 容器必须同样 hidden: tab !== "daily"')
+})
