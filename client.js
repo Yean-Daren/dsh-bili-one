@@ -557,7 +557,7 @@ window.__ModuleLoader__.load({
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
-    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "记忆日记", "随叫随到", "运行环境", "通知"];
+    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "理由与模型", "值班", "心情", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
       { group: "刷站", kind: "switch", path: ["enabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
       { group: "刷站", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
@@ -614,6 +614,44 @@ window.__ModuleLoader__.load({
       { group: "通知", kind: "select", path: ["notifyType"], label: "通知方式", hint: "off=不推；webhook=推到网址；command=跑本地命令", options: ["off", "webhook", "command"] },
       { group: "通知", kind: "text", path: ["notifyUrl"], label: "webhook 地址", hint: "notifyType=webhook 时用" },
       { group: "通知", kind: "text", path: ["notifyCmd"], label: "通知命令", hint: "notifyType=command 时用（收到通知就跑这条）" },
+      /* 补齐：config.mjs DEFAULTS 全部键（windows 由上面的时段编辑器自绘） */
+      { group: "刷站", kind: "switch", path: ["noon"], label: "中午窗口开", hint: "旧两槽版中午窗口开关（windows 为空时生效）" },
+      { group: "刷站", kind: "switch", path: ["night"], label: "夜间窗口开", hint: "旧两槽版夜间窗口开关" },
+      { group: "刷站", kind: "text", path: ["noonWindow"], label: "中午窗口时段", hint: "HH:MM-HH:MM，旧两槽版" },
+      { group: "刷站", kind: "text", path: ["nightWindow"], label: "夜间窗口时段", hint: "HH:MM-HH:MM，跨零点写 18:00-09:00" },
+      { group: "挑片", kind: "number", path: ["shownRounds"], label: "重复抑制轮数", hint: "最近 N 轮推荐过的片子不再原样再给（0=关）" },
+      { group: "互动闸", kind: "number", path: ["deepTalkLimit"], label: "深聊审查上限", hint: "同人同视频来回聊满这么多轮就审一次（0=关）" },
+      { group: "互动闸", kind: "switch", path: ["favAuto"], label: "刷完自动收藏", hint: "本轮挑中的「值得看」自动收藏" },
+      { group: "互动闸", kind: "number", path: ["favAutoPerDay"], label: "自动收藏每日上限", hint: "0=关" },
+      { group: "互动闸", kind: "switch", path: ["enableHistoryWrites"], label: "允许自动写观看历史", hint: "写闸开关之一" },
+      { group: "私信与@", kind: "switch", path: ["inboxWatchOn"], label: "守评论区（未读总数）", hint: "每 inboxGapMin 分钟看一眼未读总数，比上次多就通知" },
+      { group: "私信与@", kind: "number", path: ["inboxGapMin"], label: "守评论区间隔（分钟）", hint: "多久查一次未读总数" },
+      { group: "动态分享", kind: "switch", path: ["dynamicAutoOn"], label: "到点自动发动态", hint: "3 小时窗一天一次" },
+      { group: "动态分享", kind: "text", path: ["dynamicTime"], label: "发动态起点 HH:MM", hint: "之后 3 小时窗内派一次" },
+      { group: "理由与模型", kind: "switch", path: ["explainOn"], label: "写推荐理由", hint: "给推荐片单写「为什么推这条」（/explain）" },
+      { group: "理由与模型", kind: "text", path: ["reasonStyle"], label: "理由语气风格", hint: "留空=默认" },
+      { group: "理由与模型", kind: "password", path: ["apiKey"], label: "DeepSeek API Key", hint: "留空=回落宿主当前模型；只存本机 config.json" },
+      { group: "理由与模型", kind: "text", path: ["apiBase"], label: "API 地址", hint: "OpenAI 兼容，默认 https://api.deepseek.com" },
+      { group: "理由与模型", kind: "text", path: ["apiModel"], label: "模型名", hint: "默认 deepseek-chat" },
+      { group: "值班", kind: "text", path: ["dutyProfile"], label: "值班 profile", hint: "留空=值班专用 bili-duty" },
+      { group: "值班", kind: "text", path: ["dutyModelProvider"], label: "值班模型 provider", hint: "留空跟宿主" },
+      { group: "值班", kind: "text", path: ["dutyModelName"], label: "值班模型名", hint: "留空跟宿主" },
+      { group: "值班", kind: "text", path: ["dutyMcpScript"], label: "MCP 脚本路径", hint: "值班子进程用的 MCP 桥脚本；留空用默认" },
+      { group: "值班", kind: "text", path: ["dutyDshCli"], label: "DSH CLI 路径", hint: "留空自动找" },
+      { group: "值班", kind: "switch", path: ["dutyAuto"], label: "自动值班总开关", hint: "60s tick 过闸后自动起一轮" },
+      { group: "值班", kind: "number", path: ["dutyPerDayMax"], label: "今日挑满多少条后停派", hint: "0=不看这条" },
+      { group: "值班", kind: "number", path: ["dutyRunsPerDay"], label: "每天最多自动值班轮数", hint: "0=不限" },
+      { group: "值班", kind: "number", path: ["dutyGapMin"], label: "两轮值班间隔（分钟）", hint: "最小 15" },
+      { group: "值班", kind: "switch", path: ["dutyValleyOnly"], label: "只在谷时值班", hint: "只在谷时窗口内自动值班" },
+      { group: "值班", kind: "switch", path: ["dutyNoon"], label: "值班中午窗口", hint: "12:00-14:00 一天只排一轮" },
+      { group: "值班", kind: "switch", path: ["dutyNight"], label: "值班夜间窗口", hint: "18:00-09:00" },
+      { group: "心情", kind: "number", path: ["moodHalfLifeHours"], label: "心情半衰（小时）", hint: "隔多久情绪回落一半" },
+      { group: "心情", kind: "number", path: ["moodTrigger"], label: "心情触发阈值", hint: "到多少开始影响行为" },
+      { group: "心情", kind: "number", path: ["moodRearm"], label: "心情解除阈值", hint: "回落到多少才重新计数" },
+      { group: "运行环境", kind: "text", path: ["activeAccount"], label: "当前账号名", hint: "credentials/<名>.json；留空=旧行为直读 bili_credential.json" },
+      { group: "运行环境", kind: "textarea", path: ["promptOverrides"], label: "提示词模板覆盖（JSON）", hint: "六个模板 {scan,watch,guard,review,batchReply,duty} 的本地覆盖，{{name}} 占位；留空=全部内置", rows: 5 },
+      { group: "运行环境", kind: "number", path: ["asrPerDay"], label: "本地 ASR 每日上限", hint: "0=不限；到上限自动熔断" },
+      { group: "运行环境", kind: "text", path: ["writePolicyPath"], label: "写授权书路径", hint: "人类授权写入的授权书 JSON 路径；留空=不启用第二层门控" },
     ];
 
     /* ── 谷时段编辑器（v0.4.9：后端 cfg.windows 已接通，这里负责增删/单独开关/改时间） ── */
@@ -648,6 +686,47 @@ window.__ModuleLoader__.load({
           h("button", { className: "bo-btn2 bo-btn", onClick: add }, "+ 添加时段"),
         ),
         h("div", { className: "bo-note", style: { marginTop: 4 } }, "跨零点：开始 18:00、结束 09:00。开关关掉=这一段不生效；全关=工作日不自动刷。改完点下面「保存」。"),
+      );
+    }
+    /** 全部设置的 JSON 直改（调试用）：文本与 cfg 保持同步，解析失败只提示不动 cfg */
+    function JsonEditor({ cfg, onApply }) {
+      const [text, setText] = useState("");
+      const [note, setNote] = useState("");
+      const last = useRef("");
+      useEffect(() => {
+        const pretty = JSON.stringify(cfg || {}, null, 2);
+        if (last.current !== pretty) {
+          last.current = pretty;
+          setText(pretty);
+        }
+      }, [cfg]);
+      const apply = () => {
+        try {
+          const next = JSON.parse(text);
+          if (!next || typeof next !== "object" || Array.isArray(next)) {
+            setNote("要一个对象（{...}），不是数组或别的");
+            return;
+          }
+          onApply(next);
+          setNote("已应用到上面的表单，记得点「保存」");
+        } catch (e) {
+          setNote("JSON 解析失败：" + String((e && e.message) || e));
+        }
+      };
+      return h("div", { className: "bo-sub", "data-bo-json-editor": "" },
+        h("textarea", {
+          className: "bo-input bo-wide",
+          rows: 8,
+          spellCheck: false,
+          value: text,
+          "aria-label": "整份设置 JSON",
+          onChange: (e) => setText(e.target.value),
+        }),
+        h("div", { className: "bo-actions", style: { borderTop: "none", paddingTop: 0 } },
+          h("button", { className: "bo-btn2 bo-btn", onClick: apply }, "应用 JSON 到表单"),
+          h("button", { className: "bo-btn2 bo-btn", onClick: () => { try { setText(JSON.stringify(JSON.parse(text), null, 2)); setNote("已格式化"); } catch (e) { setNote("JSON 解析失败：" + String((e && e.message) || e)); } } }, "格式化"),
+        ),
+        h("div", { className: "bo-hint" }, note || "整份 config（含未在上面表单出现的键）；改成合法 JSON 后点应用，再点保存才会写盘。"),
       );
     }
     function BiliOneSection() {
@@ -887,6 +966,40 @@ window.__ModuleLoader__.load({
                 ),
               ),
           });
+        if (f.kind === "select") {
+          const opts = (f.options || []).slice();
+          if (value != null && String(value) !== "" && !opts.includes(String(value))) opts.push(String(value));
+          if (!opts.length) opts.push("");
+          return h(
+            "select",
+            {
+              className: "bo-input bo-wide",
+              value: value == null ? opts[0] : String(value),
+              onChange: (e) => setCfg((c) => setPath(c, f.path, e.target.value)),
+              "aria-label": f.label,
+              disabled: !!f.readOnly,
+            },
+            opts.map((o) => h("option", { key: o, value: o }, o || "（空）")),
+          );
+        }
+        if (f.kind === "textarea")
+          return h("textarea", {
+            className: "bo-input bo-wide",
+            rows: f.rows || 4,
+            value: value == null ? "" : String(value),
+            placeholder: def == null ? "" : `默认：${def}`,
+            spellCheck: false,
+            onChange: (e) => setCfg((c) => setPath(c, f.path, e.target.value)),
+          });
+        if (f.kind === "password")
+          return h("input", {
+            className: "bo-input bo-wide",
+            type: "password",
+            autoComplete: "off",
+            value: value == null ? "" : String(value),
+            placeholder: def == null ? "" : `默认：${def === "" ? "（空）" : def}`,
+            onChange: (e) => setCfg((c) => setPath(c, f.path, e.target.value)),
+          });
         return h("input", {
           className: "bo-input bo-wide",
           type: "text",
@@ -894,14 +1007,6 @@ window.__ModuleLoader__.load({
           placeholder: def == null ? "" : `默认：${def}`,
           onChange: (e) => setCfg((c) => setPath(c, f.path, e.target.value)),
         });
-      if (f.kind === "select") {
-        const opts = f.options || [];
-        return h(
-          "select",
-          { className: "bo-input", value: String(v), onChange: (e) => set(f.path, e.target.value), disabled: !!f.readOnly, "aria-label": f.label },
-          opts.map((o) => h("option", { key: o, value: o }, o)),
-        );
-      }
       };
 
       const badges = [
@@ -968,6 +1073,11 @@ window.__ModuleLoader__.load({
             ),
           ),
         ),
+        tab === "daily"
+          ? h("div", { style: { marginTop: 14 } },
+              h("div", { className: "bo-group" }, "调试：整份设置（JSON）"),
+              h(JsonEditor, { cfg, onApply: (next) => setCfg((c) => Object.assign({}, c, next)) }))
+          : null,
         h(
           "div",
           { className: "bo-actions", hidden: tab !== "daily" },

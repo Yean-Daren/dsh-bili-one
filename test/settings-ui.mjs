@@ -1,0 +1,77 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { DEFAULTS } from '../lib/config.mjs'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const src = readFileSync(join(root, 'client.js'), 'utf8')
+const fieldsBlock = src.match(/const FIELDS = \[([\s\S]*?)\n    \];/)[1]
+const paths = [...fieldsBlock.matchAll(/path: \["([A-Za-z0-9_]+)"\]/g)].map((m) => m[1])
+const fieldEntries = [...fieldsBlock.matchAll(/\{ group: "([^"]+)", kind: "([^"]+)", path: \["([A-Za-z0-9_]+)"\]/g)].map((m) => ({ group: m[1], kind: m[2], path: m[3] }))
+
+test('设置页 FIELDS 覆盖 config.mjs 全部默认键（windows 由时段编辑器自绘）', () => {
+  const keys = Object.keys(DEFAULTS)
+  const missing = keys.filter((k) => !paths.includes(k))
+  assert.deepEqual(missing, ['windows'])
+  assert.equal(fieldEntries.length, keys.length - 1)
+})
+
+test('每个字段的 group 都在 GROUPS 里，且每个组至少一条', () => {
+  const groups = [...src.match(/const GROUPS = \[([^\]]+)\];/)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1])
+  for (const f of fieldEntries) assert.ok(groups.includes(f.group), 'group missing: ' + f.group)
+  for (const g of groups) assert.ok(fieldEntries.some((f) => f.group === g), 'empty group: ' + g)
+})
+
+test('字段 path 不重复', () => {
+  assert.equal(new Set(paths).size, paths.length)
+})
+
+test('fieldControl 的 select 分支是活代码：排在默认明文 input 之前，且用 setCfg 写回', () => {
+  const start = src.indexOf('const fieldControl = (f) => {')
+  const body = src.slice(start, src.indexOf('const badges = [', start))
+  const sel = body.indexOf('if (f.kind === "select")')
+  const txt = body.lastIndexOf('type: "text"')
+  assert.ok(sel > -1, 'select branch missing')
+  assert.ok(txt > -1, 'text fallback missing')
+  assert.ok(sel < txt, 'select branch must come before the default text input')
+  const selBlock = body.slice(sel, body.indexOf('if (f.kind === "textarea")', sel))
+  assert.match(selBlock, /setCfg\(\(c\) => setPath\(c, f\.path, e\.target\.value\)\)/)
+  assert.ok(!/String\(v\)/.test(body), 'no dead v reference')
+  assert.ok(!/onChange: \(e\) => set\(/.test(body), 'no undefined set() call')
+})
+
+test('fieldControl 支持 textarea 与 password 控件', () => {
+  assert.match(src, /f\.kind === "textarea"/)
+  assert.match(src, /f\.kind === "password"/)
+  const kinds = new Set(fieldEntries.map((f) => f.kind))
+  for (const k of kinds) {
+    assert.ok(['switch', 'number', 'list', 'select', 'textarea', 'password', 'text'].includes(k), 'unknown kind: ' + k)
+  }
+})
+
+test('apiKey 用 password 控件，promptOverrides 用 textarea', () => {
+  const api = fieldEntries.find((f) => f.path === 'apiKey')
+  const po = fieldEntries.find((f) => f.path === 'promptOverrides')
+  assert.equal(api.kind, 'password')
+  assert.equal(po.kind, 'textarea')
+})
+
+test('JSON 调试编辑器存在且接进日常 tab（应用走 setCfg，不直接写盘）', () => {
+  assert.match(src, /function JsonEditor\(/)
+  assert.match(src, /"data-bo-json-editor": ""/)
+  assert.match(src, /JSON\.parse\(text\)/)
+  assert.match(src, /onApply\(next\)/)
+  assert.match(src, /h\(JsonEditor, \{ cfg, onApply: \(next\) => setCfg\(/)
+  assert.match(src, /调试：整份设置（JSON）/)
+})
+
+test('select 字段的 options 全在 DEFAULTS 或明确枚举里（防止漏选项）', () => {
+  for (const m of fieldsBlock.matchAll(/kind: "select", path: \["([A-Za-z0-9_]+)"\][^\n]*options: \[([^\]]+)\]/g)) {
+    const key = m[1]
+    const opts = [...m[2].matchAll(/"([^"]+)"/g)].map((x) => x[1])
+    assert.ok(opts.length >= 2, 'select needs options: ' + key)
+    assert.ok(opts.includes(String(DEFAULTS[key])), 'default not in options: ' + key)
+  }
+})
