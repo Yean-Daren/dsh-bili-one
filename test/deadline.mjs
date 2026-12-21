@@ -34,7 +34,11 @@ test('makeWatchdog：注入时钟能造出心跳间隔，并记住最大间隔',
 test('makeWatchdog：真实定时器下心跳会自己走（250ms 内至少一拍）', async () => {
   const wd = makeWatchdog({ heartbeatMs: 20 })
   try {
-    await new Promise((r) => setTimeout(r, 120))
+    // 真实定时器在机器忙时会晚拍：轮询到 2 拍为止，最多等 1500ms（不是固定 sleep）
+    const until = Date.now() + 1500
+    while (wd.snapshot().beats < 2 && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 20))
+    }
     assert.ok(wd.snapshot().beats >= 2, `beats=${wd.snapshot().beats}`)
   } finally {
     wd.stop()

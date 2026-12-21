@@ -142,6 +142,7 @@ import { makeGuardTimer, parseGuardPollMs } from './lib/guard-timer.mjs' // :228
 import { judgeAutoGate } from './lib/auto-gate.mjs' // 五级闸门自动调度（矩阵 :211）
 import { makeRunLock } from './lib/run-lock.mjs' // 运行锁 run-lock.json + 看门狗（矩阵 :95）
 import { makeDutyRunner, resolveDsh, DUTY_LOCK_FILE, dutyPrompt } from './lib/duty-run.mjs' // 矩阵 :93 独立 dsh 子进程跑一轮值班
+import { dutyMcpTools } from './lib/duty-tools.mjs' // 矩阵 :96 / :214 值班轮 MCP 白名单（只读 + 按守卫开的转写/回复）
 import { makeDutySafe, judgeDutyAuto, bumpDutyState, rollbackDutyState } from './lib/duty-schedule.mjs' // 矩阵 :210 值班统一安全入口 + 自动调度（手动/自动/守护三入口汇一个 runDutySafe）
 import { judgeDynamicAuto, bumpDynamicTick, rollbackDynamicTick, buildDynamicPrompt } from './lib/dynamic-schedule.mjs' // 矩阵 :129 中途发动态调度（dynamicTime 起 3 小时窗 + 日额度 + 间隔）
 import { ensureDutyProfile, effectiveProfile, writeOverlay, addPluginToProfile, installPluginArgs, DUTY_PROFILE_NAME } from './lib/duty-profile.mjs' // 矩阵 :94/:235 值班 profile 装配 / overlay / 装线路插件
@@ -4013,7 +4014,7 @@ function applyInner(ctx, config) {
     const ov = writeOverlay({
       file: dutyOverlayFile,
       model: (provider && model) ? { provider, model } : null,
-      mcp: mcpScript ? { pythonPath: process.env.BILI_PYTHON || 'python', script: mcpScript } : null,
+      mcp: mcpScript ? { pythonPath: process.env.BILI_PYTHON || 'python', script: mcpScript, envTools: dutyMcpTools(cfg) } : null,
     })
     if (!ov.ok) return { ok: false, error: '写值班 overlay 失败：' + (ov.error || '') }
     return { ok: true, profile: prof, overlay: dutyOverlayFile }
