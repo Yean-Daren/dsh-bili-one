@@ -373,6 +373,17 @@ window.__ModuleLoader__.load({
     const inject = ["slots", "layout"];
     const NS = "bili-one";
 
+    function errText(e) {
+      if (!e) return "";
+      if (typeof e === "string") return e;
+      if (e && e.message != null) return typeof e.message === "string" ? e.message : errText(e.message);
+      if (e && e.why != null) return typeof e.why === "string" ? e.why : errText(e.why);
+      if (e && e.error != null) return errText(e.error);
+      if (e && e.code != null) return String(e.code);
+      try { const s = JSON.stringify(e); if (s && s !== "{}") return s; } catch (_) {}
+      return String(e);
+    }
+
     async function api(method, path, body) {
       const res = await fetch(API + path, {
         method,
@@ -388,7 +399,7 @@ window.__ModuleLoader__.load({
       }
       if (!res.ok || !data || data.ok === false) {
         const why401 = res.status === 401 ? "（未登录 / 没权限）" : res.status === 403 ? "（被宿主拦了）" : "";
-        throw new Error((data && (data.error || data.why)) || `${method} ${path} 失败（HTTP ${res.status}）${why401}`);
+        throw new Error(errText(data && (data.error || data.why)) || `${method} ${path} 失败（HTTP ${res.status}）${why401}`);
       }
       return data;
     }
@@ -917,7 +928,7 @@ window.__ModuleLoader__.load({
           const r = await api("POST", "/op", { op: "bili_setup" });
           if (r && r.ok === false) {
             setInst(null);
-            setErr(`安装失败：${r.error || r.why || ""}`);
+            setErr(`安装失败：${errText(r.error || r.why)}`);
             return;
           }
           const d = (r && (r.result || r.data)) || r || {};
@@ -938,7 +949,7 @@ window.__ModuleLoader__.load({
         setMsg("");
         try {
           const r = await api("POST", "/run", { direction });
-          setMsg(r.ok ? `已派出去了：childId ${r.childId || "?"}。它看完会把报告送回会话。` : `没派出去：${r.error || r.why || ""}`);
+          setMsg(r.ok ? `已派出去了：childId ${r.childId || "?"}。它看完会把报告送回会话。` : `没派出去：${errText(r.error || r.why)}`);
           load();
         } catch (e) {
           setErr(String(e.message || e));
@@ -1119,7 +1130,7 @@ window.__ModuleLoader__.load({
           h("button", { className: "bo-btn2 bo-btn", disabled: busy !== "", onClick: load }, "刷新"),
           h("button", { className: "bo-btn2 bo-btn", onClick: () => { api("POST", "/open", { what: "out" }).then((r) => setMsg("已打开报告目录：" + (r.opened || ""))).catch((e) => setMsg("打开失败：" + (e && e.message ? e.message : e))) }, title: "在文件管理器中打开每轮报告目录" }, "打开报告目录"),
           h("button", { className: "bo-btn2 bo-btn", onClick: () => { api("POST", "/open", { what: "data" }).then((r) => setMsg("已打开数据目录：" + (r.opened || ""))).catch((e) => setMsg("打开失败：" + (e && e.message ? e.message : e))) }, title: "在文件管理器中打开数据目录" }, "打开数据目录"),
-          h("button", { className: "bo-btn2 bo-btn", onClick: () => { api("POST", "/ffmpeg/install").then((r) => setMsg(r && r.running ? ("ffmpeg 安装中：" + (r.phase || "")) : (r && r.done ? ("ffmpeg 装好了：" + r.done.ffmpeg) : (r && r.error ? ("ffmpeg 安装失败：" + r.error) : "已提交")))).catch((e) => setMsg("安装失败：" + (e && e.message ? e.message : e))) }, title: "缺 ffmpeg 时一键下载官方静态构建到 ~/.dsh/tools/ffmpeg/bin" }, "安装 ffmpeg"),
+          h("button", { className: "bo-btn2 bo-btn", onClick: () => { api("POST", "/ffmpeg/install").then((r) => setMsg(r && r.running ? ("ffmpeg 安装中：" + (r.phase || "")) : (r && r.done ? ("ffmpeg 装好了：" + r.done.ffmpeg) : (r && r.error ? ("ffmpeg 安装失败：" + errText(r.error)) : "已提交")))).catch((e) => setMsg("安装失败：" + (e && e.message ? e.message : e))) }, title: "缺 ffmpeg 时一键下载官方静态构建到 ~/.dsh/tools/ffmpeg/bin" }, "安装 ffmpeg"),
         ),
 
         /* ── 账号 ── */
@@ -1423,7 +1434,7 @@ window.__ModuleLoader__.load({
         let alive = true;
         (async () => {
           try {
-            const r = await api("POST", "/op", { op: "bili_recommend", page: 1, count: 20 });
+            const r = await api("POST", "/op", { op: "bili_recommend", size: 20 });
             if (!alive) return;
             const list = Array.isArray(r) ? r : (r.videos || []); // contract 11: {success,count,videos}
             setNext({ list: list.slice(0, 3) });
@@ -1482,10 +1493,10 @@ window.__ModuleLoader__.load({
         setSt({ loading: true }); // switch clears previous list (r7 s5)
         (async () => {
           try {
-            const body = sec === "buzzwords" ? { op: "bili_buzzwords" } : { op: "bili_" + sec, page, count: 20 };
+            const body = sec === "buzzwords" ? { op: "bili_buzzwords", page, size: 20 } : sec === "hot" ? { op: "bili_hot", page, size: 20 } : sec === "rank" ? { op: "bili_rank", limit: 20 } : sec === "weekly" ? { op: "bili_weekly", limit: 20 } : { op: "bili_recommend", size: 20 };
             const r = await api("POST", "/op", body);
             if (!alive) return;
-            if (!r || r.ok === false) { setSt({ err: (r && (r.error || r.why)) || "load failed" }); return; }
+            if (!r || r.ok === false) { setSt({ err: errText(r && (r.error || r.why)) || "load failed" }); return; }
             if (sec === "buzzwords") {
               const words = (r.buzzwords || []).map((w) => (typeof w === "string" ? w : w)).filter(Boolean);
               setSt({ words });
@@ -1510,7 +1521,7 @@ window.__ModuleLoader__.load({
           try {
             const r = await api("POST", "/op", { op: "bili_search", keyword: interest, num: 30 });
             if (!alive) return;
-            if (!r || r.ok === false) { setSrch({ err: (r && (r.error || r.why)) || "load failed" }); return; }
+            if (!r || r.ok === false) { setSrch({ err: errText(r && (r.error || r.why)) || "load failed" }); return; }
             setSrch({ list: (r.videos || r.list || []).filter(Boolean) });
           } catch (e) { if (alive) setSrch({ err: String((e && e.message) || e) }); }
         })();
@@ -1542,7 +1553,7 @@ window.__ModuleLoader__.load({
         })));
       const list = (st && st.list) || [];
       if (!list.length) return h(React.Fragment, null, secBar, note("\u8fd9\u4e00\u7c7b\u8fd8\u6ca1\u6709\u5185\u5bb9"));
-      return h(React.Fragment, null,
+      return h(React.Fragment, null, secBar,
       h("div", { "data-bo-list": "" },
         list.map((v, i) => h("div", { key: (v.bvid || "") + i, "data-bo-item": "", "data-bo-clickable": "", onClick: () => v.bvid && openDetail(v, list.filter(Boolean).map((it) => ({ bvid: it.bvid, title: it.title, cover: API + "/cover?bv=" + it.bvid }))) },
           v.bvid ? h("img", { "data-bo-cover": "", src: v.pic || (API + "/cover?bv=" + v.bvid), loading: "lazy", alt: "",
@@ -1552,7 +1563,7 @@ window.__ModuleLoader__.load({
             h("div", { "data-bo-item-n": "" },
               [v.author, v.play != null ? "播放 " + nfmt(v.play) : "", v.duration ? fmtSec(v.duration) : "", v.badge || ""].filter(Boolean).join(" \u00b7 "))))),
       ),
-      h(Pager, { page, onPage: (p) => setPage(p) }));
+      (sec === "hot" || sec === "buzzwords") ? h(Pager, { page, onPage: (p) => setPage(p) }) : null);
     }
 
     function fmtSec(sec) {
@@ -1584,7 +1595,7 @@ window.__ModuleLoader__.load({
         try {
           const r = await api("POST", "/op", { op: "bili_feedback", bvid: v.bvid, action });
           if (r && r.ok) setFb(action === "none" ? "已撤销" : action === "like" ? "已赞" : action === "dislike" ? "已踩" : "已标无感");
-          else setFb((r && (r.error || r.why)) || "没成功");
+          else setFb(errText(r && (r.error || r.why)) || "没成功");
         } catch (e) { setFb(String((e && e.message) || e)); }
       }, [v.bvid]);
       const [cmts, setCmts] = useState(null);
@@ -1600,7 +1611,7 @@ window.__ModuleLoader__.load({
           const r = await api("POST", "/op", { op: "bili_asr", bvid: v.bvid });
           if (r && Array.isArray(r.segments) && r.segments.length) setAsr({ segs: r.segments });
           else if (r && r.hint) setAsr({ msg: r.hint });
-          else if (r && r.error) setAsr({ err: String(r.error) });
+          else if (r && r.error) setAsr({ err: errText(r.error) });
           else setAsr({ msg: "没有返回可用转写" });
         } catch (e) { setAsr({ err: String((e && e.message) || e) }); }
       };
@@ -1609,8 +1620,8 @@ window.__ModuleLoader__.load({
         try {
           const r = await api("POST", "/op", { op: "bili_ocr", bvid: v.bvid, at: at });
           const fr = r && Array.isArray(r.frames) && r.frames.length ? r.frames[0] : null;
-          const t = fr ? (fr.text || "(这一帧没有可读文字)") : (r && r.error ? String(r.error) : "(空响应)");
-          setFrames((m) => ({ ...m, [at]: (r && r.error) ? { err: String(r.error) } : { text: t } }));
+          const t = fr ? (fr.text || "(这一帧没有可读文字)") : (r && r.error ? errText(r.error) : "(空响应)");
+          setFrames((m) => ({ ...m, [at]: (r && r.error) ? { err: errText(r.error) } : { text: t } }));
         } catch (e) { setFrames((m) => ({ ...m, [at]: { err: String((e && e.message) || e) } })); }
       };
       useEffect(() => {
@@ -1627,7 +1638,7 @@ window.__ModuleLoader__.load({
         setBusy(true); setErr(null);
         try {
           const r = await api("POST", "/op", { op: "bili_comments", bvid: v.bvid, num: 30 });
-          if (r && r.error) setErr(String(r.error));
+          if (r && r.error) setErr(errText(r.error));
           setCmts((r && Array.isArray(r.comments)) ? r.comments : []);
         } catch (e) { setErr(String(e && e.message || e)); } finally { setBusy(false); }
       };
@@ -1717,7 +1728,7 @@ window.__ModuleLoader__.load({
           const qs = new URLSearchParams({ ps: "30", direction: "forward" });
           if (cursor && cursor.max) { qs.set("max", String(cursor.max)); if (cursor.view_at) qs.set("viewAt", String(cursor.view_at)); }
           const r = await api("GET", "/history?" + qs.toString());
-          if (!r || r.ok === false) throw new Error((r && (r.error || r.why)) || "load failed");
+          if (!r || r.ok === false) throw new Error(errText(r && (r.error || r.why)) || "load failed");
           const list = Array.isArray(r.list) ? r.list : [];
           const merged = cursor ? ((prev && prev.list) || []).concat(list) : list;
           setSt({ list: merged, cursor: r.cursor || null, done: !r.cursor || list.length === 0 });
@@ -1784,7 +1795,7 @@ window.__ModuleLoader__.load({
         try {
           const r = await api("POST", "/op", { op: "bili_dms" });
           if (r && r.ok) { setMe(r.me || 0); setItems(r.items || []); setLoaded(true); }
-          else setErr((r && (r.error || r.why)) || "读取失败");
+          else setErr(errText(r && (r.error || r.why)) || "读取失败");
         } catch (e) { setErr(String(e && e.message || e)); }
         setBusy(false);
       };
@@ -1793,7 +1804,7 @@ window.__ModuleLoader__.load({
         try {
           const r = await api("POST", "/op", { op: "bili_dmlog", uid: uid });
           if (r && r.ok) { setMsgs((r.items || []).slice().sort((a, b) => (a.ts || 0) - (b.ts || 0))); setLoaded(true); }
-          else setErr((r && (r.error || r.why)) || "读取失败");
+          else setErr(errText(r && (r.error || r.why)) || "读取失败");
         } catch (e) { setErr(String(e && e.message || e)); }
         setBusy(false);
       };

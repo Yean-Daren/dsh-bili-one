@@ -55,3 +55,31 @@ test('F7：注释里的注入点数与实现一致（四个）', () => {
   assert.equal(n, 4, '实际 slots.inject 调用数')
   assert.ok(src.includes('四个注入点'))
 })
+
+test('前端 op 参数对齐（2026-12-21 实测修）：推荐/热门/排行/每周/热搜词 各用对参数', () => {
+  // HomePane 推荐不能用 page/count（后端 BAD_PARAM：这个动作不收参数：page, count）
+  assert.ok(src.includes('{ op: "bili_recommend", size: 20 }'), 'HomePane 推荐用 size')
+  assert.ok(!/bili_recommend"\s*,\s*page/.test(src))
+  const feed = src.slice(src.indexOf('function FeedPane('), src.indexOf('function fmtSec('))
+  assert.ok(feed.includes('bili_buzzwords", page, size: 20'))
+  assert.ok(feed.includes('bili_hot", page, size: 20'))
+  assert.ok(feed.includes('bili_rank", limit: 20'))
+  assert.ok(feed.includes('bili_weekly", limit: 20'))
+  assert.ok(/sec === "hot" \|\| sec === "buzzwords"/.test(feed), 'Pager 只在 hot/buzzwords 显示')
+})
+
+test('前端错误话术：errText 把 {code,message,hint} 对象展开成文字，api 抛错走 errText', () => {
+  assert.ok(src.includes('function errText('))
+  const i = src.indexOf('async function api(')
+  const body = src.slice(i, i + 900)
+  assert.ok(body.includes('errText('), 'api 抛错用 errText')
+  assert.ok(!body.includes('new Error((data && (data.error || data.why))'), '不再把对象直接塞进 Error')
+})
+
+test('FeedPane 非空列表分支保留子 tab 条（防加载完子 tab 消失）', () => {
+  const feed = src.slice(src.indexOf('function FeedPane('), src.indexOf('function fmtSec('))
+  const idx = feed.indexOf('if (!list.length)')
+  assert.ok(idx > 0)
+  const tail = feed.slice(idx)
+  assert.ok(tail.includes('return h(React.Fragment, null, secBar,'), 'list 分支 return 带 secBar')
+})
