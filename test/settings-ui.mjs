@@ -126,3 +126,7 @@ test('设置页头像块只在「日常」tab 显示（与谷时段/字段组一
   const rows = src.match(/h\("div", \{ className: "bo-rows", hidden: tab !== "daily" \},\s*\n\s*h\("div", \{ className: "bo-note" \}, avatar \?/)
   assert.ok(rows, '头像 rows 容器必须同样 hidden: tab !== "daily"')
 })
+
+test('hidden 属性压得住 .bo-rows 的 display:flex（[hidden]{display:none!important} 必须存在）', () => {
+  assert.match(src, /\[hidden\]\{display:none!important\}/)
+})

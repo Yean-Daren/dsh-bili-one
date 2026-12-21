@@ -28,6 +28,7 @@ window.__ModuleLoader__.load({
       ".bo-title{margin:0;font-size:16px;font-weight:500;line-height:24px}",
       ".bo-intro{color:var(--dsw-alias-label-tertiary);margin:0 0 4px;font-size:13px;line-height:20px}",
       ".bo-group{margin-top:14px;font-size:13px;font-weight:600;line-height:20px}",
+      "[hidden]{display:none!important}",
       ".bo-sub{border:1px solid var(--dsw-alias-border-l1,rgba(127,127,127,.22));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1,transparent);padding:10px 12px;display:flex;flex-direction:column;gap:8px}",
       ".bo-wtag{font-size:11px;line-height:18px;padding:1px 8px;border-radius:6px;white-space:nowrap}",
       ".bo-wtag-on{color:#3fb950;background:color-mix(in srgb,#3fb950 14%,transparent)}",
