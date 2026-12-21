@@ -1084,6 +1084,11 @@ window.__ModuleLoader__.load({
           "这台机器上原来有三个刷 B站 的插件，这里是它们合起来的那一个 —— 别的入口别再开，会重复操作。",
         ),
         h("div", { className: "bo-badges" }, badges),
+        h("div", { "data-bo-setmetrics": "", "data-bo-metrics": "", "data-bo-auto": "" },
+          h(Metric, { label: "今日已刷", value: `${st.count ?? 0}/${st.perDay ?? "-"} 轮`, tone: (st.perDay > 0 && (st.count ?? 0) >= st.perDay) ? "warn" : "ok" }),
+          h(Metric, { label: "待看队列", value: String(st.queue ?? 0), tone: (st.queue ?? 0) > 0 ? "warn" : "ok" }),
+          h(Metric, { label: "MCP 桥", value: st.mcpRunning ? "在跑" : "没跑", tone: st.mcpRunning ? "ok" : "warn" }),
+        ),
         traffic.coolingFor > 0 ? h("div", { className: "bo-err" }, `冷却中（${traffic.coolingFor} 秒后恢复）`) : traffic.manual ? h("div", { className: "bo-err" }, "手动停写") : null,
 
         h("div", { className: "bo-tabs", role: "tablist" },

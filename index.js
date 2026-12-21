@@ -4593,6 +4593,8 @@ async function coverFor(req, res, bv, u) {
         health: health.summary(),
         tickAlive: Boolean(tickTimer),
         lastTickAt,
+        queue: (() => { try { const l = laterStore.list(); return l && l.ok ? (l.pending | 0) : 0 } catch { return 0 } })(),
+        mcpRunning: Boolean(mcp.running),
       }
     }),
 

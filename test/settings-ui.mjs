@@ -89,3 +89,17 @@ test('诊断 tab：DiagnosePane 读 /health /deps /runlog，接进设置页 tab'
   assert.match(src, /tab === "diag" \? h\(DiagnosePane\) : null/)
   assert.ok(!/document\.cookie/.test(block), 'diagnose must not read cookies client-side')
 })
+
+test('设置页指标行（F6）：Metric 展示今日已刷/待看队列/MCP 桥，数据来自 /status', () => {
+  const block = src.slice(src.indexOf('function BiliOneSection()'))
+  assert.match(block, /"data-bo-setmetrics": "", "data-bo-metrics": ""/)
+  assert.match(block, /h\(Metric, \{ label: "今日已刷"/)
+  assert.match(block, /h\(Metric, \{ label: "待看队列"/)
+  assert.match(block, /h\(Metric, \{ label: "MCP 桥"/)
+  const index = readFileSync(join(root, 'index.js'), 'utf8')
+  const at = index.indexOf("'GET /status'")
+  assert.ok(at > -1)
+  const statusBlock = index.slice(at, index.indexOf("'POST /login/start'", at))
+  assert.match(statusBlock, /queue: .*laterStore\.list\(\)/)
+  assert.match(statusBlock, /mcpRunning: Boolean\(mcp\.running\)/)
+})
