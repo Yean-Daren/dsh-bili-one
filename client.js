@@ -601,6 +601,7 @@ window.__ModuleLoader__.load({
       { group: "互动闸", kind: "switch", path: ["autoComment"], label: "允许自动发言", hint: "默认关 —— 发出去的东西由它自己把关，但开关在你手里" },
       { group: "互动闸", kind: "text", path: ["mentionName"], label: "评论署名", hint: "自动评论落款用的名字（@回复里也用它认你）" },
       { group: "互动闸", kind: "number", path: ["commentPerRound"], label: "每轮最多几条评论", hint: "一轮派活里的发言上限" },
+      { group: "互动闸", kind: "textarea", path: ["commentStyles"], label: "评论口吻轮盘", hint: "每行一句，轮着当起头口吻；留空=内置七句", rows: 4 },
       { group: "互动闸", kind: "text", path: ["guardWhitelist"], label: "守护白名单", hint: "bili_guard 默认只留下的 uid（空格/逗号分隔）；留空=不限" },
       { group: "互动闸", kind: "select", path: ["tripleMode"], label: "三连模式", hint: "off=不三连；写回开关在下面单独控制", options: ["off", "like", "coin", "fav", "like_fav", "triple"] },
       { group: "互动闸", kind: "number", path: ["tripleCoin"], label: "投币枚数", hint: "1 或 2（B 站上限 2）" },

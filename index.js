@@ -571,7 +571,7 @@ function applyInner(ctx, config) {
   // 静默时段（跨零点）：BILI_QUIET_HOURS=23:00-08:00 时，写操作一律本地拦下；未配置即关闭。
   const quietHours = makeQuietHours({})
   // 评论口吻轮盘（矩阵 :123）：游标落盘，读评论时给模型一个起头口吻，避免每条一个调门
-  const styleWheel = makeStyleWheel({ file: join(CRED_BASE, 'comment-style.json') })
+  const styleWheel = makeStyleWheel({ file: join(CRED_BASE, 'comment-style.json'), styles: () => cfg.commentStyles })
   const commentDebt = makeCommentDebt({}) // 评论欠账闸（内存态：进程内一轮=一次 scan）
   /** 看画面的统一闸：小时先、天次之。小时紧了说「缓一缓」比「明天再来」像人话，也不白耗当天额度。 */
   function gateLook(bvid, exec, kind) {

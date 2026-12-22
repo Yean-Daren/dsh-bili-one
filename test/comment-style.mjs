@@ -9,7 +9,7 @@ import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { COMMENT_STYLES, styleAt, styleHint, makeStyleWheel } from '../lib/comment-style.mjs'
+import { COMMENT_STYLES, parseStyles, styleAt, styleHint, makeStyleWheel } from '../lib/comment-style.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const INDEX = readFileSync(join(ROOT, 'index.js'), 'utf8').replace(/\r\n/g, '\n')
@@ -73,7 +73,7 @@ function writeBad(f) { writeFileSync(f, '{not json') }
 
 test('产品接线：index.js import makeStyleWheel、建了 styleWheel 单例（落盘基名 comment-style.json）', () => {
   assert.match(INDEX, /import \{ makeStyleWheel \} from '\.\/lib\/comment-style\.mjs'/)
-  assert.match(INDEX, /const styleWheel = makeStyleWheel\(\{ file: join\(CRED_BASE, 'comment-style\.json'\) \}\)/)
+  assert.match(INDEX, /const styleWheel = makeStyleWheel\(\{ file: join\(CRED_BASE, 'comment-style\.json'\), styles: \(\) => cfg\.commentStyles \}\)/)
 })
 
 test('产品接线：bili_comments 的返回包装里真的调了 styleWheel.next()，结果是 styleHint 字段', () => {
@@ -84,4 +84,42 @@ test('产品接线：bili_comments 的返回包装里真的调了 styleWheel.nex
   const j = INDEX.indexOf('styleHint: styleWheel.next()')
   const k = INDEX.indexOf('const withAxes = (data) =>')
   assert.ok(k > i && j > k && j - k < 1500, 'styleHint 必须在 withAxes 包装里（三条返回路径都吃得到）')
+})
+
+// ---------------------------------------------------------------------------
+// 口吻列表可配（方向 12-22 第 1 条：后台参数可配、可见、可读可改）
+// ---------------------------------------------------------------------------
+test('parseStyles：每行一句；空/全空回落内置七句；CRLF 兼容；数组也吃', async () => {
+  const { parseStyles: ps } = await import('../lib/comment-style.mjs')
+  assert.deepEqual(ps('甲\n乙\r\n丙'), ['甲', '乙', '丙'])
+  assert.deepEqual(ps('  \n 甲 \n\n'), ['甲'])
+  assert.equal(ps('').length, 7)
+  assert.equal(ps('   ').length, 7)
+  assert.equal(ps(undefined).length, 7)
+  assert.deepEqual(ps(['a', ' b ', '']), ['a', 'b'])
+  assert.equal(ps(Array.from({ length: 80 }, (_, i) => 's' + i)).length, 50)
+})
+
+test('styleAt / makeStyleWheel 吃自定义口吻，且可动态跟随', () => {
+  const custom = ['口吻一', '口吻二', '口吻三']
+  assert.equal(styleAt(1, '甲\n乙'), '乙')
+  assert.equal(styleAt(9, custom), custom[0])
+  let cur = '甲\n乙'
+  const w = makeStyleWheel({ styles: () => cur })
+  assert.equal(w.size, 2)
+  assert.deepEqual(w.next(), { index: 0, style: '甲', hint: styleHint('甲') })
+  assert.equal(w.peek().index, 1)
+  cur = '一\n二\n三\n四'
+  assert.equal(w.size, 4)
+  assert.equal(w.peek().index, 1)
+  assert.equal(w.next().style, '二')
+})
+
+test('配置接线：DEFAULTS/schema/normalize/client FIELDS 都有 commentStyles', () => {
+  const CFG = readFileSync(join(ROOT, 'lib/config.mjs'), 'utf8').replace(/\r\n/g, '\n')
+  assert.match(CFG, /commentStyles: '', \/\/ 评论口吻轮盘/)
+  assert.match(CFG, /commentStyles: Schemastery\.string\(\)\.default\(DEFAULTS\.commentStyles\)[^\n]*\.extra\('volatile', true\)/)
+  assert.match(CFG, /c\.commentStyles = String\(c\.commentStyles \?\? ''\)\.trim\(\)\.slice\(0, 2000\)/)
+  const CLI = readFileSync(join(ROOT, 'client.js'), 'utf8').replace(/\r\n/g, '\n')
+  assert.match(CLI, /path: \["commentStyles"\], label: "评论口吻轮盘"/)
 })
