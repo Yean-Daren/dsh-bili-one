@@ -1,6 +1,6 @@
 /**
  * op-smoke.mjs —— R-03 全量 op 端到端实测（2026-12-06，大肥鱼施工单 R-03）
- * 覆盖盘上全部 51 个 bili_* op（R-03 补测：discover 5 + mailbox 5）（A 组 28 真调 / B 组 live+upload 走 dryRun、
+ * 覆盖盘上全部 52 个 bili_* op（R-03 补测：discover 5 + mailbox 5）（A 组 28 真调 / B 组 live+upload 走 dryRun、
  * scan 由 stub 的 parent 校验自动拦截、login_poll 假 key 只读轮询、
  * setup+login_start+reply/del/favorite/triple/send_message/send_dynamic 共 8 个
  * 按「无 dryRun 会产生真实副作用」纪律 SKIP）。
@@ -78,6 +78,7 @@ const A = [
   ['quota', {}],
   ['status', {}],
   ['config', {}],
+  ['ignored', {}],
   ['note', {}],
   ['memory', {}],
   ['persona', {}],

@@ -833,6 +833,7 @@ window.__ModuleLoader__.load({
       const [avatar, setAvatar] = useState(null); // 桌宠头像（矩阵 :231）：预设/上传/待看角标
       const [autoOn, setAutoOn] = useState(true);
       const [wsList, setWsList] = useState([]); // 工作区下拉（GET /workspaces，scroll client.js:369 懒加载姿势）
+      const [ignored, setIgnored] = useState({ total: 0, items: [] }); // 不想理的人（矩阵 :353，GET /ignored）
       useEffect(() => {
         let alive = true;
         try { api("GET", "/workspaces").then((r) => { if (alive && r && r.ok) setWsList((r.workspaces || []).filter(Boolean)); }).catch(() => {}); } catch {}
@@ -868,6 +869,14 @@ window.__ModuleLoader__.load({
         try { setAvatar(await api("GET", "/avatar/info")); } catch { /* 头像拿不到不影响设置页 */ }
       }, []);
       useEffect(() => { loadAvatar(); }, [loadAvatar]);
+
+      const loadIgnored = useCallback(async () => {
+        try {
+          const r = await api("GET", "/ignored");
+          setIgnored({ total: r.total || 0, items: r.items || [] });
+        } catch { /* 拿不到不影响设置页 */ }
+      }, []);
+      useEffect(() => { loadIgnored(); }, [loadIgnored]);
 
       const startPoll = useCallback(
         (key) => {
@@ -1172,6 +1181,23 @@ window.__ModuleLoader__.load({
           ? h("div", { style: { marginTop: 14 } },
               h("div", { className: "bo-group" }, "调试：整份设置（JSON）"),
               h(JsonEditor, { cfg, onApply: (next) => setCfg((c) => Object.assign({}, c, next)) }))
+          : null,
+        tab === "daily"
+          ? h("div", { style: { marginTop: 14 }, "data-bo-ignored": "" },
+              h("div", { className: "bo-group" }, `不想理的人（${ignored.total}）`),
+              ignored.total === 0
+                ? h("div", { className: "bo-note", "data-bo-ignored-empty": "" }, "空。守护遇到想不理的人（同一视频同一人聊满轮数）会记到这里；也可以用 bili_ignored 工具改。")
+                : h("div", { className: "bo-rows" },
+                    ignored.items.slice(0, 50).map((it) => h("div", { key: (it.bvid || "") + "#" + (it.uid || ""), className: "bo-note", style: { display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" } },
+                      h("span", null, `${it.uname || it.uid} · ${it.bvid}${it.reason ? " · " + it.reason : ""}`),
+                      h("button", { className: "bo-btn2 bo-btn", onClick: () => api("POST", "/ignored/delete", { bvid: it.bvid, uid: it.uid }).then(() => loadIgnored()).catch((er) => setErr(String(er.message || er))) }, "放行"),
+                    )),
+                    ignored.total > 50 ? h("div", { className: "bo-note" }, `…还有 ${ignored.total - 50} 条，用 bili_ignored 看全部`) : null,
+                  ),
+              ignored.total > 0 ? h("div", { style: { marginTop: 6 } },
+                h("button", { className: "bo-btn2 bo-btn", onClick: () => api("POST", "/ignored/clear", {}).then(() => loadIgnored()).catch((er) => setErr(String(er.message || er))) }, "全部清空"),
+              ) : null,
+            )
           : null,
         h(
           "div",

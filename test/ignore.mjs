@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   ignoredFile, ignoreKey, readIgnored, listIgnored, isIgnored, addIgnored,
-  removeIgnored, clearIgnored, countRounds, shouldIgnore,
+  removeIgnored, clearIgnored, countRounds, shouldIgnore, runIgnoredAction,
 } from '../lib/ignore.mjs'
 import { guardPass, filterGuard } from '../lib/reply-guard.mjs'
 
@@ -183,6 +183,39 @@ test('接线：index.js 给 makeReplyGuard 传 isIgnored，并挂 ignored 四路
   const rg = readFileSync(join(ROOT, 'lib', 'reply-guard.mjs'), 'utf8')
   assert.match(rg, /why:\s*'ignored'/)
   assert.match(rg, /ignored:\s*isIgnored/)
+})
+
+test('runIgnoredAction：read/add/remove/clear 全链路（临时目录真读写）', () => {
+  const t = tmpDir()
+  try {
+    assert.deepEqual(runIgnoredAction(t.dir), { ok: true, total: 0, items: [] })
+    const miss = runIgnoredAction(t.dir, { action: 'add', bvid: 'BV1xx411c7mD' })
+    assert.equal(miss.ok, false)
+    const add = runIgnoredAction(t.dir, { action: 'add', bvid: 'BV1xx411c7mD', uid: '42', uname: '阿甲', rounds: 3, reason: '烦' })
+    assert.deepEqual(add, { ok: true, total: 1 })
+    const read = runIgnoredAction(t.dir, { action: 'read' })
+    assert.equal(read.total, 1)
+    assert.equal(read.items[0].uname, '阿甲')
+    assert.equal(read.items[0].rounds, 3)
+    assert.equal(shouldIgnore(t.dir, { bvid: 'BV1xx411c7mD', mid: 42 }), true)
+    const bad = runIgnoredAction(t.dir, { action: 'nope' })
+    assert.equal(bad.ok, false)
+    const rm = runIgnoredAction(t.dir, { action: 'remove', bvid: 'BV1xx411c7mD', uid: '42' })
+    assert.deepEqual(rm, { ok: true, total: 0 })
+    runIgnoredAction(t.dir, { action: 'add', bvid: 'BV1xx411c7mD', uid: '42' })
+    assert.deepEqual(runIgnoredAction(t.dir, { action: 'clear' }), { ok: true, total: 0 })
+    assert.equal(listIgnored(t.dir).length, 0)
+  } finally { t.clean() }
+})
+
+test('接线：index.js 挂 bili_ignored 工具（走 runIgnoredAction，action 枚举四条）', () => {
+  const src = readFileSync(join(ROOT, 'index.js'), 'utf8')
+  assert.ok(src.includes("name: 'bili_ignored'"), '缺 bili_ignored 工具')
+  const i = src.indexOf("name: 'bili_ignored'")
+  const body = src.slice(i, i + 900)
+  assert.ok(body.includes('execute(args) { return runIgnoredAction(paths.dir, args) }'), 'execute 要调 runIgnoredAction')
+  assert.ok(body.includes("['read', 'add', 'remove', 'clear']"), 'action 枚举要对')
+  assert.match(src, /import \{[^}]*runIgnoredAction[^}]*\} from '\.\/lib\/ignore\.mjs'/, 'import 要带 runIgnoredAction')
 })
 
 function writeRaw(file, text) {

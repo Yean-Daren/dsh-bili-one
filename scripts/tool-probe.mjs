@@ -62,6 +62,7 @@ const SPEC = [
   { op: 'whoami', args: {}, fields: ['mid', 'name', 'uname'] },
   { op: 'status', args: {}, fields: ['ok'] },
   { op: 'config', args: {}, fields: ['ok'] },
+  { op: 'ignored', args: {}, fields: ['ok', 'total'], allowEmpty: true },
   { op: 'setup', args: {}, mode: 'skip', why: '无 dryRun，空参即真跑安装（execute 首行 setupPython）' },
   { op: 'login_start', args: {}, mode: 'skip', why: '真起登录会话：写 pendingLogin + 画 PNG 落盘' },
   { op: 'login_poll', args: { key: '__no_such_key__' }, fields: ['ok'], note: '假 key 只读轮询，不产生会话' },

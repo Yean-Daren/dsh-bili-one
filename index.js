@@ -149,7 +149,7 @@ import { makeDutySafe, judgeDutyAuto, bumpDutyState, rollbackDutyState } from '.
 import { judgeDynamicAuto, bumpDynamicTick, rollbackDynamicTick, buildDynamicPrompt } from './lib/dynamic-schedule.mjs' // 矩阵 :129 中途发动态调度（dynamicTime 起 3 小时窗 + 日额度 + 间隔）
 import { ensureDutyProfile, effectiveProfile, writeOverlay, addPluginToProfile, installPluginArgs, DUTY_PROFILE_NAME } from './lib/duty-profile.mjs' // 矩阵 :94/:235 值班 profile 装配 / overlay / 装线路插件
 import { runSpawn } from './lib/exec.mjs'
-import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
+import { readIgnored, listIgnored, addIgnored, removeIgnored, clearIgnored, shouldIgnore, runIgnoredAction } from './lib/ignore.mjs' // :353 不想理的人（本地清单，不是拉黑）
 import { circlePickInvites, circleHasReplied } from './lib/circle.mjs' // 圈地自萌：只读扫描 UP 主主动邀请大肥鱼的一级评论 // 守护守卫：值得回的 @/评论（只过滤）
 import { createSchedulerHealth } from './lib/scheduler-health.mjs'
 import { watch as watchVideo, findYtDlp, findStoryboard, findFfmpegDir, run } from './lib/watch.mjs'
@@ -3757,6 +3757,21 @@ function applyInner(ctx, config) {
       refreshCfg()
       return { ok: r.ok, persistedTo: r.persistedTo, config: cfg, ...(unknown.length ? { ignored: unknown } : {}), ...(r.error ? { error: r.error } : {}) }
     },
+  })
+
+  tool({
+    name: 'bili_ignored',
+    description: '读 / 改「不想理的人」本地清单（ignored.json，不是 B 站拉黑；按 视频#用户 记）。'
+      + 'action 默认 read；add 需要 bvid + uid；remove 需要 bvid + uid；clear 清空。',
+    parameters: {
+      action: { type: 'string', enum: ['read', 'add', 'remove', 'clear'], description: 'read(默认) | add | remove | clear' },
+      bvid: { type: 'string', description: '视频 BV 号（add/remove 用）' },
+      uid: { type: 'string', description: '用户 uid（add/remove 用）' },
+      uname: { type: 'string', description: '用户昵称（add 可省）' },
+      rounds: { type: 'number', description: '聊了多少轮才不想理（add 可省）' },
+      reason: { type: 'string', description: '原因（add 可省）' },
+    },
+    async execute(args) { return runIgnoredAction(paths.dir, args) },
   })
 
   tool({

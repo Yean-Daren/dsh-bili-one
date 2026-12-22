@@ -130,3 +130,12 @@ test('设置页头像块只在「日常」tab 显示（与谷时段/字段组一
 test('hidden 属性压得住 .bo-rows 的 display:flex（[hidden]{display:none!important} 必须存在）', () => {
   assert.match(src, /\[hidden\]\{display:none!important\}/)
 })
+
+test('设置页「不想理的人」看得到：拉 GET /ignored，带放行（/ignored/delete）与清空（/ignored/clear）', () => {
+  assert.ok(src.includes('"data-bo-ignored"'), '缺 ignored 区块')
+  assert.match(src, /api\("GET", "\/ignored"\)/)
+  assert.match(src, /api\("POST", "\/ignored\/delete", \{ bvid: it\.bvid, uid: it\.uid \}\)/)
+  assert.match(src, /api\("POST", "\/ignored\/clear", \{\}\)/)
+  assert.match(src, /const \[ignored, setIgnored\] = useState\(\{ total: 0, items: \[\] \}\)/)
+  assert.match(src, /data-bo-ignored-empty/)
+})

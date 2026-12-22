@@ -115,7 +115,7 @@ test('接线：box/groups.mjs 与 tool-probe SPEC 都有 circle_scan', () => {
   assert.match(PROBE, /op: 'circle_scan'/)
 })
 
-test('接线：smoke 计数 89 且点到了 circle_scan', () => {
-  assert.match(SMOKE, /op 数量应该是 89/)
+test('接线：smoke 计数 90 且点到了 circle_scan', () => {
+  assert.match(SMOKE, /op 数量应该是 90/)
   assert.match(SMOKE, /'circle_scan'/)
 })
