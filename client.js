@@ -586,7 +586,7 @@ window.__ModuleLoader__.load({
     }
 
     /* ── 字段表（whale 的 FIELDS 唯一真相；谷时段表格单独成组，不进这张表） ── */
-    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "理由与模型", "值班", "心情", "记忆日记", "随叫随到", "运行环境", "通知"];
+    const GROUPS = ["刷站", "挑片", "互动闸", "私信与@", "动态分享", "理由与模型", "值班", "心情", "大肥鱼面板", "记忆日记", "随叫随到", "运行环境", "通知"];
     const FIELDS = [
       { group: "刷站", kind: "switch", path: ["enabled"], label: "到谷时自动刷", hint: "关了就只能手动派轮" },
       { group: "刷站", kind: "number", path: ["perDay"], label: "每天最多几轮", hint: "0 = 不自动刷（手动仍然可以）" },
@@ -684,6 +684,10 @@ window.__ModuleLoader__.load({
       { group: "心情", kind: "number", path: ["moodHalfLifeHours"], label: "心情半衰（小时）", hint: "隔多久情绪回落一半" },
       { group: "心情", kind: "number", path: ["moodTrigger"], label: "心情触发阈值", hint: "到多少开始影响行为" },
       { group: "心情", kind: "number", path: ["moodRearm"], label: "心情解除阈值", hint: "回落到多少才重新计数" },
+      { group: "大肥鱼面板", kind: "number", path: ["xpStep"], label: "XP 升级步长", hint: "陪伴账本每升一级需要的 XP（≥1，默认 200）" },
+      { group: "大肥鱼面板", kind: "number", path: ["xpWatch"], label: "看过一个视频 +XP", hint: "默认 10；0=不计分" },
+      { group: "大肥鱼面板", kind: "number", path: ["xpReply"], label: "回复一条评论 +XP", hint: "默认 5；0=不计分" },
+      { group: "大肥鱼面板", kind: "number", path: ["xpDay"], label: "跑过一天 +XP", hint: "默认 20；0=不计分" },
       { group: "运行环境", kind: "text", path: ["activeAccount"], label: "当前账号名", hint: "credentials/<名>.json；留空=旧行为直读 bili_credential.json" },
       { group: "运行环境", kind: "textarea", path: ["promptOverrides"], label: "提示词模板覆盖（JSON）", hint: "六个模板 {scan,watch,guard,review,batchReply,duty} 的本地覆盖，{{name}} 占位；留空=全部内置", rows: 5 },
       { group: "运行环境", kind: "number", path: ["asrPerDay"], label: "本地 ASR 每日上限", hint: "0=不限；到上限自动熔断" },

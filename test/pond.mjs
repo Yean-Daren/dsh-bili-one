@@ -5,8 +5,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const { computePond, dayKey, XP_STEP, XP_WATCH, XP_REPLY, XP_DAY } = await import('../lib/pond.mjs')
+const { DEFAULTS, normalize } = await import('../lib/config.mjs')
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..')
 const idx = fs.readFileSync(path.join(root, 'index.js'), 'utf8')
+const cfgSrc = fs.readFileSync(path.join(root, 'lib/config.mjs'), 'utf8')
+const cliSrc = fs.readFileSync(path.join(root, 'client.js'), 'utf8')
 
 const NOW = new Date(2026, 11, 18, 12, 0, 0) // 2026-12-18 本地
 
@@ -116,9 +119,73 @@ test('dayKey 本地日期格式', () => {
   assert.equal(dayKey(new Date(2026, 0, 5)), '2026-01-05')
 })
 
-test('接线：index.js 有 GET /pond 路由并调 computePond', () => {
+test('XP 参数化：opts.xp 四档覆盖默认（看×2 回×3 天×4，步长 100）', () => {
+  const seen = { bvs: { BV1: '2026-12-18' }, comments: [{ bv: 'BV1', text: 'x', at: '2026-12-18T00:00:00' }] }
+  const p = computePond({ seen, now: NOW, xp: { step: 100, watch: 2, reply: 3, day: 4 } })
+  assert.equal(p.stats.xp, 2 + 3 + 4)
+  assert.equal(p.stats.step, 100)
+  assert.equal(p.stats.level, 1)
+  assert.equal(p.stats.xpIn, 9)
+  assert.deepEqual(p.stats.rates, { watch: 2, reply: 3, day: 4 })
+})
+
+test('XP 参数化：升级按自定义步长（xp=300、step=100 → level 4、xpIn 0）', () => {
+  const seen = { bvs: {} }
+  for (let i = 0; i < 10; i++) seen.bvs['BV' + i] = '2026-12-' + String(10 + i).padStart(2, '0')
+  // 10 BV + 10 天 + 一条评论
+  seen.comments = [{ bv: 'BV0', text: 'x', at: '2026-12-10T00:00:00' }]
+  const p = computePond({ seen, now: NOW, xp: { step: 100, watch: 10, reply: 5, day: 20 } })
+  assert.equal(p.stats.xp, 10 * 10 + 5 + 10 * 20)
+  assert.equal(p.stats.level, 4)
+  assert.equal(p.stats.xpIn, 5)
+})
+
+test('XP 参数化：坏值/越界回落与钳制（step≥1、权重 0..10000）', () => {
+  const seen = { bvs: { BV1: '2026-12-18' } }
+  const a = computePond({ seen, now: NOW, xp: { step: 0, watch: -5, reply: 'abc', day: 1e9 } })
+  assert.equal(a.stats.step, 1)
+  assert.equal(a.stats.xp, 0 + 0 + 10000)
+  assert.equal(a.stats.rates.watch, 0)
+  assert.equal(a.stats.rates.reply, 5)
+  assert.equal(a.stats.rates.day, 10000)
+  const b = computePond({ seen, now: NOW, xp: 'bad' })
+  assert.equal(b.stats.step, 200)
+  assert.equal(b.stats.xp, 10 + 20)
+})
+
+test('配置：DEFAULTS/schema/normalize 四键齐全且 clamp', () => {
+  for (const k of ['xpStep', 'xpWatch', 'xpReply', 'xpDay']) {
+    assert.equal(typeof DEFAULTS[k], 'number', k)
+    const line = cfgSrc.split(String.fromCharCode(10)).find((l) => l.includes(k + ': Schemastery.natural().default(DEFAULTS.' + k + ')'))
+    assert.ok(line, 'schema line missing: ' + k)
+    assert.ok(line.includes(".extra('volatile', true)"), 'volatile missing: ' + k)
+  }
+  assert.equal(DEFAULTS.xpStep, 200)
+  assert.equal(DEFAULTS.xpWatch, 10)
+  assert.equal(DEFAULTS.xpReply, 5)
+  assert.equal(DEFAULTS.xpDay, 20)
+  assert.equal(normalize({}).xpStep, 200)
+  const n = normalize({ xpStep: 0, xpWatch: -3, xpReply: 99999, xpDay: 2.9 })
+  assert.equal(n.xpStep, 1)
+  assert.equal(n.xpWatch, 0)
+  assert.equal(n.xpReply, 10000)
+  assert.equal(n.xpDay, 2)
+})
+
+test('设置页：FIELDS 含大肥鱼面板四键', () => {
+  assert.match(cliSrc, /"大肥鱼面板"/)
+  for (const k of ['xpStep', 'xpWatch', 'xpReply', 'xpDay']) {
+    const needle = 'group: "大肥鱼面板", kind: "number", path: ["' + k + '"]'
+    assert.ok(cliSrc.includes(needle), 'missing field: ' + k)
+  }
+})
+
+test('接线：index.js 有 GET /pond 路由、refreshCfg 后把 cfg 的 xp 传给 computePond', () => {
   assert.match(idx, /'GET \/pond': route\('GET', '\/pond'/)
-  assert.match(idx, /computePond\(\{ seen, cred, state, limit \}\)/)
+  const seg = idx.slice(idx.indexOf("'GET /pond'"), idx.indexOf("'GET /config'"))
+  assert.match(seg, /refreshCfg\(\)/)
+  assert.match(seg, /xp = \{ step: cfg\.xpStep, watch: cfg\.xpWatch, reply: cfg\.xpReply, day: cfg\.xpDay \}/)
+  assert.match(idx, /computePond\(\{ seen, cred, state, limit, xp \}\)/)
   assert.match(idx, /import \{ computePond \} from '\.\/lib\/pond\.mjs'/)
   assert.match(idx, /loadSeen\(paths\.seenJson\)/)
 })

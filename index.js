@@ -4616,6 +4616,7 @@ async function coverFor(req, res, bv, u) {
 
     // 大肥鱼面板聚合：陪伴账本（xp=看过×10+回过×5+跑过一天×20）+ 本周流水（吸收自 bili-pond /api/bili-pond/pond）
     'GET /pond': route('GET', '/pond', async (body, q) => {
+      refreshCfg()
       const i = String(q?.url ?? '').indexOf('?')
       const sp = new URLSearchParams(i >= 0 ? String(q.url).slice(i + 1) : '')
       const limit = Number(sp.get('limit') || 60)
@@ -4625,7 +4626,8 @@ async function coverFor(req, res, bv, u) {
       try { seen = loadSeen(paths.seenJson) } catch {}
       try { cred = readCredStore(join(paths.dir, 'credibility.json')) } catch {}
       try { state = readJson(paths.state, {}) || {} } catch {}
-      return { ...computePond({ seen, cred, state, limit }), usage: usageLedger.today() }
+      const xp = { step: cfg.xpStep, watch: cfg.xpWatch, reply: cfg.xpReply, day: cfg.xpDay }
+      return { ...computePond({ seen, cred, state, limit, xp }), usage: usageLedger.today() }
     }),
 
     'GET /config': route('GET', '/config', () => {
