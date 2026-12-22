@@ -210,8 +210,7 @@ function recordActivateError(where, e) {
 }
 
 // 进程级心跳：deadline 要靠它区分「事件循环卡」和「整机冻结」。
-// 只在模块加载时起一次，unref 过，不拖住进程退出。
-const deadlineWd = makeWatchdog()
+// 2026-12-22：改为 apply 里按 cfg 的 heartbeatMs / heartbeatLagFactor 建（原本模块加载时写死 250ms）。
 // 此刻有几个调用在飞（超时那一刻看这个数：有请求陪着停=主线程堵，没有=外面冻的）
 let inFlightCalls = 0
 
@@ -651,10 +650,14 @@ function applyInner(ctx, config) {
    * 超时**不取消**底层请求（stdio 桥没有 abort 通道），只是不再等它 ——
    * 写操作超时后「发没发出去」仍是不确定的，走外层 traffic.markUncertain，不许自动重发。
    */
+  // 进程级心跳（参数化：heartbeatMs / heartbeatLagFactor 走配置），unref 过不拖进程退出
+  const deadlineWd = makeWatchdog({ heartbeatMs: cfg.heartbeatMs, lagFactor: cfg.heartbeatLagFactor })
+  ctx.effect(() => () => { try { deadlineWd.stop() } catch { /* 已停 */ } })
+
   async function timed(fn, op, ms) {
     inFlightCalls += 1
     try {
-      return await withDeadline(fn, { ms, op, watchdog: deadlineWd, inFlight: () => inFlightCalls })
+      return await withDeadline(fn, { ms, op, watchdog: deadlineWd, lagFactor: refreshCfg().heartbeatLagFactor, inFlight: () => inFlightCalls })
     } finally {
       inFlightCalls -= 1
     }
@@ -4290,7 +4293,10 @@ function applyInner(ctx, config) {
 
 // ══════ §8 谷时定时器（valley 窗口内才自动跑一轮；manual 永不自动） ══════
   ctx.effect(() => {
-    tickTimer = setInterval(() => {
+    // 2026-12-22 参数化：tick 间隔与启动首跳走 cfg（tickSec / tickBootSec）；
+    // 改成 setTimeout 链，每拍重读一次配置 —— 设置页改完下一拍即生效，不用重载插件。
+    let stopped = false
+    const runTick = () => {
       tick()
         .then(() => health.tick())
         .catch((e) => { health.tickError('uncaught', e); log(`tick 出错：${e?.message ?? e}`) })
@@ -4300,18 +4306,29 @@ function applyInner(ctx, config) {
       dmWatchTick().catch(() => {}) // :103 私信双向按钟器（dmWatchOn 关着就直接返回）
       draftWorkerTick().catch(() => {}) // :356 草稿队列 worker（draftWorkerOn 关着就直接返回）
       guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228 守护定时器
-    }, 60_000)
-    // 起来 8 秒后先跑一次（别和别的插件的启动期抢资源）
-    const boot = setTimeout(() => { tick()
+    }
+    const armTick = () => {
+      if (stopped) return
+      const ms = Math.max(5, Number(refreshCfg().tickSec) || 60) * 1000
+      tickTimer = setTimeout(() => { runTick(); armTick() }, ms)
+      if (typeof tickTimer?.unref === 'function') tickTimer.unref()
+    }
+    armTick()
+    // 起来 N 秒后先跑一次（别和别的插件的启动期抢资源）；tickBootSec 可配，默认 8
+    const bootRaw = Number(refreshCfg().tickBootSec)
+    const bootMs = (Number.isFinite(bootRaw) ? Math.max(0, bootRaw) : 8) * 1000
+    const boot = setTimeout(() => { if (stopped) return; tick()
       .then(() => health.tick())
       .catch((e) => { health.tickError('boot', e); log(`boot tick 出错：${e?.message ?? e}`) })
-      // 启动即首查一次收件箱，不等首个 60s 轮（大肥鱼观察项采纳）
+      // 启动即首查一次收件箱，不等首个 tick 轮（大肥鱼观察项采纳）
       inboxTick().catch(() => {})
       guardTimer?.tick().then((r) => { if (r?.ran) log(`守护定时器（启动首跳）：${r.error ? '失败 ' + r.error : '已扫一轮'}`) }).catch(() => {}) // :228
-    }, 8_000)
-    log('调度器已启动（每 60 秒 tick）')
+    }, bootMs)
+    if (typeof boot?.unref === 'function') boot.unref()
+    log(`调度器已启动（每 ${Math.max(5, Number(refreshCfg().tickSec) || 60)} 秒 tick）`)
     return () => {
-      clearInterval(tickTimer)
+      stopped = true
+      clearTimeout(tickTimer)
       clearTimeout(boot)
       tickTimer = null
       // 账本是 SQLite 句柄，宿主热重载时不关会一直攒着

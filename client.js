@@ -692,6 +692,10 @@ window.__ModuleLoader__.load({
       { group: "运行环境", kind: "textarea", path: ["promptOverrides"], label: "提示词模板覆盖（JSON）", hint: "六个模板 {scan,watch,guard,review,batchReply,duty} 的本地覆盖，{{name}} 占位；留空=全部内置", rows: 5 },
       { group: "运行环境", kind: "number", path: ["asrPerDay"], label: "本地 ASR 每日上限", hint: "0=不限；到上限自动熔断" },
       { group: "运行环境", kind: "text", path: ["writePolicyPath"], label: "写授权书路径", hint: "人类授权写入的授权书 JSON 路径；留空=不启用第二层门控" },
+      { group: "运行环境", kind: "number", path: ["tickSec"], label: "调度器心跳（秒）", hint: "多少秒跑一次调度 tick（默认 60，最小 5）；保存后下一拍生效" },
+      { group: "运行环境", kind: "number", path: ["tickBootSec"], label: "启动首跳延迟（秒）", hint: "启动后多久先跑一轮（默认 8，0=立刻）" },
+      { group: "运行环境", kind: "number", path: ["heartbeatMs"], label: "看门狗心跳间隔（毫秒）", hint: "卡顿判定用的心跳拍子（默认 250）" },
+      { group: "运行环境", kind: "number", path: ["heartbeatLagFactor"], label: "卡顿判定倍数", hint: "心跳间隔超过设定多少倍算卡（默认 4）" },
     ];
 
     /* ── 谷时段编辑器（v0.4.9：后端 cfg.windows 已接通，这里负责增删/单独开关/改时间） ── */

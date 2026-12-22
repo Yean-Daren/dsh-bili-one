@@ -130,5 +130,8 @@ test('产品接线：index.js import 了 makeGuardTimer/parseGuardPollMs，guard
   assert.match(src, /const guardPollMs = parseGuardPollMs\(process\.env\.BILI_GUARD_POLL_MIN\)/)
   assert.match(src, /const guardTimer = guardPollMs > 0\s*\s*\? makeGuardTimer\(\{ pollMs: guardPollMs, job: async \(\) => \{\s*\s*const r = await replyGuard\.scan\(/) // 矩阵 :210：job 改 async，扫完 picked>0 再起值班
   assert.ok(src.includes('guardTimer?.tick()'), 'index.js 里要真的调用 guardTimer.tick()')
-  assert.match(src, /\}, 60_000\)/)
+  // 2026-12-22 tick 参数化：调度节拍改由 cfg.tickSec 决定（setTimeout 链 + 启动首跳），
+  // 守护定时器挂在 runTick / boot 两处，不再有独立的 60_000 setInterval。
+  assert.match(src, /tickSec\) \|\| 60\) \* 1000/)
+  assert.ok(src.includes('tickTimer = setTimeout('), 'index.js 调度器应走 setTimeout 链')
 })
